@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.1. Close the previous manager before installing.
+[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.2. Close the previous manager before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -54,7 +54,7 @@ WSM_ROOT="/path/to/WSM" bash instalar.sh
 
 The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. **Tools → Detected WSM installation** shows the selected root. The manager does not silently select a different disk at runtime. It checks the GTK pages when a display is available. It does not install a system service.
 
-## File sharing in 2.4.0
+## Bidirectional file sharing
 
 ### Ubuntu → macOS
 
@@ -65,14 +65,16 @@ Open **Settings → File sharing · Ubuntu → macOS**. Review the warning befor
 Install the optional file sharing dependencies:
 
 ```bash
-sudo apt install rclone fuse3 iproute2
+sudo apt install rclone fuse3 openssh-client iproute2
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
 5. Optional automatic connection retries in read-only mode while this manager is open and macOS is already running. It never starts macOS. An existing mount remains available if you close the manager. Disconnect explicitly before stopping the guest outside this manager. An explicit Disconnect disables automatic connection.
+
+Open **Permission help** for the current mount status, stored SSH identity, dependency checks and guided steps for macOS permissions. The help does not grant permissions. Since 2.4.2, a launcher timeout does not report failure when the exact expected mount and access mode are confirmed by Linux. If the mount is missing, check the private log at `${XDG_STATE_HOME:-$HOME/.local/state}/wsm-mantenimiento/mac-files/mount.log`.
 
 The manager checks that SSH is bound to loopback, uses strict host verification and derives the additional public keys over that authenticated SSH connection. This avoids the rclone 1.60 compatibility issue with a literal `none` host-key file. It does not change remote login settings or grant Full Disk Access.
 

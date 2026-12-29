@@ -30,6 +30,15 @@ assert w.rev_checks['Desktop'].get_active() and not w.rev_checks['Music'].get_ac
 assert not w.rev_mode.get_sensitive()
 w.paint_reverse(dict(kind='foreign',readonly=None,folders=[],available=True,trusted=True))
 assert not w.rev_connect.get_sensitive() and not w.rev_open.get_sensitive()
+# The help is a native window and displays both connected and offline states.
+original_status=w.reverse.status
+for kind in ('owned','off','foreign'):
+ w.reverse.status=lambda: dict(kind=kind,readonly=True,folders=['Desktop'],available=True,trusted=True)
+ help_win=w.reverse_help()
+ assert isinstance(help_win,Adw.Window)
+ assert help_win.get_content().get_first_child() is not None
+ help_win.destroy()
+w.reverse.status=original_status
 import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()

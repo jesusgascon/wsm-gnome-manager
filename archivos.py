@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess as sp
 import tempfile
+import time
 import tomllib
 
 from idioma import tr
@@ -181,6 +182,45 @@ class MacFiles:
                                (p.stderr or p.stdout or str(p.returncode))[-1000:])
         return p
 
+    def launch_mount(self, args):
+        """Wait for the daemon launcher, not for pipes kept open by descendants."""
+        # Real file descriptors let subprocess.run wait on the launcher PID only.
+        # rclone's long-lived daemon writes its own private mount.log.
+        with tempfile.TemporaryFile(dir=self.state) as output:
+            try:
+                result = sp.run(args, stdin=sp.DEVNULL, stdout=output, stderr=sp.STDOUT,
+                                timeout=35, env={**os.environ, 'LC_ALL':'C'})
+            except sp.TimeoutExpired:
+                raise RuntimeError(tr('El lanzador de rclone agotó el tiempo de espera.')) from None
+            if result.returncode:
+                output.seek(max(0, output.seek(0, os.SEEK_END)-1000))
+                detail = output.read(1000).decode(errors='replace').strip()
+                raise RuntimeError(tr('rclone no pudo completar el montaje.')+
+                                   ('\n'+detail if detail else ''))
+
+    def confirm_mount(self, token, readonly, failure=None, grace=3):
+        """Reconcile the launcher result with the exact mount observed by Linux."""
+        deadline = time.monotonic() + grace
+        while True:
+            entries = self.mount_entries()
+            if entries:
+                verified = (len(entries) == 1 and entries[0]['fs'] == 'fuse.rclone' and
+                            entries[0]['source'] == token and entries[0]['readonly'] is readonly)
+                if not verified:
+                    raise RuntimeError(tr('No se pudo confirmar el montaje y sus permisos.'))
+                # When the launcher reported an error, ensure the mount is still present
+                # after a short settling interval (the daemon can be shutting down).
+                if failure is not None:
+                    time.sleep(0.35)
+                    if self.mount_entries() != entries:
+                        raise RuntimeError(tr('El montaje cambió después de iniciar rclone.'))
+                return
+            if time.monotonic() >= deadline:
+                if failure is not None:
+                    raise RuntimeError(str(failure)+'\n'+tr('No se detectó el montaje en ~/Mac. Revisa el archivo mount.log antes de reintentar.'))
+                raise RuntimeError(tr('No se pudo confirmar el montaje y sus permisos.'))
+            time.sleep(0.1)
+
     def endpoint(self):
         self.check()
         if not self.running().get('running'):
@@ -261,15 +301,15 @@ class MacFiles:
             # never expose ~/Linux, credentials or other top-level folders.
             for folder in folders:
                 args += ['--include','/'+folder+'/**']
+            failure = None
             try:
-                self.call(args, 35)
-                after = self.status()
-                if after['kind'] != 'owned' or after['readonly'] is not readonly:
-                    raise RuntimeError(tr('No se pudo confirmar el montaje y sus permisos.'))
-            except Exception:
-                # A daemon may still be mounted after an ambiguous failure.
-                # Preserve marker and pin; the next status/Disconnect can recover it.
-                raise
+                self.launch_mount(args)
+            except RuntimeError as exc:
+                failure = exc
+            # The daemon may have succeeded despite the launcher's timeout or error.
+            # Only the exact token and requested mount mode count as success;
+            # keep the marker/pin on ambiguous failures for later safe recovery.
+            self.confirm_mount(token, readonly, failure)
             return tr('Archivos de macOS conectados en ~/Mac.')
 
     def disconnect(self, foreign_error=True):

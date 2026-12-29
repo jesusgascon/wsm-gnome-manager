@@ -71,7 +71,7 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.1  ·  '+os.uname().nodename))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.2  ·  '+os.uname().nodename))
         h.pack_end(button(tr('Actualizar'), self.refresh))
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
@@ -195,7 +195,7 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.4.1'))
+        g = group(t, tr('WSM  ·  Gestor local 2.4.2'))
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
@@ -353,10 +353,135 @@ class Window(Adw.ApplicationWindow):
             self.toast(tr('Conexión automática desactivada para permitir escritura.'), 'dialog-information-symbolic')
 
     def reverse_help(self):
-        self.report(tr('Ayuda de permisos'),
-            tr('Usa Actualizar catálogo en Aplicaciones para registrar la clave SSH de macOS. Si cambia, verifica su identidad antes de continuar.')+'\n\n'+
-            tr('Si Escritorio, Documentos o Descargas están protegidos, revisa Ajustes del Sistema → General → Compartir → Sesión remota (Información). El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados. No es obligatorio para las demás carpetas.')+'\n\n'+
-            tr('Instala rclone y fuse3 en Ubuntu si faltan. Cierra los archivos antes de desconectar o apagar macOS.'))
+        heading = tr('Ayuda de permisos')
+        win = Adw.Window(transient_for=self, modal=True, default_width=660,
+                         default_height=680, title=heading)
+        outer = box(space=0)
+        win.set_content(outer)
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(header)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body = box(space=18)
+        scroll.set_child(body)
+        for side in ('start', 'end', 'top', 'bottom'):
+            getattr(body, 'set_margin_'+side)(20)
+
+        def icon(name, style='', size=22):
+            image = Gtk.Image.new_from_icon_name(name)
+            image.set_pixel_size(size)
+            if style:
+                image.add_css_class(style)
+            return image
+
+        guide = []
+        def item(g, title, detail, name, style='', action=None, include=True):
+            r = row(g, title, detail, action)
+            r.add_prefix(icon(name, style))
+            if include:
+                guide.append(title+'\n'+detail)
+            return r
+
+        intro = box(False, 14)
+        intro.append(icon('folder-remote-symbolic', 'accent', 48))
+        words = box(space=4)
+        title = label(tr('Accede a tus archivos de macOS'), 'title-2')
+        summary = label(tr('Consulta el estado y configura los permisos necesarios para abrir las carpetas en Ubuntu.'), 'dim-label')
+        for widget in (title, summary):
+            widget.set_selectable(False)
+            words.append(widget)
+        intro.append(words)
+        body.append(intro)
+
+        g = group(body, tr('Estado actual'))
+        try:
+            info = self.reverse.status()
+        except Exception:
+            info = None
+        if info is not None:
+            owned = info['kind'] == 'owned'
+            if owned:
+                state = tr('Conectado · Solo lectura') if info['readonly'] else tr('Conectado · Lectura y escritura')
+                item(g, state, '~/Mac', 'emblem-ok-symbolic', 'success', include=False)
+            elif info['kind'] == 'off':
+                item(g, tr('Sin conexión'), tr('Conecta desde Configuración cuando macOS esté listo.'),
+                     'network-offline-symbolic', 'dim-label', include=False)
+            else:
+                item(g, tr('Montaje ajeno en ~/Mac'), tr('No se modificará desde el gestor.'),
+                     'dialog-warning-symbolic', 'warning', include=False)
+            if info['trusted']:
+                item(g, tr('Identidad SSH registrada'), tr('La identidad se verifica al conectar.'),
+                     'changes-prevent-symbolic', 'success', include=False)
+            else:
+                detail = tr('Revisa el registro y verifica la huella antes de continuar.') if info.get('trust_present') else tr('Actualiza el catálogo para registrar la identidad SSH.')
+                item(g, tr('Revisar identidad SSH'), detail, 'dialog-warning-symbolic', 'warning', include=False)
+            if info['available']:
+                item(g, tr('Dependencias disponibles'), 'rclone · FUSE · SSH · ss',
+                     'emblem-ok-symbolic', 'success', include=False)
+            else:
+                item(g, tr('Faltan dependencias'), tr('Consulta el comando de instalación más abajo.'),
+                     'dialog-warning-symbolic', 'warning', include=False)
+        else:
+            owned = False
+            item(g, tr('No se pudo consultar el montaje.'), tr('Puedes consultar la guía sin conexión.'),
+                 'dialog-warning-symbolic', 'warning', include=False)
+
+        g = group(body, tr('Conexión y acceso'))
+        item(g, tr('Prepara macOS'), tr('Arranca macOS y espera a que esté listo.'), 'computer-symbolic')
+        item(g, tr('Registra la identidad SSH'),
+             tr('Usa Actualizar catálogo en Aplicaciones para registrar la clave SSH de macOS. Si cambia, verifica su identidad antes de continuar.'),
+             'changes-prevent-symbolic')
+        def diagnose():
+            win.close()
+            self.reverse_diagnose()
+        action = button(tr('Comprobar carpetas'), diagnose) if owned else None
+        item(g, tr('Selecciona y comprueba las carpetas'),
+             tr('En Configuración, selecciona las carpetas, conecta en solo lectura y usa Comprobar carpetas.'),
+             'folder-symbolic', action=action)
+
+        g = group(body, tr('Permisos en macOS'))
+        item(g, tr('Escritorio, Documentos y Descargas'),
+             tr('Si aparece Protegida por macOS, abre Ajustes del Sistema → General → Compartir → Sesión remota (Información).'),
+             'folder-documents-symbolic')
+        item(g, tr('Acceso total al disco'),
+             tr('Permitir el acceso total al disco a los usuarios remotos amplía los permisos de todos los usuarios remotos autorizados. Actívalo solo si necesitas acceder a carpetas protegidas. El gestor no cambia este permiso.'),
+             'dialog-warning-symbolic', 'warning')
+
+        g = group(body, tr('Uso seguro'))
+        item(g, tr('Solo lectura'),
+             tr('Es el modo recomendado. La conexión automática solo usa este modo.'),
+             'changes-prevent-symbolic')
+        item(g, tr('Lectura y escritura'),
+             tr('Requiere confirmación. Edita una copia local y vuelve a copiarla; cierra los archivos antes de desconectar o apagar macOS.'),
+             'document-edit-symbolic')
+
+        g = group(body, tr('Dependencias en Ubuntu'))
+        command = 'sudo apt install rclone fuse3 openssh-client iproute2'
+        def copy_command():
+            win.get_clipboard().set(command)
+            copy_btn.set_label(tr('Copiado'))
+        copy_btn = button(tr('Copiar comando'), copy_command)
+        item(g, tr('Instala solo si faltan componentes'), command, 'utilities-terminal-symbolic', action=copy_btn)
+        guide_text = heading+'\n\n'+'\n\n'.join(guide)
+
+        buttons = box(False, 10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        def copy_guide():
+            win.get_clipboard().set(guide_text)
+            copy_all.set_label(tr('Copiado'))
+        copy_all = button(tr('Copiar guía'), copy_guide)
+        close = button(tr('Cerrar'), win.close, 'suggested-action')
+        buttons.append(copy_all)
+        buttons.append(close)
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
+        win.set_focus(close)
+        win.present()
+        return win
 
     def reverse_toggle(self):
         info = self.reverse.status()
@@ -503,7 +628,7 @@ class Window(Adw.ApplicationWindow):
             self.rev_auto_busy = False
             self.rev_next_auto = time.monotonic() + 30
             self.reverse_refresh()
-            if err:
+            if err and self.rev_kind == 'off':
                 self.rev_status.set_subtitle(tr('Conexión automática pendiente. Se volverá a intentar.'))
                 self.rev_status.set_tooltip_text(err)
             elif out:

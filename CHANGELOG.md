@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.2 · Connection feedback and visual permission help
+
+- Reconcile rclone launcher timeouts with the actual Linux mount; accept only the unique manager-owned FUSE mount with the requested access mode. Report genuine failures and preserve ownership records for safe recovery.
+- Avoid waiting for inherited output pipes when starting a background rclone mount. Preserve the observed connection state during automatic retries.
+- Replace the plain permission text dialog with a native, scrollable Libadwaita guide: connection state, stored SSH identity, dependencies, macOS permissions, safe access modes, and direct folder diagnostics. Provide copyable instructions in Spanish and English.
+- Preserve trusted SSH pins on upgrade from 2.4.1 where the installation and volume IDs match. Add mount reconciliation and launcher regression tests and exercise the help window in GTK smoke checks.
+
 ## 2.4.1 · Installation and mount helper fixes
 
 - Set private file permissions explicitly in SSH trust test fixtures, independent of the shell umask. Keep runtime validation unchanged; reject group- or world-writable host pin files.

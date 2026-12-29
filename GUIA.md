@@ -22,7 +22,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.4.1. Cierra el gestor anterior antes de instalar.
+[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.4.2. Cierra el gestor anterior antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -46,7 +46,7 @@ WSM_ROOT="/ruta/a/WSM" bash instalar.sh
 
 Busca **Mantenimiento WSM** en GNOME. En **Herramientas → Instalación WSM detectada** puedes ver y abrir la ruta seleccionada. El gestor conserva la ruta y los identificadores de volumen; no cambia de disco automáticamente. En Configuración puedes seguir el idioma de Ubuntu o elegir español o inglés. Cierra y abre el gestor para aplicar el cambio.
 
-## Archivos compartidos en 2.4.0
+## Archivos compartidos en ambas direcciones
 
 ### Ubuntu → macOS
 
@@ -57,15 +57,17 @@ En **Configuración → Archivos compartidos · Ubuntu → macOS**, revisa el av
 Instala las dependencias opcionales si aún no las tienes:
 
 ```bash
-sudo apt install rclone fuse3 iproute2
+sudo apt install rclone fuse3 openssh-client iproute2
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de la versión 2.4.0 o 2.3.1.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de la versión 2.4.1, 2.4.0 o 2.3.1.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Pulsa **Conectar** y **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.
 5. Para modificar la selección o el modo, desconecta primero. **Lectura y escritura** requiere confirmación cada vez. Sin caché de escritura: edita una copia local y vuelve a copiarla; algunas aplicaciones no pueden editar directamente en el montaje remoto. Cierra los archivos antes de desconectar.
 6. La **Conexión automática** reintenta en solo lectura mientras el gestor está abierto y macOS ya se está ejecutando. No arranca macOS. Cerrar el gestor no desmonta el volumen: desconecta antes de apagar macOS por otros medios. El botón Desconectar desactiva también la conexión automática.
+
+Abre **Ayuda de permisos** para consultar el estado del montaje, la identidad SSH registrada, las dependencias y los pasos de configuración de macOS. La ayuda no concede permisos. Desde 2.4.2, un tiempo de espera del lanzador no se muestra como fallo si Linux confirma exactamente el montaje esperado y sus permisos. Si no aparece el montaje, consulta el registro privado en `${XDG_STATE_HOME:-$HOME/.local/state}/wsm-mantenimiento/mac-files/mount.log`.
 
 El acceso usa SFTP con claves verificadas, puerto local de WSM y las claves públicas adicionales obtenidas mediante una sesión SSH autenticada. No utiliza `--sftp-known-hosts-file none` ni desactiva la verificación. Solo lectura limita el montaje de Ubuntu, no la cuenta SSH de macOS. La selección de carpetas filtra la vista en Nautilus; no es un aislamiento a nivel de servidor.
 

@@ -1,5 +1,8 @@
 """Offline regression tests for reverse file sharing. No real SSH or FUSE."""
 import json
+import subprocess
+import sys
+import time
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -47,6 +50,7 @@ class ReverseFiles(unittest.TestCase):
         self.m.endpoint = lambda: (2222, self.root/'private-key')
         self.m.pins = lambda *_: '[127.0.0.1]:2222 ssh-ed25519 AAAA\n'
         self.m.call = self.fake_call
+        self.m.launch_mount = self.fake_call
 
     def test_mountinfo_escaped_exact_mount(self):
         target = '/home/a b/Mac'
@@ -237,6 +241,98 @@ class ReverseFiles(unittest.TestCase):
         self.m.disconnect()
         self.assertEqual(len(self.commands),1)
         self.assertEqual(self.m.status()['kind'],'off')
+
+    def test_mount_timeout_but_verified_mount_is_success(self):
+        self.simulate()
+        def launch(args):
+            self.fake_call(args)
+            raise RuntimeError('launcher timed out')
+        self.m.launch_mount=launch
+        self.assertIn('~/Mac',self.m.connect(True,['Desktop']))
+        self.assertEqual(self.m.status()['kind'],'owned')
+        self.assertTrue(self.m.status()['readonly'])
+        self.m.disconnect()
+
+    def test_mount_launcher_error_but_wrong_mount_mode_is_failure(self):
+        self.simulate()
+        def launch(args):
+            self.fake_call(args)
+            self.mounts[0]['readonly']=False
+            raise RuntimeError('launcher error')
+        self.m.launch_mount=launch
+        with self.assertRaises(RuntimeError): self.m.connect(True,['Desktop'])
+        self.assertFalse(self.m.status()['readonly'])
+
+    def test_mount_launcher_timeout_but_foreign_mount_is_failure(self):
+        self.simulate()
+        def launch(args):
+            self.fake_call(args)
+            self.mounts[0]['source']='OneDrive:'
+            raise RuntimeError('launcher timeout')
+        self.m.launch_mount=launch
+        with self.assertRaises(RuntimeError): self.m.connect(True,['Desktop'])
+        self.assertEqual(self.m.status()['kind'],'foreign')
+
+    def test_mount_timeout_without_matching_mount_is_failure(self):
+        self.simulate()
+        self.m.launch_mount=lambda args: (_ for _ in ()).throw(RuntimeError('launcher timeout'))
+        verify=self.m.confirm_mount
+        self.m.confirm_mount=lambda token,ro,failure: verify(token,ro,failure,grace=0)
+        with self.assertRaisesRegex(RuntimeError,'launcher timeout'):
+            self.m.connect()
+        self.assertEqual(self.m.status()['kind'],'off')
+        self.assertTrue((self.m.state/'mount.json').is_file())
+
+    def test_mount_waits_for_late_entry(self):
+        self.simulate()
+        # The launcher has returned but the kernel entry appears on the next poll.
+        def launch(args):
+            self.fake_call(args)
+            entries=self.mounts[:]
+            self.mounts=[]
+            original=self.m.mount_entries
+            def next_entries():
+                self.mounts=entries
+                self.m.mount_entries=original
+                return []
+            self.m.mount_entries=next_entries
+        self.m.launch_mount=launch
+        self.assertIn('~/Mac',self.m.connect())
+        self.assertEqual(self.m.status()['kind'],'owned')
+
+    def test_mount_launcher_does_not_wait_for_inherited_output(self):
+        # A real child process leaves its stdout/stderr open in a descendant.
+        # No FUSE, network or privileges: the marker file proves the descendant
+        # is still alive after the launcher returns.
+        self.m.state.mkdir(mode=0o700)
+        started=self.root/'started'
+        released=self.root/'released'
+        finished=self.root/'finished'
+        child=(
+            "from pathlib import Path; import sys,time\n"
+            "Path(sys.argv[1]).touch()\n"
+            "end=time.monotonic()+8\n"
+            "while not Path(sys.argv[2]).exists() and time.monotonic()<end:\n"
+            "    time.sleep(0.05)\n"
+            "Path(sys.argv[3]).touch()\n")
+        launcher=("import subprocess,sys;"
+                  "subprocess.Popen([sys.executable,'-c',sys.argv[1],*sys.argv[2:]])")
+        try:
+            self.m.launch_mount([sys.executable,'-c',launcher,child,str(started),str(released),str(finished)])
+            self.assertFalse(finished.exists(),'launcher waited for descendant output')
+        finally:
+            released.touch()
+            deadline=time.monotonic()+5
+            while not finished.exists() and time.monotonic()<deadline:
+                time.sleep(0.05)
+        self.assertTrue(started.exists())
+        self.assertTrue(finished.exists())
+
+    def test_mount_launcher_timeout_is_reported(self):
+        self.m.state.mkdir(mode=0o700)
+        with patch('archivos.sp.run',side_effect=subprocess.TimeoutExpired(['rclone'],35)):
+            with self.assertRaises(RuntimeError):
+                self.m.launch_mount(['rclone','mount'])
 
     def test_failed_sftp_does_not_mount(self):
         self.simulate()
