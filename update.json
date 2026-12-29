@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "version": "2.5.0",
-  "commit": "8023d412940912066f54e8fc0c4aaadbcdb500f4",
+  "version": "2.5.1",
+  "commit": "59bfad6bde5fb592a6a8fa3a16e8f77736f57132",
   "files": {
-    "CHANGELOG.md": "afcd59c3576a526cc2375516c9f36d672a5a23c4207ce88253f35c7760d04a55",
+    "CHANGELOG.md": "6d0b9b5b177918e9ec282474cddcf3fbf1de24299dcc9a1f6550d9b5af1b1f69",
     "CONTRIBUTING.md": "95cdc14ccfd0336aad6a86e8dfa54f06581fc6924a420cf52bfa16ccb1c6c693",
-    "GUIA.md": "285c8accf65e05a9ace5941da11731395244451a2305070de92f1355b01d6410",
+    "GUIA.md": "e321af38bcada06a7d244986aeb873ae08b782acc2ef0972508c2d7badf1e685",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "c1d5846f187addebe8207a5aa3d5f0b0f063e4fee3c5fa014b5def0252b77910",
+    "README.md": "a24521b6820cb4e3c6168d474b02cf734adfa30849068c5d2aee30bc03aad871",
     "SECURITY.md": "3995887e6cf6ff814e32f079e26e1c7f40bd4b8935f751f02e7849f9d22487d9",
     "THIRD_PARTY_NOTICES.md": "28d343b38148e4b0552fcf347f162499fc11caf5d817b3b4fd21db711a2e245e",
-    "actualizaciones.py": "d79be794f01246292cb6d5d69ee1a0d09d85b81b32c40319932d8a73260b45bc",
+    "actualizaciones.py": "7ee114134acb7e47ff8bad551180abc94b77e07b1cc14c403af3cdcbf13eef12",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "fba3af8077db0db35a3fe6f74624ceb9a75d4bda58c97aa179f1d66092dd88c6",
+    "comprobar.py": "667e3a8f1c33dc0b85f9fdbc9765eedaab3743e5983587025fc561ef449f503a",
     "docs/apps.webp": "cea99abd60e9bf87941f8fbd28ba6d8a3055cdae0522be6f6bfe27691a7ad575",
     "docs/backups.webp": "2ecdc33bbfe50ffefeba7a5d7c8c69127c23e4dfeacccf4780e8896267928b45",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
@@ -23,10 +23,10 @@
     "docs/tools.webp": "5d1296362bd570d390ac7017dd67c0579be9347be675430b4b1f5997c12dc0b2",
     "en.json": "4b8307ad42de795306a0353259aa7330704bac16f84cddc12ffecc330edc9010",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
-    "gestor.py": "03bcc1f1b3018ac5dfe49192bf421121294d316b884b8bf574f310d5ecc51d79",
+    "gestor.py": "3c262101ceec4943e27d8708aac1cee833f7185b7e079697c6d4db9f122d88d6",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "1b13c9d1686c56d57666132f39309c2a4ae08695e1fe9f06acceaf035845f0b5",
+    "instalar.sh": "e2822a0f6125fc93d748286866d6aa460cfbefda09dc4766e24fcb72cae4e853",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
     "motor.py": "84b7af5f0be497b88c83d488cf3fb56cba09972e174ba814e0685c383657aa28",
     "test_actualizaciones.py": "aa538e3981cb711de2d1300be8b26b3a961f6367c32520e4c7769632b06f195c",
@@ -57,7 +57,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Actualizaciones integradas: comprueba el canal estable, instala con verificación SHA-256 y pruebas; reinicia y revierte desde GNOME. Refrescar datos se conserva por separado.",
-    "en": "Integrated updates: check the stable channel, install with SHA-256 verification and tests, restart and roll back from GNOME. Refresh data remains separate."
+    "es": "Corregidos los avisos de GTK al mostrar y ocultar la barra de progreso. Nueva comprobación gráfica de operaciones correctas y fallidas.",
+    "en": "Fix GTK deprecation warnings when showing and hiding the progress bar. New graphical checks for successful and failed tasks."
   }
 }
