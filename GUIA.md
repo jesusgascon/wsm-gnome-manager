@@ -2,26 +2,43 @@
 
 # Mantenimiento WSM para GNOME
 
-[Inicio](README.md) · [Versiones](https://github.com/jesusgascon/wsm-gnome-manager/releases)
+[English](README.md) · [Versiones](https://github.com/jesusgascon/wsm-gnome-manager/releases) · [Cambios](CHANGELOG.md) · [Seguridad](SECURITY.md) · [Colaborar](CONTRIBUTING.md)
 
-La aplicación gestiona una instalación existente de WSM para Linux. Necesitas la máquina wsm-default ya creada, Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior. La referencia de desarrollo es Ubuntu con GNOME y WSM 0.2.9. Otras revisiones pueden cambiar las rutas y la API.
+Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-> **Antes de instalar.** Este gestor independiente utiliza [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port), adaptación de [WSM para Windows](https://github.com/mxhm11cr/WSM). No incluye macOS ni concede derechos sobre él.
->
-> El apartado 2B(iii) de la [licencia de macOS Tahoe 26](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf) permite hasta dos instancias virtuales adicionales en un ordenador de marca Apple que poseas o controles y que ya ejecute macOS, para los usos indicados en ese apartado. Ese permiso no cubre un PC de otra marca, incluso para uso personal. [Software utilizado, créditos y licencias](THIRD_PARTY_NOTICES.md#español).
+**Versión experimental.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
-**Desarrollo con IA.** [@jesusgascon](https://github.com/jesusgascon) definió las funciones del gestor, probó la aplicación en Ubuntu y dirige el proyecto. Se utilizó ChatGPT de OpenAI para generar y revisar código, pruebas y documentación.
+## Antes de instalar
+
+Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windows](https://github.com/mxhm11cr/WSM). El gestor no instala WSM ni incluye macOS.
+
+**Licencia de macOS.** El apartado 2B(iii) de la [licencia de macOS Tahoe 26](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf) permite hasta dos instancias virtuales adicionales en un ordenador de marca Apple que poseas o controles y que ya ejecute macOS. El permiso se limita a los usos indicados en ese apartado y excluye los equipos de otras marcas, incluso para uso personal.
+
+[Software utilizado, créditos y licencias](THIRD_PARTY_NOTICES.md#español)
+
+**Desarrollo con IA.** [@jesusgascon](https://github.com/jesusgascon) definió las funciones, probó el gestor en Ubuntu y mantiene el proyecto. Utilizó ChatGPT de OpenAI para generar y revisar código, pruebas y documentación.
 
 ## Instalar y abrir
 
-Descarga el código fuente ZIP de la versión, extráelo y abre una terminal en la carpeta que contiene instalar.sh. Revisa el instalador antes de ejecutarlo.
+Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
+
+[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para usar el engranaje violeta de las capturas. La [versión preliminar 2.2.3](https://github.com/jesusgascon/wsm-gnome-manager/releases/tag/v2.2.3) incluye el icono del monitor. Si ya la tienes instalada, cierra el gestor y ejecuta el instalador de `main` para recuperar el engranaje.
+
+Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
 ```bash
-sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 desktop-file-utils libgtk-3-bin openssh-client git qemu-utils xdg-user-dirs util-linux procps
+sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+    desktop-file-utils libgtk-3-bin openssh-client git \
+    qemu-utils xdg-user-dirs util-linux procps
+```
+
+Si WSM está en `~/WSM-linux-port` o `~/WSM`, ejecuta lo siguiente sin `sudo`.
+
+```bash
 bash instalar.sh && gtk-launch wsm-mantenimiento-local
 ```
 
-Solo la instalación de dependencias necesita privilegios. El gestor busca ~/WSM-linux-port y ~/WSM. Para un disco externo, sustituye la ruta de ejemplo por la carpeta que contiene runtime y scripts:
+Si WSM está en otra ubicación o tienes varias instalaciones, usa este comando en su lugar. Indica la carpeta que contiene `runtime` y `scripts`.
 
 ```bash
 WSM_ROOT="/ruta/a/WSM" bash instalar.sh
@@ -43,27 +60,27 @@ Versión 2.2.2 en Ubuntu con GNOME. Pulsa una imagen para ampliarla.
 
 ## Uso diario
 
-1. En Resumen comprueba el estado. Guarda los documentos antes de cambiar de modo. WSM puede reiniciar el invitado. El porcentaje de CPU se calcula respecto a la capacidad total del equipo.
-2. En Aplicaciones, la lista se actualiza al entrar con Tahoe encendido. Con la máquina parada se muestra el último catálogo guardado o la lista básica. Se agrupan las utilidades y se ocultan los servicios por defecto. El indicador de apertura depende del título de la ventana.
-3. Añadir registra la aplicación en WSM. El botón − retira el lanzador de GNOME y los accesos del escritorio con el mismo comando. Recuperar los devuelve si no hay conflictos. Se guardan en ~/.local/share/wsm-accesos-retirados por defecto. WSM puede volver a generarlos. Las rutas no admitidas solo se muestran.
-4. CPU, RAM y pantalla se aplican al siguiente arranque. Consulta los límites que informa WSM. Comparar versiones consulta GitHub y no instala nada.
+1. En **Resumen**, comprueba el estado. Guarda los documentos antes de cambiar de modo. WSM puede reiniciar macOS. El porcentaje de CPU se calcula respecto a la capacidad total del equipo.
+2. En **Aplicaciones**, la lista se actualiza al entrar con Tahoe encendido. Con la máquina parada se muestra el último catálogo guardado o la lista básica. Se agrupan las utilidades y se ocultan los servicios por defecto. El indicador de apertura depende del título de la ventana.
+3. **Añadir** registra la aplicación en WSM. El botón − retira el lanzador de GNOME y los accesos del escritorio con el mismo comando. **Recuperar** los devuelve si no hay conflictos. Se guardan en `~/.local/share/wsm-accesos-retirados` por defecto. WSM puede volver a generarlos. Las rutas no admitidas solo se muestran.
+4. Los cambios de CPU, memoria y resolución se aplican en el siguiente arranque. WSM indica los límites disponibles. **Comparar versiones** consulta GitHub sin instalar cambios.
 
 ## Copias y recuperación
 
-Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac hasta terminar. En Copias, crea una copia, espera a la verificación y conserva otra fuera del equipo. Se necesita el tamaño lógico de los archivos más 5 GiB libres. La carpeta backups del proyecto guarda el directorio de la VM, sin configuración global, claves SSH, lanzadores ni instaladores.
+Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac hasta terminar. En Copias, crea una copia, espera a la verificación y conserva otra fuera del equipo. Se necesita el tamaño lógico de los archivos más 5 GiB libres. La carpeta `backups` de WSM guarda el directorio de la máquina virtual, sin configuración global, claves SSH, lanzadores ni instaladores.
 
-Verificar comprueba SHA-256 de disk.qcow2, opencore.qcow2, vm.toml y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y soporte de renameat2. La máquina anterior se conserva en Anterior-*. Si aparece un error conserva las carpetas temporales y revisa el mensaje antes de repetir.
+**Verificar** comprueba las sumas SHA-256 de `disk.qcow2`, `opencore.qcow2`, `vm.toml` y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y compatibilidad con `renameat2`. La máquina anterior se conserva en `Anterior-*`. Si aparece un error, conserva las carpetas temporales y revisa el mensaje antes de repetir.
 
 ## Diagnóstico y reversión
 
 | Síntoma | Comprobación |
 | --- | --- |
-| No aparece el lanzador | Revisa la primera incidencia del instalador. Ejecuta gtk-launch solo si la instalación terminó bien. |
-| Error de volumen | Comprueba el montaje con findmnt -T /ruta/a/WSM -o TARGET,FSTYPE,UUID. No edites el perfil para saltarte la comprobación. |
-| Catálogo incompleto | Espera al arranque y pulsa Actualizar catálogo. La conexión SSH usa la clave de WSM y guarda la primera huella en known_hosts. Verifica cualquier cambio inesperado. |
-| Servicio desconectado | Abre Herramientas, Biblioteca y ajustes. Usa una única instancia local en 127.0.0.1:17421. |
-| Diferencias en Git | Revisa el historial y la compatibilidad antes de recompilar. No implica una nueva versión estable. |
+| No aparece el lanzador | Revisa el primer error del instalador. Ejecuta `gtk-launch wsm-mantenimiento-local` solo si la instalación terminó bien. |
+| Error de volumen | Comprueba el montaje con `findmnt -T /ruta/a/WSM -o TARGET,FSTYPE,UUID`. No edites el perfil para saltarte la comprobación. |
+| Catálogo incompleto | Espera al arranque y pulsa Actualizar catálogo. La conexión SSH usa la clave de WSM y guarda la primera huella en `known_hosts`. Verifica cualquier cambio inesperado. |
+| Servicio desconectado | Abre **Herramientas → Biblioteca y ajustes**. Usa una única instancia local en `127.0.0.1:17421`. |
+| Diferencias en Git | Revisa el historial y la compatibilidad antes de recompilar. Un cambio de código no implica que haya una nueva versión estable. |
 
-Para revertir, recupera los accesos que necesites, cierra el gestor y ejecuta **bash instalar.sh revertir** desde la misma versión. Se recupera el lanzador anterior y se archiva el directorio de la aplicación. La máquina y sus datos no se revierten.
+Para revertir, recupera los accesos que necesites, cierra el gestor y ejecuta `bash instalar.sh revertir` desde la misma versión. Se recupera el lanzador anterior y se archiva el directorio de la aplicación. La máquina y sus datos no se revierten.
 
 Evita publicar registros completos, perfiles, rutas personales o capturas de otras ventanas. Consulta [Seguridad](SECURITY.md).

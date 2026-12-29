@@ -17,7 +17,7 @@ WSM GNOME Manager is an independent companion. It uses a separately installed Li
 | Desktop / Escritorio | Python, PyGObject, GTK 4, Libadwaita, GNOME | Interface and launchers / Interfaz y lanzadores |
 | Host | Bash, desktop-file-utils, XDG utilities, util-linux, procps, Git | Installation, checks and revisions / Instalación, comprobaciones y versiones |
 | Guest access / Acceso al invitado | OpenSSH | Local app discovery / Catálogo local |
-| VM | [QEMU](https://www.qemu.org/), KVM, [Reims vGPU](https://github.com/steelbrain/reims-vgpu) | WSM runtime and graphics. The manager also calls qemu-img for disk checks / Virtualización y gráficos de WSM. El gestor usa qemu-img para verificar discos |
+| VM | [QEMU](https://www.qemu.org/), KVM, [Reims vGPU](https://github.com/steelbrain/reims-vgpu) | WSM runtime and graphics. The manager also calls `qemu-img` for disk checks / Virtualización y gráficos de WSM. El gestor usa `qemu-img` para verificar discos |
 
 These components are installed separately and retain their own licenses. WSM and Reims version checks query GitHub. They do not download or install updates.
 
@@ -33,6 +33,6 @@ The [MIT license](LICENSE) applies to original manager code and documentation. T
 
 El código y la documentación de WSM se distribuyen en general bajo Apache-2.0, con excepciones por archivo. Si redistribuyes WSM, conserva las licencias, los créditos y los avisos aplicables e identifica los archivos modificados. Consulta el [NOTICE de la adaptación](https://github.com/kekurttel/WSM/blob/linux-port/NOTICE) y sus [avisos de terceros](https://github.com/kekurttel/WSM/blob/linux-port/THIRD_PARTY_NOTICES.md). Los componentes externos conservan sus licencias.
 
-La [licencia MIT](LICENSE) cubre el código y la documentación propios del gestor. Las marcas, interfaces e iconos de terceros visibles en las capturas pertenecen a sus titulares. Proyecto independiente, sin afiliación ni respaldo de Apple, Microsoft, GNOME, WSM o Reims.
+La [licencia MIT](LICENSE) cubre el código y la documentación propios del gestor. Las marcas, interfaces e iconos de terceros visibles en las capturas pertenecen a sus titulares. El gestor es independiente y no cuenta con el respaldo de Apple, Microsoft, GNOME, WSM o Reims.
 
 El gestor no incluye software de Apple, instaladores de macOS, firmware, discos virtuales ni licencias de uso de macOS. Una copia local de la máquina puede contener software propietario y datos personales. Mantenla en privado. Revisa el [acuerdo de Tahoe 26](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf), en particular el apartado 2B(iii), o la [licencia aplicable a tu versión](https://www.apple.com/legal/sla/).
