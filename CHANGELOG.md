@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0 · Integrated manager updates
+
+- Give the header Update button a dedicated stable-channel checker; retain Refresh data separately.
+- Native bilingual version, release notes, explicit installation, progress, restart and rollback dialogs.
+- Download a fixed Git commit, verify per-file SHA-256, run offline and GTK checks, and atomically switch the launcher only after preparing a separate version directory.
+- Preserve compatible versions and SSH trust, refuse active file mounts and modified launchers, and support rollback without network access. No sudo or changes to WSM or the guest.
+- Publish the stable channel separately after CI passes. Checksums rely on the same repository trust; independent signing is not included.
+
 ## 2.4.3 · Safe busy-volume handling
 
 - Retry a normal FUSE unmount up to three times when Linux reports a busy device; stop if the mount identity changes or another error occurs. Retain the mount record when it remains connected. Never force or lazily detach.

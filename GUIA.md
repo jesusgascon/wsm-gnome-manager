@@ -22,7 +22,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.4.3. Cierra el gestor anterior antes de instalar.
+Para instalar por primera vez la 2.5.0, descarga el ZIP del commit aprobado indicado en el [manifiesto del canal estable](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -46,11 +46,21 @@ WSM_ROOT="/ruta/a/WSM" bash instalar.sh
 
 Busca **Mantenimiento WSM** en GNOME. En **Herramientas → Instalación WSM detectada** puedes ver y abrir la ruta seleccionada. El gestor conserva la ruta y los identificadores de volumen; no cambia de disco automáticamente. En Configuración puedes seguir el idioma de Ubuntu o elegir español o inglés. Cierra y abre el gestor para aplicar el cambio.
 
+## Actualizaciones integradas del gestor (2.5.0)
+
+1. Pulsa **Actualizar** en la cabecera o **Herramientas → Actualizaciones del gestor**. El botón **Refrescar datos** conserva la función de consultar el estado local.
+2. Si hay una versión más reciente en el canal estable de GitHub, consulta las novedades, pulsa **Instalar** y confirma. El gestor descarga un ZIP de un commit concreto, verifica SHA-256, ejecuta las pruebas automatizadas y una prueba GTK. Prepara otra carpeta de versión y cambia el lanzador de GNOME de forma atómica únicamente después de las comprobaciones.
+3. Desconecta `~/Mac` antes de actualizar o revertir. No se ejecuta sudo, no se actualiza WSM ni macOS y no se apaga la máquina virtual. Reinicia el gestor cuando lo indique.
+4. En **Reversión** selecciona una versión anterior compatible y confirma. Las carpetas anteriores se conservan; se comprueba que correspondan a la misma instalación WSM. La reversión también está disponible si GitHub no responde. Solo cambia el lanzador.
+5. El canal estable confía en el repositorio oficial y HTTPS. Las sumas se publican en el mismo repositorio y no tienen firma independiente. No se instalan automáticamente commits de desarrollo.
+
+Si vuelves a la 2.4.x, pierdes el acceso a la actualización integrada. Conserva el ZIP original de la 2.5.0. Cierra el gestor y ejecuta `bash instalar.sh reactivar` desde esa copia verificada para recuperar la 2.5.0 ya instalada; después abre el lanzador. Se comprueba que los archivos conservados coincidan con el código de origen. Para versiones posteriores, utiliza la actualización integrada.
+
 ## Archivos compartidos en ambas direcciones
 
 ### Ubuntu → macOS
 
-En **Configuración → Archivos compartidos · Ubuntu → macOS**, revisa el aviso antes de activar el acceso. Las aplicaciones de Mac podrán leer, modificar y borrar archivos de tu carpeta personal y otros volúmenes accesibles, incluidas posibles carpetas sincronizadas. WSM conserva el ajuste. **Abrir en Finder** solicita abrir `~/Linux` y puede iniciar macOS. Guarda los documentos antes de desactivar el acceso. Si el estado es desconocido, inicia WSM y pulsa Actualizar.
+En **Configuración → Archivos compartidos · Ubuntu → macOS**, revisa el aviso antes de activar el acceso. Las aplicaciones de Mac podrán leer, modificar y borrar archivos de tu carpeta personal y otros volúmenes accesibles, incluidas posibles carpetas sincronizadas. WSM conserva el ajuste. **Abrir en Finder** solicita abrir `~/Linux` y puede iniciar macOS. Guarda los documentos antes de desactivar el acceso. Si el estado es desconocido, inicia WSM y pulsa Refrescar datos.
 
 ### macOS → Ubuntu
 
@@ -126,6 +136,6 @@ Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac 
 | Servicio desconectado | Abre **Herramientas → Biblioteca y ajustes**. Usa una única instancia local en `127.0.0.1:17421`. |
 | Diferencias en Git | Revisa el historial y la compatibilidad antes de recompilar. Un cambio de código no implica que haya una nueva versión estable. |
 
-Para revertir, desconecta los archivos de macOS gestionados por esta versión, recupera los accesos que necesites, cierra el gestor y ejecuta `bash instalar.sh revertir` desde la misma versión. Se recupera el lanzador anterior y se archiva el directorio de la aplicación. La máquina y sus datos no se revierten.
+Utiliza la reversión visual de la sección Actualizaciones. Si no arranca el gestor tras la instalación manual inicial, desconecta los archivos de macOS gestionados por esta versión, cierra el gestor y ejecuta `bash instalar.sh revertir` desde el ZIP de instalación. Este comando de recuperación restaura el lanzador previo a esa instalación y archiva su carpeta. La máquina y sus datos no se revierten.
 
 Evita publicar registros completos, perfiles, rutas personales o capturas de otras ventanas. Consulta [Seguridad](SECURITY.md).

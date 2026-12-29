@@ -1,0 +1,221 @@
+"""Offline update channel, ZIP verification and activation/rollback tests."""
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from actualizaciones import (ManagerUpdate, REQUIRED, TESTS, VERSION, manifest,
+                            stage_archive, desktop_bytes, download, version_key)
+
+COMMIT='a'*40
+NEW='.'.join(map(str,(*version_key(VERSION)[:2],version_key(VERSION)[2]+1)))
+
+def fixture(version=NEW):
+    payload={name: (b"VERSION = '"+version.encode()+b"'\n" if name=='actualizaciones.py' else name.encode())
+             for name in REQUIRED|TESTS}
+    release=dict(schema=1,version=version,commit=COMMIT,
+                 files={k:hashlib.sha256(v).hexdigest() for k,v in payload.items()},
+                 install=sorted(REQUIRED),notes={'es':'Prueba','en':'Test'})
+    return release,payload
+
+def packed(payload,extra=()):
+    output=io.BytesIO()
+    with zipfile.ZipFile(output,'w') as archive:
+        for name,value in payload.items():
+            archive.writestr('wsm-gnome-manager-'+COMMIT+'/'+name,value)
+        for name,value in extra:
+            archive.writestr(name,value)
+    return output.getvalue()
+
+class Updates(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home=Path(tmp.name)
+        self.base=self.home/'.local/share'
+        self.base.mkdir(parents=True)
+        self.profile=dict(root='/test/WSM',uuid='same-volume',vm_uuid='same-vm')
+        self.cur=self.local(VERSION)
+        self.launcher=self.base/'applications/wsm-mantenimiento-local.desktop'
+        self.launcher.parent.mkdir()
+        self.launcher.write_bytes(desktop_bytes(self.cur))
+        self.launcher.chmod(0o600)
+        self.up=ManagerUpdate(self.profile,self.cur,self.home,self.base,VERSION)
+        self.unmounted=patch.object(ManagerUpdate,'ensure_unmounted',return_value=None).start()
+        self.tests=patch.object(ManagerUpdate,'run_tests',return_value=None).start()
+        self.addCleanup(patch.stopall)
+
+    def local(self,version,profile=None):
+        path=self.base/('wsm-gtk-'+version)
+        path.mkdir(mode=0o700)
+        for name in REQUIRED:
+            p=path/name
+            p.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            p.write_bytes(name.encode())
+            p.chmod(0o600)
+        for name,data in [('equipo.json',json.dumps(profile or self.profile).encode()),
+                          ('nuevo.desktop',desktop_bytes(path))]:
+            (path/name).write_bytes(data)
+            (path/name).chmod(0o600)
+        return path
+
+    def install(self):
+        release,payload=fixture()
+        with patch('actualizaciones.download',return_value=packed(payload)):
+            return self.up.install(release)
+
+    def test_numeric_version_order(self):
+        self.assertGreater(version_key('2.10.0'),version_key('2.9.9'))
+        for value in ('2.05.1','v2.5.1','2.5.1-rc1','../../x'):
+            with self.assertRaises(ValueError): version_key(value)
+
+    def test_manifest_validation(self):
+        release,payload=fixture()
+        self.assertEqual(manifest(json.dumps(release)),release)
+        for bad in (dict(release,commit='https://invalid'),dict(release,version='2.05.1'),
+                    dict(release,files={**release['files'],'../evil.py':'a'*64}),
+                    dict(release,files={**release['files'],'known_hosts':'a'*64}),
+                    dict(release,install=['gestor.py']),dict(release,notes={'es':'x'})):
+            with self.assertRaises(RuntimeError): manifest(json.dumps(bad))
+        with self.assertRaises(RuntimeError): manifest('{"schema":1,"schema":1}')
+
+    def test_install_and_rollback(self):
+        pin=self.cur/'known_hosts'
+        pin.write_text('[127.0.0.1]:2222 ssh-ed25519 AAAA\n')
+        pin.chmod(0o600)
+        self.assertEqual(self.install(),NEW)
+        target=self.up.folder(NEW)
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(target))
+        self.assertEqual((target/'antes.desktop').read_bytes(),desktop_bytes(self.cur))
+        self.assertEqual((target/'known_hosts').read_bytes(),pin.read_bytes())
+        self.assertTrue(self.cur.is_dir())
+        after=ManagerUpdate(self.profile,target,self.home,self.base,NEW)
+        self.assertIn(VERSION,after.previous())
+        self.assertEqual(after.rollback(VERSION),VERSION)
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertTrue(target.is_dir())
+        # Reinstall after rollback: reuse identical files, not overwrite the version.
+        self.assertEqual(self.install(),NEW)
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(target))
+
+    def test_checksum_failure_preserves_launcher(self):
+        release,payload=fixture()
+        payload['gestor.py']=b'tampered'
+        with patch('actualizaciones.download',return_value=packed(payload)):
+            with self.assertRaises(RuntimeError): self.up.install(release)
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertFalse(self.up.folder(NEW).exists())
+        self.tests.assert_not_called()
+
+    def test_candidate_test_failure_preserves_launcher(self):
+        self.tests.side_effect=RuntimeError('test failed')
+        with self.assertRaises(RuntimeError): self.install()
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertFalse(self.up.folder(NEW).exists())
+
+    def test_unmount_required_no_download(self):
+        self.unmounted.side_effect=RuntimeError('mounted')
+        with patch('actualizaciones.download') as get:
+            with self.assertRaises(RuntimeError): self.install()
+            get.assert_not_called()
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+
+    def test_modified_launcher_refused(self):
+        self.launcher.write_bytes(b'changed')
+        with patch('actualizaciones.download') as get:
+            with self.assertRaises(RuntimeError): self.install()
+            get.assert_not_called()
+        self.assertEqual(self.launcher.read_bytes(),b'changed')
+
+    def test_rollback_only_same_profile(self):
+        valid=self.local('2.4.3')
+        bad=self.local('2.4.2',dict(root='/other',uuid='wrong',vm_uuid='wrong'))
+        self.assertEqual(self.up.previous(),['2.4.3'])
+        with self.assertRaises(RuntimeError): self.up.rollback('2.4.2')
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertEqual(self.up.rollback('2.4.3'),'2.4.3')
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(valid))
+
+    def test_wrong_version_in_package(self):
+        release,payload=fixture()
+        payload['actualizaciones.py']=b"VERSION='9.9.9'\n"
+        release['files']['actualizaciones.py']=hashlib.sha256(payload['actualizaciones.py']).hexdigest()
+        with patch('actualizaciones.download',return_value=packed(payload)):
+            with self.assertRaises(RuntimeError): self.up.install(release)
+        self.tests.assert_not_called()
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+
+    def test_zip_extra_traversal_not_extracted(self):
+        release,payload=fixture()
+        folder=self.home/'stage'
+        folder.mkdir()
+        raw=packed(payload,[('wsm-gnome-manager-'+COMMIT+'/../../evil',b'unsafe')])
+        stage_archive(raw,release,folder)
+        self.assertFalse((self.home/'evil').exists())
+        self.assertEqual((folder/'gestor.py').read_bytes(),payload['gestor.py'])
+
+    def test_zip_missing_file_rejected(self):
+        release,payload=fixture()
+        del payload['gestor.py']
+        folder=self.home/'stage'
+        folder.mkdir()
+        with self.assertRaises(RuntimeError): stage_archive(packed(payload),release,folder)
+
+    def test_zip_symlink_rejected(self):
+        release,payload=fixture()
+        raw=io.BytesIO()
+        with zipfile.ZipFile(raw,'w') as archive:
+            for name,value in payload.items():
+                entry=zipfile.ZipInfo('wsm-gnome-manager-'+COMMIT+'/'+name)
+                if name=='gestor.py':
+                    entry.create_system=3
+                    entry.external_attr=0o120777<<16
+                archive.writestr(entry,value)
+        folder=self.home/'stage'
+        folder.mkdir()
+        with self.assertRaises(RuntimeError): stage_archive(raw.getvalue(),release,folder)
+
+    def test_origin_restricted(self):
+        with patch('actualizaciones.web.build_opener') as opener:
+            with self.assertRaises(ValueError): download('https://example.com/archive.zip',1024)
+            opener.assert_not_called()
+
+    def test_activation_failure_keeps_old_launcher(self):
+        with patch.object(self.up,'switch',side_effect=RuntimeError('activation failed')):
+            with self.assertRaises(RuntimeError): self.install()
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertTrue(self.up.folder(NEW).is_dir())
+        self.assertEqual(self.install(),NEW)
+
+    def test_reactivate_bootstrap_after_legacy_rollback(self):
+        old=self.local('2.4.3')
+        self.up.rollback('2.4.3')
+        source=self.home/'trusted-source'
+        for name in REQUIRED:
+            dst=source/name
+            dst.parent.mkdir(parents=True,exist_ok=True)
+            dst.write_bytes((self.cur/name).read_bytes())
+            dst.chmod(0o600)
+        self.assertEqual(self.up.reactivate(source),VERSION)
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.up.rollback('2.4.3')
+        (source/'gestor.py').write_bytes(b'changed')
+        with self.assertRaises(RuntimeError): self.up.reactivate(source)
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(old))
+
+    def test_existing_modified_target_never_overwritten(self):
+        self.install()
+        target=self.up.folder(NEW)
+        new=ManagerUpdate(self.profile,target,self.home,self.base,NEW)
+        new.rollback(VERSION)
+        (target/'gestor.py').write_bytes(b'changed')
+        with self.assertRaises(RuntimeError): self.install()
+        self.assertEqual((target/'gestor.py').read_bytes(),b'changed')
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+
+if __name__=='__main__':
+    unittest.main()

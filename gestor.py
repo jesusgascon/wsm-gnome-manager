@@ -1,6 +1,6 @@
 import idioma
 from idioma import tr
-import gi, threading, os, sys, time
+import gi, threading, os, sys, time, subprocess
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gtk, Gio, GLib
@@ -14,6 +14,7 @@ except (ValueError, ImportError):
     DesktopAppInfo = Gio.DesktopAppInfo
 import motor as m
 from archivos import MacFiles, FOLDERS, MountBusy
+from actualizaciones import ManagerUpdate, VERSION, check_channel, version_key
 P = m.P
 
 def box(vertical=True, space=12):
@@ -65,14 +66,19 @@ class Window(Adw.ApplicationWindow):
         self.loading = False
         self.busy = False
         self.polling = False
+        self.update_restart_required = False
+        self.updater = ManagerUpdate(m.perfil)
         self.connect('close-request', self.close_check)
         allbox = box(space=0)
         self.overlay = Adw.ToastOverlay()
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.3  ·  '+os.uname().nodename))
-        h.pack_end(button(tr('Actualizar'), self.refresh))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle=VERSION+'  ·  '+os.uname().nodename))
+        self.update_button = button(tr('Actualizar'), self.check_updates)
+        self.refresh_button = button(tr('Refrescar datos'), self.refresh)
+        h.pack_end(self.update_button)
+        h.pack_end(self.refresh_button)
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
         allbox.append(self.progress)
@@ -195,8 +201,9 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.4.3'))
+        g = group(t, tr('WSM · Gestor local')+' '+VERSION)
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
+        row(g, tr('Actualizaciones del gestor'), tr('Comprueba versiones, instala y vuelve a una versión anterior.'), button(tr('Abrir'), self.check_updates))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
             row(g, name, desc, button(tr('Abrir'), fn))
@@ -207,6 +214,144 @@ class Window(Adw.ApplicationWindow):
             self.stack.connect('notify::visible-child', self.read_share)
             GLib.timeout_add_seconds(5, self.auto_scan)
             GLib.timeout_add_seconds(8, self.reverse_tick)
+
+    def update_operation(self, title, action):
+        if self.scanning or self.launches:
+            self.toast(tr('Espera a que termine el catálogo o la apertura de aplicaciones.'),'dialog-information-symbolic')
+            return
+        self.task(title,action,check=False,finish=self.update_finished)
+
+    def check_updates(self):
+        if self.update_restart_required:
+            return
+        self.task(tr('Buscando actualizaciones'), check_channel, check=False,
+                  finish=lambda data,err:self.update_dialog(data,err))
+
+    def update_dialog(self, release, error=None):
+        heading = tr('Actualizaciones del gestor')
+        win = Adw.Window(transient_for=self, modal=True, default_width=620,
+                         default_height=460, title=heading)
+        outer = box(space=0)
+        win.set_content(outer)
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(header)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body = box(space=16)
+        scroll.set_child(body)
+        for side in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+side)(20)
+        g = group(body,tr('Versión del gestor'))
+        row(g,tr('Instalada'),VERSION)
+        if error:
+            r = row(g,tr('No se pudo consultar GitHub'),str(error))
+            icon=Gtk.Image.new_from_icon_name('dialog-warning-symbolic')
+            icon.add_css_class('warning')
+            r.add_prefix(icon)
+        else:
+            latest=release['version']
+            newer=version_key(latest)>version_key(VERSION)
+            def install():
+                win.close()
+                self.confirm(tr('¿Instalar la nueva versión?'),
+                    VERSION+' → '+latest+'\n'+tr('Se verificará el paquete y se conservará la versión anterior. Desconecta ~/Mac antes de continuar. No se actualizará WSM ni macOS.'),
+                    lambda:self.update_operation(tr('Descargando, verificando e instalando'),lambda:self.updater.install(release)))
+            action=button(tr('Instalar'),install,'suggested-action') if newer else None
+            r=row(g,tr('Disponible en GitHub') if newer else tr('El gestor está actualizado'),latest,action)
+            icon=Gtk.Image.new_from_icon_name('software-update-available-symbolic' if newer else 'emblem-ok-symbolic')
+            icon.add_css_class('accent' if newer else 'success')
+            r.add_prefix(icon)
+            if newer:
+                notes=label(release['notes'].get(idioma.active,release['notes']['en']))
+                notes.set_selectable(False)
+                body.append(label(tr('Novedades'),'title-3'))
+                body.append(notes)
+        g=group(body,tr('Reversión'))
+        previous=self.updater.previous()
+        if previous:
+            dropdown=Gtk.DropDown.new_from_strings(previous)
+            dropdown.set_valign(Gtk.Align.CENTER)
+            row(g,tr('Versiones anteriores compatibles'),tr('Conservadas en este equipo.'),dropdown)
+            def rollback():
+                version=previous[dropdown.get_selected()]
+                win.close()
+                self.confirm(tr('¿Volver a la versión anterior?'),
+                    VERSION+' → '+version+'\n'+tr('Solo se cambiará el lanzador del gestor. Las versiones anteriores a 2.5.0 no incluyen actualización integrada.'),
+                    lambda:self.update_operation(tr('Restaurando versión del gestor'),lambda:self.updater.rollback(version)))
+            row(g,tr('Volver a una versión anterior'),tr('No restaura ni modifica la máquina virtual.'),button(tr('Revertir'),rollback))
+        else:
+            row(g,tr('No hay versiones anteriores compatibles'),tr('Se conservarán las instalaciones futuras.'))
+        footer=label(tr('Canal estable de GitHub · La instalación requiere confirmación. No se ejecuta sudo.'),'dim-label')
+        footer.set_selectable(False)
+        body.append(footer)
+        buttons=box(False,10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        def recheck():
+            win.close()
+            self.check_updates()
+        buttons.append(button(tr('Comprobar de nuevo'),recheck))
+        close=button(tr('Cerrar'),win.close,'suggested-action')
+        buttons.append(close)
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
+        win.set_focus(close)
+        win.present()
+        return win
+
+    def update_finished(self,version,error):
+        if error:
+            self.report('Error',error)
+            return
+        self.update_restart_required=True
+        self.body.set_sensitive(False)
+        self.update_button.set_sensitive(False)
+        self.refresh_button.set_sensitive(False)
+        self.notice.set_label(tr('Versión preparada. Reinicia el gestor.')+' '+version)
+        heading=tr('Versión del gestor preparada')
+        win=Adw.Window(transient_for=self,modal=True,default_width=490,title=heading)
+        body=box(space=14)
+        outer=box(space=0)
+        win.set_content(outer)
+        bar=Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(bar)
+        outer.append(body)
+        for side in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+side)(20)
+        icon=Gtk.Image.new_from_icon_name('emblem-ok-symbolic')
+        icon.set_pixel_size(42)
+        icon.add_css_class('success')
+        body.append(icon)
+        msg=label(version+' · '+tr('El lanzador se ha actualizado. Cierra y vuelve a abrir el gestor para usar esta versión.'))
+        msg.set_selectable(False)
+        body.append(msg)
+        def restart():
+            # The next instance must wait for the old GApplication to release D-Bus.
+            try:
+                fd=os.pidfd_open(os.getpid())
+                try:
+                    code=("import os,select,sys; p=select.poll(); p.register(int(sys.argv[1]),select.POLLIN); "
+                          "p.poll(30000) and os.execv('/usr/bin/gtk-launch',['gtk-launch','wsm-mantenimiento-local'])")
+                    subprocess.Popen(['/usr/bin/python3','-c',code,str(fd)],pass_fds=(fd,),
+                        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+                finally:
+                    os.close(fd)
+            except (OSError,AttributeError):
+                self.toast(tr('Cierra el gestor y vuelve a abrirlo desde GNOME.'),'dialog-information-symbolic')
+                win.close()
+                return
+            win.close()
+            self.get_application().quit()
+        buttons=box(False,10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.append(button(tr('Cerrar gestor'),lambda:(win.close(),self.get_application().quit())))
+        buttons.append(button(tr('Reiniciar gestor'),restart,'suggested-action'))
+        body.append(buttons)
+        win.present()
 
     def share_controls(self, prefs):
         g = group(prefs, tr('Archivos compartidos · Ubuntu → macOS'))
@@ -681,7 +826,7 @@ class Window(Adw.ApplicationWindow):
             self.rev_diag.set_sensitive(False)
 
     def reverse_tick(self):
-        if self.busy or self.rev_auto_busy:
+        if self.busy or self.rev_auto_busy or self.update_restart_required:
             return True
         self.reverse_refresh()
         settings = self.reverse.preferences()
@@ -945,7 +1090,7 @@ class Window(Adw.ApplicationWindow):
             self.report('Error', e)
 
     def refresh(self):
-        if self.busy:
+        if self.busy or self.update_restart_required:
             return
         self.read_share()
         self.reverse_refresh()
@@ -1055,6 +1200,8 @@ class Window(Adw.ApplicationWindow):
         self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda: self.reverse_before(m.backup, name)))
 
     def auto_scan(self, *_):
+        if self.update_restart_required:
+            return True
         if self.stack.get_visible_child_name() == tr('Aplicaciones') and time.monotonic() >= self.nextscan:
             self.scan_apps(True)
         return True

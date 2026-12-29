@@ -15,3 +15,15 @@ Parte de la rama `main` y presenta cada cambio por separado. Utiliza Python 3.12
 - Añade una prueba de regresión y ejecuta las [comprobaciones locales](README.md#local-checks).
 - Traduce al inglés los nuevos textos en español en `en.json`. Comprueba ambos idiomas en una ventana pequeña.
 - Al comunicar un fallo, indica las versiones de Ubuntu, GNOME, WSM y el gestor. Usa datos de ejemplo en las capturas. Revisa la [política de seguridad](SECURITY.md) antes de compartir diagnósticos.
+
+## Stable channel / Canal estable
+
+Maintainers: update `VERSION` in `actualizaciones.py`, bootstrap installer, changelog and docs. Commit the release source, wait for the offline and graphical CI checks to pass, then run the following command from that exact clean checkout:
+
+```bash
+python3 make_channel.py "$(git rev-parse HEAD)" --es "Novedades" --en "Changes" > update.json
+```
+
+Publish only `update.json` in a separate commit. The resulting manifest refers to the tested source commit, not the manifest commit. Do not edit an already published version's files or advertise a failed/development build. Retain all supported tests and explicit file allowlists; review the update security model before changing schema or origins.
+
+Para publicar: ajusta la versión, el instalador, los cambios y la documentación; espera a que CI apruebe el commit exacto del código. Genera el manifiesto desde esa copia limpia y publica únicamente `update.json` en otro commit. No anuncies código de desarrollo ni modifiques archivos de versiones ya publicadas. Revisa la seguridad del canal antes de cambiar el esquema o los orígenes.

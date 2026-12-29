@@ -42,6 +42,7 @@ w.reverse.status=original_status
 # Exercise the specific busy dialog, including missing process visibility and
 # the restricted retry mode for a user-initiated disconnect.
 from idioma import tr
+from actualizaciones import VERSION, version_key
 def descendants(widget):
  yield widget
  child=widget.get_first_child()
@@ -71,6 +72,20 @@ for processes,retry in ((((123,'nautilus'),),True),((),False)):
   w.reverse.disconnect=original_disconnect
  else:
   dialog.destroy()
+# Update UI: available, current, offline and rollback; no real network or installation.
+original_previous=w.updater.previous
+w.updater.previous=lambda:['2.4.3']
+newer='.'.join(map(str,(*version_key(VERSION)[:2],version_key(VERSION)[2]+1)))
+for release,err in ((dict(version=newer,notes={'es':'Prueba','en':'Test'}),None),
+                    (dict(version=VERSION,notes={'es':'Prueba','en':'Test'}),None),
+                    (None,'offline')):
+ dlg=w.update_dialog(release,err)
+ assert isinstance(dlg,Adw.Window)
+ labels=[v.get_label() for v in descendants(dlg.get_content()) if isinstance(v,Gtk.Button)]
+ assert (tr('Instalar') in labels)==(release is not None and release['version']==newer)
+ assert tr('Revertir') in labels
+ dlg.destroy()
+w.updater.previous=original_previous
 import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()

@@ -26,7 +26,7 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 | Applications | Browse a cached catalog, search subfolders, optionally show system services and restore removed launchers. |
 | Settings | Choose the UI language and configure guest CPU, memory and resolution, and manage file sharing in both directions. |
 | Backups | Copy an offline VM, check five hashes and two QCOW2 images, or restore a trusted local copy. |
-| Tools | Read diagnostics, open logs and compare local source revisions with GitHub. |
+| Tools | Check and install manager updates, roll back, read diagnostics, open logs and compare upstream source revisions. |
 
 ## Install
 
@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.3. Close the previous manager before installing.
+For the initial installation of 2.5.0, use the ZIP of the exact approved commit listed in [the stable channel manifest](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Close the previous manager and disconnect its `~/Mac` mount before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -54,11 +54,20 @@ WSM_ROOT="/path/to/WSM" bash instalar.sh
 
 The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. **Tools → Detected WSM installation** shows the selected root. The manager does not silently select a different disk at runtime. It checks the GTK pages when a display is available. It does not install a system service.
 
+## Integrated manager updates (2.5.0)
+
+- **Update** in the header or **Tools → Manager updates** checks the stable GitHub channel. **Refresh data** updates the local status instead.
+- If a newer version is available, review its notes and click **Install**. Confirm explicitly. The manager downloads an exact commit ZIP, validates SHA-256 for the listed files, runs offline tests and a GTK smoke check, and prepares a separate version directory. Only after these checks is the GNOME launcher replaced atomically.
+- Disconnect `~/Mac` first. The operation never runs sudo, reinstalls WSM, modifies macOS or stops the VM. Restart the manager when prompted.
+- The previous compatible installations remain on disk. Select a version under **Rollback** and confirm. This also works if GitHub is unavailable; versions and local profiles must match. It only changes which manager GNOME opens.
+- The stable channel trusts this repository and HTTPS. Checksums are published in that same repository, not independently signed. Treat GitHub account/repository compromise as a supply-chain risk. No development commits are installed automatically.
+- If you return to 2.4.x, the integrated updater is no longer available. Keep the 2.5.0 source ZIP. With the manager closed, run `bash instalar.sh reactivar` from that verified checkout, then reopen the launcher. This verifies the retained 2.5.0 installation against the source before switching. For later versions, use the integrated updater unless a manual recovery is needed.
+
 ## Bidirectional file sharing
 
 ### Ubuntu → macOS
 
-Open **Settings → File sharing · Ubuntu → macOS**. Review the warning before enabling access. Mac apps can read, change and delete files in your home folder and other accessible volumes, potentially including cloud folders. WSM remembers the setting. **Open in Finder** requests `~/Linux` and may start macOS. Save open files before switching access off. If the status is unknown, start WSM and click Refresh.
+Open **Settings → File sharing · Ubuntu → macOS**. Review the warning before enabling access. Mac apps can read, change and delete files in your home folder and other accessible volumes, potentially including cloud folders. WSM remembers the setting. **Open in Finder** requests `~/Linux` and may start macOS. Save open files before switching access off. If the status is unknown, start WSM and click Refresh data.
 
 ### macOS → Ubuntu
 
@@ -68,7 +77,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.2, 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.3, 2.4.2, 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -109,15 +118,15 @@ In **Settings**, select **Open in Finder** to see the Linux volume and shortcuts
 - Version checks contact GitHub for WSM and [Reims vGPU](https://github.com/steelbrain/reims-vgpu). They compare source commits, not binaries. Missing local history can prevent ordering two revisions. No updates are installed.
 - **Before backup or restore**, stop macOS and the WSM service. Keep other launchers closed. Keep an independent backup. Restore requires a filesystem supporting `renameat2` exchange on the same volume. The backup covers the VM directory only. Global WSM configuration, SSH keys, launchers and installers are outside its scope.
 
-## Roll back
+## Manual recovery of the bootstrap installation
 
-Disconnect any macOS file mount created by this manager, close the manager and run from the same release directory:
+Prefer the visual rollback in 2.5.0. If the bootstrap manager cannot start, disconnect any macOS file mount created by this manager, close the manager and run from the same release directory:
 
 ```bash
 bash instalar.sh revertir
 ```
 
-This restores the previous launcher if present and archives this manager directory under ~/.local/share. It does not roll back guest changes. Restore any removed shortcuts first.
+This legacy command restores the launcher that existed immediately before the manual bootstrap if present and archives this manager directory under ~/.local/share. It is not the normal integrated rollback. It does not roll back guest changes. Restore any removed shortcuts first.
 
 ## Local checks
 
