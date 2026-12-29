@@ -1,6 +1,6 @@
 import idioma
 from idioma import tr
-import os, re, json, shutil, subprocess as sp, hashlib, time, urllib.request as web, urllib.error, tempfile
+import os, re, json, shutil, subprocess as sp, hashlib, time, urllib.request as web, urllib.error, tempfile, stat, fcntl, contextlib, secrets
 from pathlib import Path as P
 import equipo
 perfil=equipo.profile()
@@ -96,10 +96,145 @@ def verify(folder):
         img = 'qemu-img'
     for n in files[:2]:
         info = json.loads(run(img, 'info', '--output=json', v / n))
-        if 'backing-filename' in info or info['format'] != 'qcow2':
+        if (info.get('format') != 'qcow2' or 'backing-filename' in info
+                or 'full-backing-filename' in info or info.get('data-file')
+                or info.get('format-specific', {}).get('data', {}).get('data-file')):
             raise ValueError(tr('Imagen dependiente o formato inesperado'))
         run(img, 'check', '-f', 'qcow2', v / n, timeout=1800)
     return tr('Verificados cinco SHA-256 y ambos discos QCOW2.')
+
+def backup_identity(folder):
+    st = P(folder).lstat()
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(tr('Ubicación incorrecta'))
+    return (st.st_dev, st.st_ino, st.st_ctime_ns)
+
+def backup_mounts(folder):
+    if any(equipo.is_under(p, folder) for p in equipo.mounts()):
+        raise ValueError(tr('La copia contiene un punto de montaje. No se puede eliminar.'))
+
+def backup_inventory(folder):
+    # Direct, visible, complete backups only; never follow links or mounts.
+    folder = P(folder)
+    if (back.is_symlink() or folder.parent != back or folder.name.startswith('.')
+            or not re.fullmatch(r'[\w .-]+-\d{8}-\d{6}', folder.name)
+            or folder.resolve(strict=True) != folder.absolute()
+            or folder.resolve() == vm.resolve()
+            or equipo.is_under(vm.resolve(), folder.resolve())):
+        raise ValueError(tr('Ubicación incorrecta'))
+    backup_mounts(folder)
+    identity = backup_identity(folder)
+    if set(p.name for p in folder.iterdir()) != {'SHA256SUMS', 'wsm-default'}:
+        raise ValueError(tr('Ubicación incorrecta'))
+    v = folder/'wsm-default'
+    if (not stat.S_ISDIR(v.lstat().st_mode)
+            or not stat.S_ISREG((folder/'SHA256SUMS').lstat().st_mode)):
+        raise ValueError(tr('Ubicación incorrecta'))
+    for name in files:
+        if not stat.S_ISREG((v/name).lstat().st_mode):
+            raise ValueError(tr('Ubicación incorrecta'))
+    # Reject unexpected objects, links and filesystem boundaries in the tree.
+    def walk_error(exc):
+        raise exc
+    entries = []
+    for current, dirs, names in os.walk(folder, followlinks=False, onerror=walk_error):
+        for name in sorted(dirs+names):
+            p = P(current)/name
+            st = p.lstat()
+            if (st.st_dev != identity[0] or not
+                    (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode))):
+                raise ValueError(tr('Enlaces no admitidos'))
+            entries.append((str(p.relative_to(folder)), st.st_dev, st.st_ino,
+                            st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    return identity, tuple(sorted(entries))
+
+@contextlib.contextmanager
+def backup_lock():
+    # The lock lives on the backups directory itself, without creating a file.
+    fd = os.open(back, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(tr('Hay otra operación de copias en curso.')) from None
+        yield fd
+    finally:
+        os.close(fd)
+
+def independent_live_disks():
+    img = root/'runtime/reims-ctl/qemu/current/bin/qemu-img'
+    if not img.exists():
+        img = 'qemu-img'
+    for name in files[:2]:
+        info = json.loads(run(img, 'info', '--output=json', vm/name))
+        if (info.get('format') != 'qcow2' or 'backing-filename' in info
+                or 'full-backing-filename' in info or info.get('data-file')
+                or info.get('format-specific', {}).get('data', {}).get('data-file')):
+            raise RuntimeError(tr('La máquina activa tiene discos dependientes. No se eliminarán copias.'))
+
+def delete_backup(folder, expected):
+    """Delete one explicitly selected backup only after verifying another."""
+    folder = P(folder)
+    offline()
+    if back.is_symlink() or equipo.device(back) != perfil['uuid']:
+        raise ValueError(tr('Ubicación incorrecta'))
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise RuntimeError(tr('No se puede garantizar un borrado seguro.'))
+    with backup_lock() as fd:
+        original = backup_inventory(folder)
+        if original[0] != expected:
+            raise RuntimeError(tr('La copia seleccionada ha cambiado. Actualiza la lista.'))
+        independent_live_disks()
+        remaining = None
+        # Try the other backups until one can be independently verified.
+        for candidate in sorted(back.iterdir(), reverse=True):
+            if candidate == folder:
+                continue
+            try:
+                before = backup_inventory(candidate)
+                if before[0][:2] == original[0][:2]:
+                    continue
+                verify(candidate)
+                if backup_inventory(candidate) != before:
+                    continue
+            except (OSError, ValueError, RuntimeError, sp.SubprocessError):
+                continue
+            remaining = candidate, before
+            break
+        if remaining is None:
+            raise RuntimeError(tr('No hay otra copia verificada. Se conserva la copia seleccionada.'))
+        offline()
+        if (equipo.device(back) != perfil['uuid']
+                or (os.fstat(fd).st_dev, os.fstat(fd).st_ino) !=
+                   (back.stat().st_dev, back.stat().st_ino)
+                or backup_inventory(folder) != original
+                or backup_inventory(remaining[0]) != remaining[1]):
+            raise RuntimeError(tr('Las copias han cambiado durante la verificación. No se ha eliminado nada.'))
+        if back.is_symlink():
+            raise ValueError(tr('Enlaces no admitidos'))
+        # Isolate the exact directory atomically before removing it. A failure
+        # leaves an explicit hidden recovery directory, never another backup.
+        staging = back/('.eliminando-' + secrets.token_hex(12))
+        os.mkdir(staging.name, mode=0o700, dir_fd=fd)
+        isolated = staging.name + '/' + folder.name
+        try:
+            os.rename(folder.name, isolated, src_dir_fd=fd, dst_dir_fd=fd)
+        except Exception:
+            os.rmdir(staging.name, dir_fd=fd)
+            raise
+        try:
+            st = os.stat(isolated, dir_fd=fd, follow_symlinks=False)
+            if (not stat.S_ISDIR(st.st_mode)
+                    or (st.st_dev, st.st_ino) != original[0][:2]
+                    or backup_inventory(remaining[0]) != remaining[1]):
+                raise RuntimeError(tr('Las copias han cambiado durante la verificación. No se ha eliminado nada.'))
+            backup_mounts(staging)
+            shutil.rmtree(staging.name, dir_fd=fd)
+        except Exception as exc:
+            raise RuntimeError(tr('No se pudo completar el borrado. Revisa la carpeta: ') +
+                               str(staging) + '\n' + str(exc)) from exc
+    return tr('Copia eliminada: ') + folder.name + '\n' + tr('Copia verificada conservada: ') + remaining[0].name
+
 
 def copy(src, dst):
     if shutil.disk_usage(dst.parent).free < sum((p.stat().st_size for p in src.rglob('*') if p.is_file())) + 5 * 2 ** 30:
@@ -111,6 +246,10 @@ def backup(name=''):
     offline()
     if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
     back.mkdir(exist_ok=True)
+    with backup_lock():
+        return _backup_locked(name)
+
+def _backup_locked(name):
     d = P(tempfile.mkdtemp(prefix='.parcial-', dir=back))
     copy(vm, d / 'wsm-default')
     (d / 'SHA256SUMS').write_text(''.join((sha(vm / n) + '  ' + n + '\n' for n in files)))
@@ -123,6 +262,10 @@ def backup(name=''):
 
 def restore(d):
     offline()
+    with backup_lock():
+        return _restore_locked(d)
+
+def _restore_locked(d):
     verify(d)
     stage = P(tempfile.mkdtemp(prefix='.restaurar-', dir=back))
     copy(P(d) / 'wsm-default', stage / 'wsm-default')

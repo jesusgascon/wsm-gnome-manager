@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.2 · Guarded backup deletion
+
+- Add a destructive **Delete…** action to Backups with the exact selected name, size and explicit confirmation.
+- Reject the last backup, dependent live disks, changed directories, links, nested mounts and concurrent manager backup operations. Verify another complete backup before deleting.
+- Refresh the list and report the retained verified copy. Keep any interrupted deletion in an explicitly reported hidden folder.
+- Add offline regression tests and an isolated GTK interaction test. The 2.5.1 screenshots remain historical examples.
+
 ## 2.5.1 · GTK progress compatibility
 
 - Replace deprecated Gtk.Widget.show()/hide() calls on the progress indicator with set_visible().

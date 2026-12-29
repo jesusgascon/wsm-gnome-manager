@@ -16,7 +16,7 @@ import zipfile
 from idioma import tr
 from archivos import migrate_trust, mounts_at
 
-VERSION = '2.5.1'
+VERSION = '2.5.2'
 REPO = 'jesusgascon/wsm-gnome-manager'
 CHANNEL = 'https://raw.githubusercontent.com/' + REPO + '/main/update.json'
 ARCHIVE = 'https://codeload.github.com/' + REPO + '/zip/'

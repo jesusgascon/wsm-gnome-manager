@@ -86,6 +86,32 @@ for release,err in ((dict(version=newer,notes={'es':'Prueba','en':'Test'}),None)
  assert tr('Revertir') in labels
  dlg.destroy()
 w.updater.previous=original_previous
+# Exercise the backup delete UI with synthetic selection and no real deletion.
+from unittest.mock import patch
+saved_copies = w.copies
+from pathlib import Path
+fake = [Path('/tmp/Tahoe-20261229-224758'), Path('/tmp/Tahoe-20261228-215511')]
+with patch.object(m,'copy_label',return_value='1 GiB'), patch.object(m,'backup_identity',return_value=(1,2,3)), patch.object(m,'delete_backup') as delete:
+ w.copies=fake[:1]
+ w.pick.set_model(Gtk.StringList.new([p.name for p in w.copies]))
+ w.selection()
+ assert not w.delete_button.get_sensitive()
+ w.copies=fake
+ w.pick.set_model(Gtk.StringList.new([p.name for p in w.copies]))
+ w.pick.set_selected(1)
+ w.selection()
+ assert w.delete_button.get_sensitive()
+ confirmations=[]
+ with patch.object(w,'confirm',side_effect=lambda *a: confirmations.append(a)), patch.object(w,'task',side_effect=lambda title,fn:fn()):
+  w.delete_button.emit('clicked')
+  assert len(confirmations)==1 and fake[1].name in confirmations[0][1]
+  assert confirmations[0][3] is True
+  delete.assert_not_called()
+  confirmations[0][2]()
+  delete.assert_called_once_with(fake[1],(1,2,3))
+w.copies=saved_copies
+w.pick.set_model(Gtk.StringList.new([p.name for p in saved_copies]))
+w.selection()
 # Exercise the common progress lifecycle; obsolete GTK show/hide methods fail CI.
 import warnings
 from unittest.mock import patch

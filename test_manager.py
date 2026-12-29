@@ -105,3 +105,140 @@ class Sharing(unittest.TestCase):
                 {'ok':True},{'enabled':False,'mac_path':'~/Linux'}]):
             with self.assertRaises(RuntimeError):
                 self.m.set_share(True)
+
+class BackupDeletion(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.back = self.root/'backups'
+        self.back.mkdir()
+        self.vm = self.root/'runtime/reims-ctl/vms/wsm-default'
+        self.vm.mkdir(parents=True)
+        for name in self.m.files:
+            (self.vm/name).write_text('live '+name)
+        self.old = self.make_copy('Tahoe-26.7.3-Limpio-20261228-215511')
+        self.new = self.make_copy('Tahoe-20261229-224758')
+        for name, value in (('root',self.root),('back',self.back),('vm',self.vm),
+                            ('perfil',{'uuid':'mock'})):
+            p=patch.object(self.m,name,value);p.start();self.addCleanup(p.stop)
+        for obj,name,kwargs in ((equipo,'device',dict(return_value='mock')),
+                                (equipo,'mounts',dict(return_value={})),
+                                (self.m,'offline',{}),(self.m,'check',{}),
+                                (self.m,'run',dict(side_effect=self.fake_qemu))):
+            p=patch.object(obj,name,**kwargs);p.start();self.addCleanup(p.stop)
+
+    def fake_qemu(self,*args,**kwargs):
+        if 'info' in args:
+            return '{"format":"qcow2"}'
+        if 'check' in args:
+            return ''
+        raise AssertionError(args)
+
+    def make_copy(self,name):
+        folder=self.back/name
+        v=folder/'wsm-default'
+        v.mkdir(parents=True)
+        for item in self.m.files:
+            (v/item).write_text(name+' '+item)
+        (folder/'SHA256SUMS').write_text(''.join(self.m.sha(v/n)+'  '+n+'\n' for n in self.m.files))
+        return folder
+
+    def delete(self,p=None):
+        p=p or self.old
+        return self.m.delete_backup(p,self.m.backup_identity(p))
+
+    def test_delete_selected_preserves_verified_and_live(self):
+        before=(self.vm/'disk.qcow2').read_bytes()
+        result=self.delete()
+        self.assertIn(self.old.name,result)
+        self.assertIn(self.new.name,result)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(list(self.back.iterdir()),[self.new])
+        self.assertEqual((self.vm/'disk.qcow2').read_bytes(),before)
+        self.m.verify(self.new)
+
+    def test_last_backup_refused(self):
+        import shutil
+        shutil.rmtree(self.new)
+        with self.assertRaises(RuntimeError):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_corrupted_remaining_refused(self):
+        (self.new/'wsm-default/disk.qcow2').write_text('changed')
+        with self.assertRaises(RuntimeError):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_external_and_symlink_refused(self):
+        outsider=self.root/'Outside-20261229-224758'
+        outsider.mkdir()
+        (outsider/'important').write_text('keep')
+        alias=self.back/'Other-20261229-224758'
+        alias.symlink_to(outsider,target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self.delete(outsider)
+        with self.assertRaises(ValueError):
+            self.delete(alias)
+        (self.old/'wsm-default/link').symlink_to(outsider,target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self.delete()
+        self.assertEqual((outsider/'important').read_text(),'keep')
+
+    def test_nested_mount_refused(self):
+        with patch.object(equipo,'mounts',return_value={self.old/'wsm-default':'ext4'}):
+            with self.assertRaises(ValueError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_machine_running_refused(self):
+        with patch.object(self.m,'offline',side_effect=RuntimeError('running')):
+            with self.assertRaises(RuntimeError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_live_dependent_disk_refused(self):
+        with patch.object(self.m,'run',return_value='{"format":"qcow2","backing-filename":"backup"}'):
+            with self.assertRaises(RuntimeError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_wrong_volume_refused(self):
+        with patch.object(equipo,'device',return_value='changed'):
+            with self.assertRaises(ValueError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_changed_selection_refused(self):
+        expected=self.m.backup_identity(self.old)
+        self.old.rename(self.back/'old-original')
+        replacement=self.make_copy(self.old.name)
+        with self.assertRaises(RuntimeError):
+            self.m.delete_backup(replacement,expected)
+        self.assertTrue(replacement.is_dir())
+
+    def test_change_during_verification_refused(self):
+        verify=self.m.verify
+        def change(candidate):
+            result=verify(candidate)
+            (self.old/'wsm-default/disk.qcow2').write_text('changed')
+            return result
+        with patch.object(self.m,'verify',side_effect=change):
+            with self.assertRaises(RuntimeError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_concurrent_operation_refused(self):
+        with self.m.backup_lock():
+            with self.assertRaises(RuntimeError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_interrupted_deletion_reports_isolated_copy(self):
+        with patch.object(self.m.shutil,'rmtree',side_effect=PermissionError('interrupted')):
+            with self.assertRaises(RuntimeError) as err:
+                self.delete()
+        hidden=list(self.back.glob('.eliminando-*'))
+        self.assertEqual(len(hidden),1)
+        self.assertIn(str(hidden[0]),str(err.exception))
+        self.assertTrue((hidden[0]/self.old.name).is_dir())
+        self.assertTrue(self.new.is_dir())

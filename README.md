@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Current stable-channel version: 2.5.1 (experimental project).** The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
+**Version 2.5.2 (experimental project).** Adds guarded backup deletion. The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -27,7 +27,7 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 | Overview | Check guest state, host memory, disk space and QEMU usage. Switch between a windowed desktop, full screen and individual apps. |
 | Applications | Browse a cached catalog, search subfolders, optionally show system services and restore removed launchers. |
 | Settings | Choose the UI language and configure guest CPU, memory and resolution, and manage file sharing in both directions. |
-| Backups | Copy an offline VM, check five hashes and two QCOW2 images, or restore a trusted local copy. |
+| Backups | Copy an offline VM, check five hashes and two QCOW2 images, restore a trusted local copy or delete a selected backup after verifying another. |
 | Tools | Check and install manager updates, roll back, read diagnostics, open logs and compare upstream source revisions. |
 
 ## Install
@@ -40,7 +40,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps curl unzip
 ```
 
-For a first installation without the integrated updater, download the [approved 2.5.1 source ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/59bfad6bde5fb592a6a8fa3a16e8f77736f57132.zip). For future releases, use the exact approved commit listed in [the stable channel manifest](update.json). Close the previous manager and disconnect its `~/Mac` mount before installing. Do not install an arbitrary ZIP of `main` as a stable release.
+For a first installation without the integrated updater, use the exact approved commit in [the stable channel manifest](update.json) (ZIP: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). If you already have 2.5.1, use **Update**. Close the previous manager and disconnect its `~/Mac` mount before installing. Do not install an arbitrary ZIP of `main` as a stable release.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -127,6 +127,7 @@ Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Som
 - Open **WSM Maintenance** in GNOME. Save guest work before mode changes. Switching modes may restart macOS. Resource settings apply on the next boot.
 - The Applications page scans a running guest over local SSH. The first connection records its host key. Removed shortcuts are kept in `wsm-accesos-retirados` under the XDG data directory. Removal does not uninstall guest apps. WSM may regenerate shortcuts.
 - **Compare versions** contacts GitHub for WSM and [Reims vGPU](https://github.com/steelbrain/reims-vgpu). It compares source commits, not binaries. Missing local history can prevent ordering revisions. It does not update upstream projects; use **Update** for this manager only.
+- **Delete a backup (2.5.2):** stop macOS and WSM, select the exact backup in Backups and click **Delete…**. Check the name and size and confirm permanent deletion. Another independent complete copy must pass the five SHA-256 and QCOW2 checks first. The last backup cannot be deleted here. The selected folder must be a complete, direct child of the WSM backups directory on the original volume, without links or nested mounts. If deletion is interrupted, inspect the reported hidden `.eliminando-*` directory. Do not manipulate backups concurrently from another tool.
 - **Before backup or restore**, stop macOS and the WSM service. Keep other launchers closed. Keep an independent backup. Restore requires a filesystem supporting `renameat2` exchange on the same volume. The backup covers the VM directory only. Global WSM configuration, SSH keys, launchers and installers are outside its scope.
 
 ## Local files

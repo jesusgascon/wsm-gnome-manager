@@ -185,20 +185,32 @@ class Window(Adw.ApplicationWindow):
         self.copyinfo = label('', 'dim-label')
         b.append(self.copyinfo)
 
-        def selected(*_):
-            i = self.pick.get_selected()
-            try:
-                self.copyinfo.set_label(m.copy_label(self.copies[i]) if i < len(self.copies) else tr('Sin copias disponibles'))
-            except OSError:
-                self.copyinfo.set_label(tr('Actualiza las copias'))
-        self.pick.connect('notify::selected', selected)
-        self.selection = selected
+        self.copies = []
         bar = box(False)
         b.append(bar)
-        bar.append(button(tr('Verificar'), lambda: self.copyaction(False)))
-        bar.append(button(tr('Restaurar…'), lambda: self.copyaction(True), 'destructive-action'))
+        self.verify_button = button(tr('Verificar'), lambda: self.copyaction(False))
+        self.restore_button = button(tr('Restaurar…'), lambda: self.copyaction(True), 'destructive-action')
+        self.delete_button = button(tr('Eliminar…'), self.delete_copy, 'destructive-action')
+        bar.append(self.verify_button)
+        bar.append(self.restore_button)
         bar.append(button(tr('Abrir carpeta'), lambda: self.openpath(m.back)))
-        self.copies = []
+        bar.append(self.delete_button)
+        b.append(label(tr('Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.'), 'dim-label'))
+
+        def selected(*_):
+            i = self.pick.get_selected()
+            valid = i < len(self.copies)
+            self.verify_button.set_sensitive(valid)
+            self.restore_button.set_sensitive(valid)
+            self.delete_button.set_sensitive(valid and len(self.copies) > 1)
+            try:
+                self.copyinfo.set_label(m.copy_label(self.copies[i]) if valid else tr('Sin copias disponibles'))
+            except OSError:
+                self.copyinfo.set_label(tr('Actualiza las copias'))
+                self.delete_button.set_sensitive(False)
+        self.pick.connect('notify::selected', selected)
+        self.selection = selected
+        selected()
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
         g = group(t, tr('WSM · Gestor local')+' '+VERSION)
@@ -880,11 +892,13 @@ class Window(Adw.ApplicationWindow):
             self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
         return self.busy or self.rev_auto_busy
 
-    def confirm(self, title, msg, fn):
+    def confirm(self, title, msg, fn, destructive=False):
         modern = hasattr(Adw, 'AlertDialog')
         d = Adw.AlertDialog(heading=title, body=msg) if modern else Adw.MessageDialog(transient_for=self, heading=title, body=msg)
         d.add_response('no', tr('Cancelar'))
-        d.add_response('yes', tr('Continuar'))
+        d.add_response('yes', tr('Eliminar definitivamente') if destructive else tr('Continuar'))
+        if destructive:
+            d.set_response_appearance('yes', Adw.ResponseAppearance.DESTRUCTIVE)
         d.set_default_response('no')
         d.set_close_response('no')
         d.connect('response', lambda _, r: fn() if r == 'yes' else None)
@@ -1098,7 +1112,7 @@ class Window(Adw.ApplicationWindow):
         try:
             m.check()
             self.listapps()
-            self.copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
+            self.copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and not p.is_symlink() and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
             self.copies.sort(key=lambda p: p.stat().st_mtime, reverse=True)
             self.pick.set_model(Gtk.StringList.new([p.name for p in self.copies]))
             self.selection()
@@ -1116,6 +1130,22 @@ class Window(Adw.ApplicationWindow):
             self.confirm(tr('¿Sustituir la máquina actual?'), p.name + tr('\nSe guardará la anterior en backups. Mantén WSM cerrado.'), lambda: self.task(tr('Restauración'), lambda: self.reverse_before(m.restore, p)))
         else:
             self.task(tr('Verificación'), lambda: m.verify(p))
+
+    def delete_copy(self):
+        n = self.pick.get_selected()
+        if n >= len(self.copies) or len(self.copies) < 2:
+            return self.report(tr('Copias'), tr('No hay otra copia verificada. Se conserva la copia seleccionada.'))
+        p = self.copies[n]
+        try:
+            expected = m.backup_identity(p)
+            details = m.copy_label(p)
+        except (OSError, ValueError) as e:
+            return self.report('Error', e)
+        self.confirm(tr('¿Eliminar esta copia de seguridad?'),
+                     p.name + '\n' + details + '\n\n' +
+                     tr('Se comprobará otra copia completa antes de eliminar esta definitivamente. No se puede deshacer. Mantén macOS y WSM cerrados.'),
+                     lambda: self.task(tr('Verificando y eliminando copia'),
+                                       lambda: m.delete_backup(p, expected)), True)
 
     def readcfg(self):
         self.save.set_sensitive(False)

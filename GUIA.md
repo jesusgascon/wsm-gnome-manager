@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.5.1, canal estable de un proyecto experimental.** Probada la actualización integrada desde la 2.5.0 en Ubuntu 26.04 con macOS en marcha. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
+**Versión 2.5.2, proyecto experimental.** Añade el borrado protegido de copias. Probada la actualización integrada desde la 2.5.0 en Ubuntu 26.04 con macOS en marcha. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -24,7 +24,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-Para una primera instalación sin el actualizador integrado, descarga el [ZIP aprobado de la versión 2.5.1](https://github.com/jesusgascon/wsm-gnome-manager/archive/59bfad6bde5fb592a6a8fa3a16e8f77736f57132.zip). En futuras versiones utiliza el commit exacto indicado en el [manifiesto del canal estable](update.json). No instales una copia arbitraria de `main` como versión estable. Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
+Para una primera instalación sin el actualizador integrado, descarga el ZIP del commit exacto indicado en el [manifiesto del canal estable](update.json) (`https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Si ya tienes la 2.5.1, pulsa **Actualizar** en el gestor. No instales una copia arbitraria de `main` como versión estable. Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -75,7 +75,7 @@ Instala las dependencias opcionales si aún no las tienes:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0 o 2.3.1 al instalar 2.5.1.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0 o 2.3.1 al instalar 2.5.2.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Pulsa **Conectar** y **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.
@@ -135,6 +135,16 @@ Capturas reales de Ubuntu 26.04 con el gestor 2.5.1, realizadas el 29 de diciemb
 Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac hasta terminar. En Copias, crea una copia, espera a la verificación y conserva otra fuera del equipo. Se necesita el tamaño lógico de los archivos más 5 GiB libres. La carpeta `backups` de WSM guarda el directorio de la máquina virtual, sin configuración global, claves SSH, lanzadores ni instaladores.
 
 **Verificar** comprueba las sumas SHA-256 de `disk.qcow2`, `opencore.qcow2`, `vm.toml` y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y compatibilidad con `renameat2`. La máquina anterior se conserva en `Anterior-*`. Si aparece un error, conserva las carpetas temporales y revisa el mensaje antes de repetir.
+
+### Eliminar una copia (desde 2.5.2)
+
+1. Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac ni manipules las copias con otra herramienta durante el proceso.
+2. En **Copias**, selecciona la copia que quieres eliminar; comprueba el nombre, fecha y tamaño.
+3. Pulsa **Eliminar…** y confirma **Eliminar definitivamente**. El gestor verifica otra copia completa (cinco sumas SHA-256 y ambos discos QCOW2) antes de borrar la seleccionada. No se puede deshacer.
+4. Si no queda otra copia verificada, si la máquina tiene discos dependientes, o si cambian las copias o el volumen durante la comprobación, se rechaza el borrado. Se admiten directorios completos directamente bajo `backups` del volumen original, sin enlaces ni montajes internos.
+5. La lista se actualiza al terminar. Si falla el borrado después de aislar la copia, revisa la carpeta oculta `.eliminando-*` indicada en el mensaje. No se elimina ninguna otra copia.
+
+Conserva una copia independiente en otro dispositivo. Nunca elimines a mano la carpeta de la máquina activa.
 
 ## Archivos locales y configuración
 

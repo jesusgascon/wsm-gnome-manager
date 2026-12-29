@@ -4,6 +4,8 @@
 
 ## English
 
+**2.5.2:** Backup deletion has offline regression coverage and a synthetic GTK interaction test. No real backup has been removed as part of development; the first real-host deletion remains a manual check.
+
 **2.5.1 · 29 December 2026**
 
 Approved source: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132). [Stable-channel manifest](../update.json).
@@ -29,6 +31,8 @@ This remains an experimental manager for an existing authorized WSM installation
 - Test backup verification and restoration only with a stopped VM, a trusted copy and sufficient disk space.
 
 ## Español
+
+**2.5.2:** El borrado tiene pruebas automáticas sin conexión y una prueba GTK con selección simulada. No se ha eliminado ninguna copia real durante el desarrollo; queda la primera prueba en el equipo real.
 
 **2.5.1 · 29 de diciembre de 2026**
 

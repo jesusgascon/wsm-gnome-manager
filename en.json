@@ -402,5 +402,21 @@
   "WSM · Gestor local": "WSM · Local manager",
   "Ya hay una actualización en curso.": "An update is already in progress.",
   "¿Instalar la nueva versión?": "Install the new version?",
-  "¿Volver a la versión anterior?": "Return to the previous version?"
+  "¿Volver a la versión anterior?": "Return to the previous version?",
+  "Eliminar…": "Delete…",
+  "Eliminar definitivamente": "Delete permanently",
+  "¿Eliminar esta copia de seguridad?": "Delete this backup?",
+  "Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.": "Another verified backup must remain. Shut down macOS and WSM before continuing.",
+  "Se comprobará otra copia completa antes de eliminar esta definitivamente. No se puede deshacer. Mantén macOS y WSM cerrados.": "Another complete backup will be verified before permanently deleting this one. This cannot be undone. Keep macOS and WSM closed.",
+  "Verificando y eliminando copia": "Verifying and deleting backup",
+  "La copia contiene un punto de montaje. No se puede eliminar.": "The backup contains a mount point. It cannot be deleted.",
+  "Hay otra operación de copias en curso.": "Another backup operation is in progress.",
+  "La máquina activa tiene discos dependientes. No se eliminarán copias.": "The active VM has dependent disks. No backups will be deleted.",
+  "No se puede garantizar un borrado seguro.": "Safe deletion cannot be guaranteed.",
+  "La copia seleccionada ha cambiado. Actualiza la lista.": "The selected backup has changed. Refresh the list.",
+  "No hay otra copia verificada. Se conserva la copia seleccionada.": "No other verified backup is available. The selected backup is kept.",
+  "Las copias han cambiado durante la verificación. No se ha eliminado nada.": "Backups changed during verification. Nothing has been deleted.",
+  "No se pudo completar el borrado. Revisa la carpeta: ": "Deletion could not be completed. Check this folder: ",
+  "Copia eliminada: ": "Backup deleted: ",
+  "Copia verificada conservada: ": "Verified backup retained: "
 }
