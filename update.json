@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "2.5.2",
-  "commit": "e73187664b20dbd19e9663bab9829f8879e6006f",
+  "version": "2.5.3",
+  "commit": "68dfbe9e4c9b2f027bb853576563c580054648e2",
   "files": {
-    "CHANGELOG.md": "8a795628e85ad2629792b91d783889dbdf0e99a7662fbfa5736bf0d84b814394",
+    "CHANGELOG.md": "3add4ef0cfae125fe434f6c7429720df08ba9c0682ed64f91dd801dbb9118a9c",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "ca8aff680884260cb959b57426c042e5fa914fa94af6f45e4a512d3cfe16ee08",
+    "GUIA.md": "fd035cc0fa723817c610d3f95aea707a56916a2a0ed0cb9fa3919b6f7cb4e6bf",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "5ee4c720d9a234a94a725510f02aed89ce572949b02b15077dfcaf1e715077b3",
-    "SECURITY.md": "7b0b35e4d2aae95532a35a6f856dc60ffb23ff8844487b804d282f3a1f17c371",
+    "README.md": "f2bf31a5244c60f325714e5728790437c85621004686ff99dedf387c2a350b4f",
+    "SECURITY.md": "ece98193511943222e81cc5d11589c676a607036913b2915d9197c69721f5b57",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "f4782827fd51785b696d318aedeef6b5c2ba1ac626b43cdd5b8febbc63aa2f58",
+    "actualizaciones.py": "51ee051262b062c2389181f0ace24be7dff7d00052b4d7f3e7e0535db5d1ca5b",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
     "comprobar.py": "13df4265d17b34c1c67ea03187586b66a3fd966f01c56957f98b6c5f7403912d",
-    "docs/VALIDATION.md": "e1edfba3b3ee8781dad07230a6721f1278632ed50d647c3390553bb0eb11fe58",
+    "docs/VALIDATION.md": "242a86dcdf22f1e5f6589ae100b9ad321ef2d4a7bb00fbc84265f43acb19d350",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
@@ -24,18 +24,18 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "fa5448c5f2679237bf3ee6a16d1295f7938ff18533d1cfda1014f200fc9cfefc",
+    "en.json": "cee8a6f722637960f35fbb601ee66297ca117a246cbb566aee5346ce2f03dad2",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
-    "gestor.py": "3894ec66027500e9ff643243b2d920515bd42dbbed1409d85c81ef1811087c48",
+    "gestor.py": "26906804bef20ad762d9a616a466170dba7f765e561aec5ff78a5b105c8be27e",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "94db12b17426b441aab2cd03a0bc74415787928b9adb36c6c767cd7f19aa21bd",
+    "instalar.sh": "365e88b5ff03f08e7e54e5561d00eff57565e323032a70c4bf8931892d3d6d9c",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
-    "motor.py": "f11f064cd0790a2d8502132f2ad8ae47ce1e8c48c3be654fa81964cc9caa63a2",
+    "motor.py": "06693057fa8e5fe44a36004193ac4de3cc4343ae5a42a62a9cd638408bb22af3",
     "test_actualizaciones.py": "aa538e3981cb711de2d1300be8b26b3a961f6367c32520e4c7769632b06f195c",
     "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
     "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
-    "test_manager.py": "3fa3b9b0efb3f014159892c41ec337f813ecc65211a8ce9cb3cffbeed9bfbe54"
+    "test_manager.py": "9b051323dba543fe3eeb38043cb10dff66ea7ee1c65ed4594b0368de807f48e1"
   },
   "install": [
     "CHANGELOG.md",
@@ -63,7 +63,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Añade Eliminar… en Copias. Verifica otra copia completa antes de borrar, protege la última copia y rechaza enlaces, montajes y discos dependientes. Confirmación explícita y lista actualizada.",
-    "en": "Adds Delete… in Backups. Verifies another complete backup first, protects the last copy, rejects links, mounts and dependent disks. Explicit confirmation and refreshed list."
+    "es": "Corrige el borrado de copias antiguas completas con config, kernel.txt y version-wsm.txt. Conserva la última copia verificada y ofrece mensajes de error más precisos.",
+    "en": "Fixes deletion of complete legacy backups with config, kernel.txt and version-wsm.txt. Retains the last verified backup and improves error messages."
   }
 }
