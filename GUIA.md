@@ -52,15 +52,21 @@ En **Configuración → Archivos compartidos**, revisa el aviso antes de activar
 
 ## Capturas
 
-Versión 2.2.2 en Ubuntu con GNOME. Pulsa una imagen para ampliarla.
+### 2.3.0 · Resumen y archivos compartidos
 
-[![Resumen](docs/overview.webp)](docs/overview.webp)
+[![Resumen con macOS en marcha](docs/overview.webp)](docs/overview.webp)
 
-| Aplicaciones | Configuración |
-| --- | --- |
-| [![Aplicaciones](docs/apps.webp)](docs/apps.webp) | [![Configuración](docs/settings.webp)](docs/settings.webp) |
-| **Copias de seguridad** | **Herramientas** |
-| [![Copias de seguridad](docs/backups.webp)](docs/backups.webp) | [![Herramientas](docs/tools.webp)](docs/tools.webp) |
+En **Configuración**, pulsa **Abrir en Finder** para ver el volumen Linux y los accesos a las carpetas de Ubuntu.
+
+[![Configuración con acceso de lectura y escritura activo](docs/settings.webp)](docs/settings.webp)
+
+[![Finder con accesos al escritorio, documentos y descargas de Ubuntu](docs/finder.webp)](docs/finder.webp)
+
+### 2.2.2 · Otras vistas
+
+| Aplicaciones | Copias | Herramientas |
+| --- | --- | --- |
+| [![Aplicaciones](docs/apps.webp)](docs/apps.webp) | [![Copias](docs/backups.webp)](docs/backups.webp) | [![Herramientas](docs/tools.webp)](docs/tools.webp) |
 
 ## Uso diario
 

@@ -60,15 +60,21 @@ Open **Settings → File sharing**. Review the warning before enabling access. M
 
 ## Screenshots
 
-Version 2.2.2 on Ubuntu with GNOME. Select an image for a larger view.
+### 2.3.0 · Overview and file sharing
 
-[![Overview](docs/overview.webp)](docs/overview.webp)
+[![Overview with macOS running](docs/overview.webp)](docs/overview.webp)
 
-| Applications | Settings |
-| --- | --- |
-| [![Applications](docs/apps.webp)](docs/apps.webp) | [![Settings](docs/settings.webp)](docs/settings.webp) |
-| **Backups** | **Tools** |
-| [![Backups](docs/backups.webp)](docs/backups.webp) | [![Tools](docs/tools.webp)](docs/tools.webp) |
+In **Settings**, select **Open in Finder** to see the Linux volume and shortcuts to your Ubuntu folders.
+
+[![Settings with read and write access enabled](docs/settings.webp)](docs/settings.webp)
+
+[![Finder shortcuts to the Ubuntu desktop, documents and downloads](docs/finder.webp)](docs/finder.webp)
+
+### 2.2.2 · Other views
+
+| Applications | Backups | Tools |
+| --- | --- | --- |
+| [![Applications](docs/apps.webp)](docs/apps.webp) | [![Backups](docs/backups.webp)](docs/backups.webp) | [![Tools](docs/tools.webp)](docs/tools.webp) |
 
 ## Operating notes
 
