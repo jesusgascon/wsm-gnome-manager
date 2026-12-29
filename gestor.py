@@ -89,7 +89,7 @@ class Window(Adw.ApplicationWindow):
         home = self.page(tr('Resumen'))
         head = box(False, 18)
         home.append(head)
-        head.append(Gtk.Image.new_from_file(str(P(__file__).with_name('gestor.svg'))))
+        head.append(Gtk.Image.new_from_file(str(P(__file__).with_name('docs') / 'gestor.png')))
         head.get_first_child().set_pixel_size(72)
         title = box(space=3)
         head.append(title)

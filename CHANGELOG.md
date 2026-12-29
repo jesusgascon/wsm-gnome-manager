@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Restore the purple gear in GNOME and Overview. Run `bash instalar.sh` from this checkout to update an existing 2.2.3 launcher.
+
 ## 2.2.3 · First public preview
 
 - Portable WSM root detection and explicit WSM_ROOT for external drives.
