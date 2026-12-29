@@ -4,7 +4,7 @@ export HOME=$(mktemp -d)
 export XDG_DATA_HOME="$HOME/.local/share" GTK_A11Y=none
 mkdir -p "$XDG_DATA_HOME/applications"
 cat > "$HOME/check.py" <<'PY'
-import os,runpy,sys
+import os,sys
 from pathlib import Path
 sys.path.insert(0,os.getcwd())
 import equipo
@@ -14,7 +14,7 @@ import motor
 motor.check=lambda: None
 motor.catalog=lambda: []
 motor.api=lambda *_: (_ for _ in ()).throw(AssertionError('Unexpected API call'))
-runpy.run_path('comprobar.py')
+import comprobar
 (root/'passed').touch()
 PY
 cat > "$XDG_DATA_HOME/applications/wsm-mantenimiento-local.desktop" <<EOF
