@@ -19,3 +19,6 @@ installers/
 *.img
 *.fd
 vm.toml
+*.hosts
+preferences.json
+mount.json

@@ -1,0 +1,203 @@
+"""Offline regression tests for reverse file sharing. No real SSH or FUSE."""
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from archivos import MacFiles, FOLDERS, config_for, keys_from_guest, mounts_at, migrate_trust
+
+TOKEN = 'wsm-gnome-' + 'a'*24
+
+
+class ReverseFiles(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        home = Path(self.temp.name)
+        self.root = home/'WSM'
+        self.root.mkdir()
+        self.profile = dict(root=str(self.root), uuid='root-id', vm_uuid='vm-id')
+        self.trust = home/'known_hosts'
+        self.trust.write_text('[127.0.0.1]:2222 ssh-ed25519 AAAA\n')
+        self.m = MacFiles(self.root, self.profile, lambda: None,
+                          lambda: {'running':True}, home=home, state=home/'state', trust=self.trust)
+        self.mounts = []
+        self.m.mount_entries = lambda: self.mounts[:]
+        self.commands = []
+        self.addCleanup(patch.stopall)
+        patch('archivos.shutil.which', side_effect=lambda x: '/usr/bin/'+x).start()
+
+    def mark(self, **kw):
+        self.m.write('mount.json', dict(identity=self.profile, token=TOKEN, folders=['Desktop'], **kw))
+        self.mounts = [dict(id='42',fs='fuse.rclone',source=TOKEN,readonly=True)]
+
+    def fake_call(self, cmd, timeout=20, ok=True, quiet=False):
+        self.commands.append((cmd,quiet))
+        if cmd[:2] == ['rclone','mount']:
+            self.mounts = [dict(id='42',fs='fuse.rclone',
+                                source=cmd[cmd.index('--devname')+1],readonly='--read-only' in cmd)]
+        if cmd[0] == 'fusermount3':
+            self.mounts = []
+        return SimpleNamespace(stdout='',stderr='',returncode=0)
+
+    def simulate(self):
+        self.m.endpoint = lambda: (2222, self.root/'private-key')
+        self.m.pins = lambda *_: '[127.0.0.1]:2222 ssh-ed25519 AAAA\n'
+        self.m.call = self.fake_call
+
+    def test_mountinfo_escaped_exact_mount(self):
+        target = '/home/a b/Mac'
+        sample = ('42 40 0:80 / /home/a\\040b/Mac ro,nosuid - fuse.rclone '+TOKEN+' rw\n'
+                  '43 40 0:80 / /home/a\\040b/Mac2 rw - fuse.rclone other rw\n')
+        self.assertEqual(mounts_at(sample,target), [dict(id='42',fs='fuse.rclone',source=TOKEN,readonly=True)])
+
+    def test_default_and_foreign_settings(self):
+        self.assertEqual(self.m.preferences(),dict(auto=False,folders=list(FOLDERS)))
+        self.m.save_preferences(True,['Music','Desktop'])
+        self.assertEqual(self.m.preferences(),dict(auto=True,folders=['Desktop','Music']))
+        self.assertFalse(config_for(self.m.read('preferences.json'),{})['auto'])
+        with self.assertRaises(ValueError):
+            self.m.save_preferences(True,[])
+        with self.assertRaises(ValueError):
+            self.m.save_preferences(True,['.ssh'])
+        self.assertFalse(config_for(dict(identity=self.profile,auto=True,folders=['Linux']),self.profile)['auto'])
+
+    def test_owned_foreign_and_stacked(self):
+        self.mark()
+        self.assertEqual(self.m.status()['kind'],'owned')
+        self.mounts.append(self.mounts[0])
+        self.assertEqual(self.m.status()['kind'],'foreign')
+        self.mounts.pop()
+        self.mounts[0]['source']='OneDrive:'
+        self.assertEqual(self.m.status()['kind'],'foreign')
+        self.assertIsNone(self.m.status()['readonly'])
+        self.mounts=[]
+        self.assertEqual(self.m.status()['kind'],'off')
+
+    def test_mount_readonly_and_selection(self):
+        self.simulate()
+        self.m.connect(True,['Desktop','Music'])
+        mount = self.commands[-1][0]
+        self.assertTrue(self.m.status()['readonly'])
+        self.assertIn('--read-only',mount)
+        self.assertEqual([mount[i+1] for i,x in enumerate(mount) if x=='--include'],['/Desktop/**','/Music/**'])
+        self.assertNotIn('--allow-other',mount)
+        self.assertNotIn('none',mount)
+        pin=Path(mount[mount.index('--sftp-known-hosts-file')+1])
+        self.assertTrue(pin.is_file())
+        self.assertEqual(pin.stat().st_mode & 0o777,0o600)
+        self.assertTrue(self.commands[0][1])
+        self.m.disconnect()
+        self.assertEqual(self.commands[-1][0],['fusermount3','-u',str(self.m.target)])
+        self.assertFalse(pin.exists())
+        self.assertEqual(self.m.status()['kind'],'off')
+
+    def test_write_explicit_no_writeback(self):
+        self.simulate()
+        self.m.connect(False,['Documents'])
+        args=self.commands[-1][0]
+        self.assertFalse(self.m.status()['readonly'])
+        self.assertNotIn('--read-only',args)
+        self.assertEqual(args[args.index('--vfs-cache-mode')+1],'off')
+
+    def test_refuse_foreign_nonempty_symlink(self):
+        self.simulate()
+        self.mounts=[dict(id='2',fs='fuse.rclone',source='OneDrive:',readonly=False)]
+        with self.assertRaises(RuntimeError): self.m.connect()
+        with self.assertRaises(RuntimeError): self.m.disconnect()
+        self.assertEqual(self.commands,[])
+        self.mounts=[]
+        self.m.target.mkdir()
+        (self.m.target/'keep.txt').write_text('keep')
+        with self.assertRaises(RuntimeError): self.m.connect()
+        self.assertEqual((self.m.target/'keep.txt').read_text(),'keep')
+        (self.m.target/'keep.txt').unlink()
+        self.m.target.rmdir()
+        self.m.target.symlink_to(self.root)
+        with self.assertRaises(RuntimeError): self.m.connect()
+        self.assertEqual(self.commands,[])
+
+    def test_busy_unmount_does_not_force(self):
+        self.mark()
+        def fail(cmd,*_,**__):
+            self.commands.append(cmd)
+            raise RuntimeError('busy')
+        self.m.call=fail
+        with self.assertRaises(RuntimeError): self.m.disconnect()
+        self.assertEqual(self.commands,[['fusermount3','-u',str(self.m.target)]])
+        self.assertEqual(self.m.status()['kind'],'owned')
+
+    def test_endpoint_loopback_and_trust(self):
+        vm=self.root/'runtime/reims-ctl/vms/wsm-default'
+        vm.mkdir(parents=True)
+        (vm/'vm.toml').write_text('ssh_port=2222\n')
+        key=self.root/'runtime/config/guest/id_ed25519'
+        key.parent.mkdir(parents=True)
+        key.touch()
+        self.m.call=lambda *args: SimpleNamespace(stdout='LISTEN 0 128 127.0.0.1:2222 0.0.0.0:*\n')
+        self.assertEqual(self.m.endpoint(),(2222,key))
+        self.m.call=lambda *args: SimpleNamespace(stdout='LISTEN 0 128 0.0.0.0:2222 0.0.0.0:*\n')
+        with self.assertRaises(RuntimeError): self.m.endpoint()
+        self.m.call=lambda *args: SimpleNamespace(stdout='LISTEN 0 128 127.0.0.1:2222 0.0.0.0:*\n')
+        self.trust.unlink()
+        with self.assertRaises(RuntimeError): self.m.endpoint()
+
+    def test_authenticated_host_keys(self):
+        def response(cmd,*args):
+            self.assertIn('StrictHostKeyChecking=yes',cmd)
+            self.assertIn('UpdateHostKeys=no',cmd)
+            self.assertIn('UserKnownHostsFile='+str(self.trust),cmd)
+            self.assertIn('-n',cmd)
+            return SimpleNamespace(stdout='ssh-ed25519 AAAA comment\necdsa-sha2-nistp256 BBBB comment\n')
+        self.m.call=response
+        data=self.m.pins(2222,self.root/'key')
+        self.assertIn('[127.0.0.1]:2222 ssh-ed25519 AAAA',data)
+        self.assertIn('[127.0.0.1]:2222 ecdsa-sha2-nistp256 BBBB',data)
+        with self.assertRaises(RuntimeError): keys_from_guest('not a key',2222)
+
+    def test_diagnostics_no_filenames(self):
+        self.simulate()
+        self.m.connect(True,['Desktop','Music','Pictures'])
+        def response(cmd,*args,**kw):
+            self.assertTrue(kw['quiet'])
+            if cmd[2].endswith('/Desktop'):
+                return SimpleNamespace(returncode=1,stderr='Operation not permitted')
+            if cmd[2].endswith('/Music'):
+                return SimpleNamespace(returncode=0,stderr='')
+            return SimpleNamespace(returncode=1,stderr='network error')
+        self.m.call=response
+        self.assertEqual(self.m.diagnose(),dict(Desktop='protected',Documents='excluded',
+            Downloads='excluded',Movies='excluded',Music='ok',Pictures='error'))
+
+    def test_migrate_only_same_profile(self):
+        old=self.root/'old'
+        new=self.root/'new'
+        old.mkdir(); new.mkdir()
+        (old/'equipo.json').write_text(json.dumps(self.profile))
+        (new/'equipo.json').write_text(json.dumps(self.profile))
+        (old/'known_hosts').write_text(self.trust.read_text())
+        self.assertTrue(migrate_trust(old,new))
+        self.assertEqual((new/'known_hosts').read_text(),self.trust.read_text())
+        self.assertEqual((new/'known_hosts').stat().st_mode & 0o777,0o600)
+        (new/'known_hosts').unlink()
+        (new/'equipo.json').write_text(json.dumps(dict(self.profile,vm_uuid='other')))
+        self.assertFalse(migrate_trust(old,new))
+        self.assertFalse((new/'known_hosts').exists())
+
+    def test_failed_sftp_does_not_mount(self):
+        self.simulate()
+        def fail(cmd,*_,**__):
+            self.commands.append(cmd)
+            raise RuntimeError('key mismatch')
+        self.m.call=fail
+        with self.assertRaises(RuntimeError): self.m.connect()
+        self.assertEqual(len(self.commands),1)
+        self.assertEqual(self.commands[0][:2],['rclone','lsf'])
+        self.assertEqual(list(self.m.state.glob('*.hosts')),[])
+        self.assertEqual(self.m.status()['kind'],'off')
+
+
+if __name__ == '__main__':
+    unittest.main()

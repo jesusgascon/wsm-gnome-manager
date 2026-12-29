@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0 · Bidirectional file sharing
+
+- Native Settings controls for macOS-to-Ubuntu SFTP mounts, folder selection, access mode, connection status, diagnostics and automatic read-only connection.
+- Use verified local SSH host keys with rclone, including additional keys learned through an authenticated session for compatibility with older rclone versions.
+- Read-only by default; confirm each writable mount, without deferred writeback. No implicit remote permission changes.
+- Protect existing directories and unrelated mounts. Disconnect manager-owned mounts before guest mode changes, backup or restore.
+- Preserve trusted host pins on upgrade from 2.3.1 for the same installation. Spanish and English UI and documentation.
+- Add offline mount/SSH regression tests and GTK connection-state checks.
+
 ## 2.3.1 · Portable discovery
 
 - Discover WSM in nested home directories and mounted local data volumes without hard-coded workstation paths.

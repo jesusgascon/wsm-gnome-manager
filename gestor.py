@@ -13,6 +13,7 @@ try:
 except (ValueError, ImportError):
     DesktopAppInfo = Gio.DesktopAppInfo
 import motor as m
+from archivos import MacFiles, FOLDERS
 P = m.P
 
 def box(vertical=True, space=12):
@@ -70,7 +71,7 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.3.1  ·  '+os.uname().nodename))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.0  ·  '+os.uname().nodename))
         h.pack_end(button(tr('Actualizar'), self.refresh))
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
@@ -151,6 +152,7 @@ class Window(Adw.ApplicationWindow):
             self.toast(tr('Se aplicará al volver a abrir el gestor.'))
         self.language.connect('notify::selected',select_language)
         self.share_controls(prefs)
+        self.reverse_controls(prefs)
         prefs.append(label(tr('Recursos de macOS'), 'title-1'))
         g = group(prefs, tr('Se aplican en el siguiente arranque'))
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
@@ -193,7 +195,7 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.3.1'))
+        g = group(t, tr('WSM  ·  Gestor local 2.4.0'))
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
@@ -204,9 +206,10 @@ class Window(Adw.ApplicationWindow):
             self.stack.connect('notify::visible-child', self.auto_scan)
             self.stack.connect('notify::visible-child', self.read_share)
             GLib.timeout_add_seconds(5, self.auto_scan)
+            GLib.timeout_add_seconds(8, self.reverse_tick)
 
     def share_controls(self, prefs):
-        g = group(prefs, tr('Archivos compartidos'))
+        g = group(prefs, tr('Archivos compartidos · Ubuntu → macOS'))
         self.share_switch = Gtk.Switch(valign=Gtk.Align.CENTER, sensitive=False)
         self.share_row = row(g, tr('Compartir la carpeta personal con macOS'),
                              tr('Consultando WSM…'), self.share_switch)
@@ -262,6 +265,248 @@ class Window(Adw.ApplicationWindow):
         self.finder.set_sensitive(False)
         worker(m.share_status, self.show_share)
 
+    def reverse_controls(self, prefs):
+        self.reverse = MacFiles(m.root, m.perfil, m.check, m.running)
+        settings = self.reverse.preferences()
+        self.rev_sync = False
+        self.rev_auto_busy = False
+        self.rev_wait_off = False
+        self.rev_next_auto = 0
+        self.rev_kind = None
+        self.rev_results = {}
+        g = group(prefs, tr('Archivos compartidos · macOS → Ubuntu'))
+        self.rev_connect = button(tr('Conectar'), self.reverse_toggle, 'suggested-action')
+        self.rev_status = row(g, tr('Archivos de macOS'), tr('Sin conexión'), self.rev_connect)
+        self.rev_icon = Gtk.Image.new_from_icon_name('network-offline-symbolic')
+        self.rev_status.add_prefix(self.rev_icon)
+        self.rev_open = button(tr('Abrir en Archivos'), self.reverse_open)
+        row(g, '~/Mac', tr('Carpetas de macOS en Nautilus'), self.rev_open)
+        self.rev_mode = Gtk.DropDown.new_from_strings([tr('Solo lectura'), tr('Lectura y escritura')])
+        self.rev_mode.set_valign(Gtk.Align.CENTER)
+        row(g, tr('Permisos del montaje'), tr('La escritura requiere confirmación cada vez.'), self.rev_mode)
+        self.rev_auto = Gtk.Switch(active=settings['auto'], valign=Gtk.Align.CENTER)
+        row(g, tr('Conexión automática'), tr('Solo lectura mientras el gestor esté abierto. No inicia macOS.'), self.rev_auto)
+        self.rev_expander = Adw.ExpanderRow(title=tr('Carpetas disponibles'),
+                                           subtitle=tr('Elige las carpetas que se mostrarán en Ubuntu.'))
+        g.add(self.rev_expander)
+        self.rev_checks = {}
+        self.rev_rows = {}
+        names = ('Escritorio','Documentos','Descargas','Vídeos','Música','Imágenes')
+        for folder, name in zip(FOLDERS, names):
+            c = Gtk.CheckButton(active=folder in settings['folders'], valign=Gtk.Align.CENTER)
+            r = Adw.ActionRow(title=tr(name), subtitle=tr('Sin comprobar'))
+            r.add_suffix(c)
+            self.rev_expander.add_row(r)
+            self.rev_checks[folder], self.rev_rows[folder] = c, r
+            c.connect('toggled', self.reverse_preferences)
+        self.rev_diag = button(tr('Comprobar carpetas'), self.reverse_diagnose)
+        row(g, tr('Diagnóstico de acceso'), tr('Verifica SFTP y los permisos de las carpetas seleccionadas.'), self.rev_diag)
+        self.rev_help = button(tr('Ayuda de permisos'), self.reverse_help)
+        row(g, tr('Identidad SSH y privacidad'), tr('No se desactiva la verificación de claves ni se conceden permisos automáticamente.'), self.rev_help)
+        self.rev_auto.connect('notify::active', self.reverse_preferences)
+        self.rev_mode.connect('notify::selected', self.reverse_mode_changed)
+        self.reverse_refresh()
+
+    def reverse_before(self, fn, *args):
+        self.reverse.disconnect()
+        return fn(*args)
+
+    def reverse_selection(self):
+        return [f for f, c in self.rev_checks.items() if c.get_active()]
+
+    def reverse_preferences(self, *_):
+        if self.rev_sync:
+            return
+        old = self.reverse.preferences()
+        selected = self.reverse_selection()
+        auto = self.rev_auto.get_active()
+        info = self.reverse.status()
+        if not selected or (auto and (self.rev_mode.get_selected() == 1 or info['readonly'] is False)):
+            self.rev_sync = True
+            try:
+                self.rev_auto.set_active(old['auto'] and self.rev_mode.get_selected() == 0)
+                for f, c in self.rev_checks.items():
+                    c.set_active(f in old['folders'])
+            finally:
+                self.rev_sync = False
+            self.toast(tr('Selecciona al menos una carpeta y usa solo lectura para la conexión automática.'), 'dialog-warning-symbolic')
+            return
+        try:
+            self.reverse.save_preferences(auto, selected)
+            if selected != old['folders']:
+                self.rev_results = {}
+            self.rev_wait_off = False
+            self.rev_next_auto = 0
+        except Exception as e:
+            self.report('Error', e)
+            self.rev_sync = True
+            try:
+                self.rev_auto.set_active(old['auto'])
+                for f, c in self.rev_checks.items():
+                    c.set_active(f in old['folders'])
+            finally:
+                self.rev_sync = False
+
+    def reverse_mode_changed(self, *_):
+        if not self.rev_sync and self.rev_mode.get_selected() == 1 and self.rev_auto.get_active():
+            self.rev_auto.set_active(False)
+            self.toast(tr('Conexión automática desactivada para permitir escritura.'), 'dialog-information-symbolic')
+
+    def reverse_help(self):
+        self.report(tr('Ayuda de permisos'),
+            tr('Usa Actualizar catálogo en Aplicaciones para registrar la clave SSH de macOS. Si cambia, verifica su identidad antes de continuar.')+'\n\n'+
+            tr('Si Escritorio, Documentos o Descargas están protegidos, revisa Ajustes del Sistema → General → Compartir → Sesión remota (Información). El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados. No es obligatorio para las demás carpetas.')+'\n\n'+
+            tr('Instala rclone y fuse3 en Ubuntu si faltan. Cierra los archivos antes de desconectar o apagar macOS.'))
+
+    def reverse_toggle(self):
+        info = self.reverse.status()
+        if info['kind'] == 'owned':
+            def stop():
+                # Explicit disconnect disables auto reconnect until enabled again.
+                self.reverse.save_preferences(False, self.reverse.preferences()['folders'])
+                return self.reverse.disconnect()
+            self.confirm(tr('¿Desconectar los archivos de macOS?'),
+                         tr('Cierra los archivos abiertos. La conexión automática también se desactivará.'),
+                         lambda: self.task(tr('Desconectando archivos'), stop, check=False))
+        elif info['kind'] == 'off':
+            folders = self.reverse_selection()
+            readonly = self.rev_mode.get_selected() == 0
+            def connect():
+                self.rev_wait_off = False
+                self.rev_results = {}
+                self.task(tr('Conectando archivos'), lambda: self.reverse.connect(readonly, folders), check=False)
+            if readonly:
+                connect()
+            else:
+                self.confirm(tr('¿Permitir escritura desde Ubuntu?'),
+                    tr('Podrás modificar y borrar archivos de las carpetas elegidas. Sin caché de escritura: copia los archivos localmente para editarlos y vuelve a copiarlos. Cierra todas las operaciones antes de desconectar.'), connect)
+
+    def reverse_open(self):
+        try:
+            if self.reverse.status()['kind'] != 'owned':
+                raise RuntimeError(tr('Conecta primero los archivos de macOS desde este gestor.'))
+            Gio.AppInfo.launch_default_for_uri(self.reverse.target.as_uri(), None)
+        except Exception as e:
+            self.report('Error', e)
+
+    def reverse_diagnose(self):
+        def done(data, err):
+            if err:
+                self.report('Error', err)
+            else:
+                self.rev_results = data
+                self.rev_expander.set_expanded(True)
+                self.paint_reverse(self.reverse.status())
+                count = sum(x == 'ok' for x in data.values())
+                self.toast(f"{count}/{sum(x != 'excluded' for x in data.values())} "+tr('carpetas accesibles'))
+        self.task(tr('Comprobando carpetas'), self.reverse.diagnose, check=False, finish=done)
+
+    def paint_reverse(self, info):
+        kind = info['kind']
+        owned = kind == 'owned'
+        off = kind == 'off'
+        if self.rev_kind != kind:
+            self.rev_results = {}
+        self.rev_kind = kind
+        if owned:
+            status = tr('Conectado · Solo lectura') if info['readonly'] else tr('Conectado · Lectura y escritura')
+            icon, style = 'emblem-ok-symbolic', 'success'
+        elif not off:
+            status = tr('Montaje ajeno en ~/Mac. Desconéctalo manualmente desde Archivos.')
+            icon, style = 'dialog-warning-symbolic', 'warning'
+        elif not info['available']:
+            status = tr('Faltan rclone o fuse3. Consulta Ayuda de permisos.')
+            icon, style = 'dialog-warning-symbolic', 'warning'
+        elif not info['trusted']:
+            status = tr('Actualiza el catálogo para registrar la identidad SSH.')
+            icon, style = 'dialog-information-symbolic', 'accent'
+        else:
+            status = tr('Sin conexión')
+            icon, style = 'network-offline-symbolic', 'dim-label'
+        self.rev_icon.set_from_icon_name(icon)
+        for css in ('success','warning','accent','dim-label'):
+            self.rev_icon.remove_css_class(css)
+        self.rev_icon.add_css_class(style)
+        if self.rev_auto_busy:
+            status = tr('Conectando automáticamente…')
+        self.rev_status.set_subtitle(GLib.markup_escape_text(status))
+        self.rev_status.set_tooltip_text(None)
+        self.rev_connect.set_label(tr('Desconectar') if owned else tr('Conectar'))
+        self.rev_connect.remove_css_class('suggested-action')
+        if off:
+            self.rev_connect.add_css_class('suggested-action')
+        self.rev_connect.set_sensitive(not self.rev_auto_busy and (owned or
+            (off and info['available'] and info['trusted'])))
+        self.rev_open.set_sensitive(owned and not self.rev_auto_busy)
+        self.rev_diag.set_sensitive(owned and not self.rev_auto_busy)
+        self.rev_mode.set_sensitive(off and not self.rev_auto_busy)
+        self.rev_auto.set_sensitive(not self.rev_auto_busy and (off or (owned and info['readonly'])))
+        settings = self.reverse.preferences()
+        self.rev_sync = True
+        try:
+            self.rev_auto.set_active(settings['auto'])
+            if owned:
+                self.rev_mode.set_selected(0 if info['readonly'] else 1)
+            for f, c in self.rev_checks.items():
+                c.set_sensitive(off and not self.rev_auto_busy)
+                c.set_active(f in (info['folders'] if owned else settings['folders']))
+                code = self.rev_results.get(f, 'excluded' if not c.get_active() else '')
+                labels = {'ok':tr('Acceso disponible'), 'protected':tr('Protegida por macOS'),
+                          'error':tr('No se pudo acceder'), 'excluded':tr('No compartida'),
+                          '':tr('Sin comprobar')}
+                self.rev_rows[f].set_subtitle(labels[code])
+        finally:
+            self.rev_sync = False
+
+    def reverse_refresh(self):
+        try:
+            self.paint_reverse(self.reverse.status())
+        except Exception as e:
+            self.rev_status.set_subtitle(tr('No se pudo consultar el montaje.'))
+            self.rev_status.set_tooltip_text(str(e))
+            self.rev_connect.set_sensitive(False)
+            self.rev_open.set_sensitive(False)
+            self.rev_diag.set_sensitive(False)
+
+    def reverse_tick(self):
+        if self.busy or self.rev_auto_busy:
+            return True
+        self.reverse_refresh()
+        settings = self.reverse.preferences()
+        if (getattr(self, 'testing', False) or not settings['auto'] or
+                self.rev_mode.get_selected() != 0 or time.monotonic() < self.rev_next_auto):
+            return True
+        try:
+            info = self.reverse.status()
+        except Exception:
+            return True
+        if info['kind'] != 'off' or not info['available'] or not info['trusted']:
+            return True
+        self.rev_auto_busy = True
+        self.rev_next_auto = time.monotonic() + 30
+        self.paint_reverse(info)
+        def run_auto():
+            self.reverse.check()
+            active = self.reverse.running().get('running') is True
+            if self.rev_wait_off:
+                if not active:
+                    self.rev_wait_off = False
+                return None
+            if active:
+                return self.reverse.connect(True, settings['folders'])
+            return None
+        def done(out, err):
+            self.rev_auto_busy = False
+            self.rev_next_auto = time.monotonic() + 30
+            self.reverse_refresh()
+            if err:
+                self.rev_status.set_subtitle(tr('Conexión automática pendiente. Se volverá a intentar.'))
+                self.rev_status.set_tooltip_text(err)
+            elif out:
+                self.toast(out)
+        worker(run_auto, done)
+        return True
+
     def page(self, name):
         s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         c = Adw.Clamp(maximum_size=790)
@@ -274,9 +519,9 @@ class Window(Adw.ApplicationWindow):
         return v
 
     def close_check(self, *_):
-        if self.busy:
+        if self.busy or self.rev_auto_busy:
             self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
-        return self.busy
+        return self.busy or self.rev_auto_busy
 
     def confirm(self, title, msg, fn):
         modern = hasattr(Adw, 'AlertDialog')
@@ -426,8 +671,9 @@ class Window(Adw.ApplicationWindow):
         elif out:
             self.toast(str(out))
 
-    def task(self, title, fn):
-        if self.busy:
+    def task(self, title, fn, check=True, finish=None):
+        if self.busy or self.rev_auto_busy:
+            self.toast(tr('Hay otra operación de archivos en curso.'), 'dialog-information-symbolic')
             return
         self.busy = True
         self.body.set_sensitive(False)
@@ -444,19 +690,28 @@ class Window(Adw.ApplicationWindow):
             self.body.set_sensitive(True)
             self.progress.hide()
             self.notice.set_label('')
-            self.result(title, out, err)
+            if finish:
+                finish(out, err)
+            else:
+                self.result(title, out, err)
             self.refresh()
 
         def checked():
-            m.check()
+            if check:
+                m.check()
             return fn()
         worker(checked, done)
 
     def action(self, k):
 
         def execute():
+            if k != 'ui':
+                self.rev_wait_off = k == 'stop'
+                self.rev_next_auto = time.monotonic() + 30
 
             def launch():
+                if k != 'ui':
+                    self.reverse.disconnect()
                 if k == 'stop':
                     m.run(m.binario, 'stop', '--service', timeout=300)
                 else:
@@ -464,7 +719,7 @@ class Window(Adw.ApplicationWindow):
                 return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
             self.task({'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k], launch)
         if k != 'ui' and (m.vm / 'qemu.pid').exists():
-            self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque.'), execute)
+            self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque. Se desconectarán los archivos de macOS gestionados por esta aplicación.'), execute)
         else:
             execute()
 
@@ -479,6 +734,7 @@ class Window(Adw.ApplicationWindow):
         if self.busy:
             return
         self.read_share()
+        self.reverse_refresh()
         self.poll()
         try:
             m.check()
@@ -498,7 +754,7 @@ class Window(Adw.ApplicationWindow):
             return self.report(tr('Copias'), tr('Selecciona una copia válida.'))
         p = self.copies[n]
         if restore:
-            self.confirm(tr('¿Sustituir la máquina actual?'), p.name + tr('\nSe guardará la anterior en backups. Mantén WSM cerrado.'), lambda: self.task(tr('Restauración'), lambda: m.restore(p)))
+            self.confirm(tr('¿Sustituir la máquina actual?'), p.name + tr('\nSe guardará la anterior en backups. Mantén WSM cerrado.'), lambda: self.task(tr('Restauración'), lambda: self.reverse_before(m.restore, p)))
         else:
             self.task(tr('Verificación'), lambda: m.verify(p))
 
@@ -582,7 +838,7 @@ class Window(Adw.ApplicationWindow):
         name = self.copyname.get_text().strip()
         if name and (not m.re.fullmatch('[\\w -]{1,40}', name)):
             return self.report(tr('Nombre de copia'), tr('Utiliza letras, números, espacios, guiones o guiones bajos.'))
-        self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda: m.backup(name)))
+        self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda: self.reverse_before(m.backup, name)))
 
     def auto_scan(self, *_):
         if self.stack.get_visible_child_name() == tr('Aplicaciones') and time.monotonic() >= self.nextscan:

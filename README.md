@@ -24,7 +24,7 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 | --- | --- |
 | Overview | Check guest state, host memory, disk space and QEMU usage. Switch between a windowed desktop, full screen and individual apps. |
 | Applications | Browse a cached catalog, search subfolders, optionally show system services and restore removed launchers. |
-| Settings | Choose the UI language and configure guest CPU, memory and resolution. |
+| Settings | Choose the UI language and configure guest CPU, memory and resolution, and manage file sharing in both directions. |
 | Backups | Copy an offline VM, check five hashes and two QCOW2 images, or restore a trusted local copy. |
 | Tools | Read diagnostics, open logs and compare local source revisions with GitHub. |
 
@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.3.1. Close the previous manager before installing.
+[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.0. Close the previous manager before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -54,9 +54,31 @@ WSM_ROOT="/path/to/WSM" bash instalar.sh
 
 The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. **Tools → Detected WSM installation** shows the selected root. The manager does not silently select a different disk at runtime. It checks the GTK pages when a display is available. It does not install a system service.
 
-## File sharing in 2.3.0
+## File sharing in 2.4.0
 
-Open **Settings → File sharing**. Review the warning before enabling access. Mac apps can read, change and delete files in your home folder and other accessible volumes, potentially including cloud folders. WSM remembers the setting. **Open in Finder** requests `~/Linux` and may start macOS. Save open files before switching access off. If the status is unknown, start WSM and click Refresh.
+### Ubuntu → macOS
+
+Open **Settings → File sharing · Ubuntu → macOS**. Review the warning before enabling access. Mac apps can read, change and delete files in your home folder and other accessible volumes, potentially including cloud folders. WSM remembers the setting. **Open in Finder** requests `~/Linux` and may start macOS. Save open files before switching access off. If the status is unknown, start WSM and click Refresh.
+
+### macOS → Ubuntu
+
+Install the optional file sharing dependencies:
+
+```bash
+sudo apt install rclone fuse3 iproute2
+```
+
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves the 2.3.1 host pins when the detected installation and volume IDs match.
+2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
+3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
+4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
+5. Optional automatic connection retries in read-only mode while this manager is open and macOS is already running. It never starts macOS. An existing mount remains available if you close the manager. Disconnect explicitly before stopping the guest outside this manager. An explicit Disconnect disables automatic connection.
+
+The manager checks that SSH is bound to loopback, uses strict host verification and derives the additional public keys over that authenticated SSH connection. This avoids the rclone 1.60 compatibility issue with a literal `none` host-key file. It does not change remote login settings or grant Full Disk Access.
+
+If Desktop, Documents or Downloads report **Protected by macOS**, see macOS System Settings → General → Sharing → Remote Login → Info. Full Disk Access for remote users grants broad permissions to authorized remote users; enable it only if needed and only on a trusted guest. Alternatively deselect protected folders. Read-only describes the Linux FUSE mount, not the underlying SSH account. Folder selection filters what Nautilus sees; it is not an SSH sandbox.
+
+The manager reserves `~/Mac` for this feature only if empty and not already mounted. If a previous manual mount exists, close open files and unmount that specific mount yourself first (e.g. `fusermount3 -u "$HOME/Mac"` after verifying it with `findmnt --mountpoint "$HOME/Mac"`). It never unmounts unrelated mounts, overwrites existing files, or force-unmounts a busy volume. Mounting and folder access were manually demonstrated in an existing WSM guest; this release's full lifecycle must still be validated on the target system.
 
 ## Screenshots
 
@@ -85,7 +107,7 @@ In **Settings**, select **Open in Finder** to see the Linux volume and shortcuts
 
 ## Roll back
 
-Close the manager and run from the same release directory:
+Disconnect any macOS file mount created by this manager, close the manager and run from the same release directory:
 
 ```bash
 bash instalar.sh revertir

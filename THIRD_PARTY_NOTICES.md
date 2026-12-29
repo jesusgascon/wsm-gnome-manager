@@ -16,7 +16,8 @@ WSM GNOME Manager is an independent companion. It uses a separately installed Li
 | --- | --- | --- |
 | Desktop / Escritorio | Python, PyGObject, GTK 4, Libadwaita, GNOME | Interface and launchers / Interfaz y lanzadores |
 | Host | Bash, desktop-file-utils, XDG utilities, util-linux, procps, Git | Installation, checks and revisions / Instalación, comprobaciones y versiones |
-| Guest access / Acceso al invitado | OpenSSH | Local app discovery / Catálogo local |
+| Guest access / Acceso al invitado | OpenSSH | Local app discovery and authenticated SSH / Catálogo local y SSH autenticado |
+| File sharing / Archivos compartidos | [rclone](https://rclone.org/), [libfuse / FUSE 3](https://github.com/libfuse/libfuse), iproute2 | SFTP mount and local endpoint checks / Montaje SFTP y comprobación del puerto local |
 | VM | [QEMU](https://www.qemu.org/), KVM, [Reims vGPU](https://github.com/steelbrain/reims-vgpu) | WSM runtime and graphics. The manager also calls `qemu-img` for disk checks / Virtualización y gráficos de WSM. El gestor usa `qemu-img` para verificar discos |
 
 These components are installed separately and retain their own licenses. WSM and Reims version checks query GitHub. They do not download or install updates.
