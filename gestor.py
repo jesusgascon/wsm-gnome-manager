@@ -1,0 +1,784 @@
+import idioma
+from idioma import tr
+import gi, threading, os, sys, time
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+from gi.repository import Adw, Gtk, Gio, GLib
+gi.require_version('Gdk', '4.0')
+from gi.repository import Gdk, Pango
+try:
+    gi.require_version('GioUnix', '2.0')
+    from gi.repository import GioUnix
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ValueError, ImportError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+import motor as m
+P = m.P
+
+def box(vertical=True, space=12):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=space)
+
+def label(t, style='body'):
+    a = Gtk.Label(label=t, xalign=0, wrap=True, selectable=True)
+    a.add_css_class(style)
+    return a
+
+def button(t, fn, style=''):
+    b = Gtk.Button(label=t, valign=Gtk.Align.CENTER)
+    if style:
+        b.add_css_class(style)
+    b.connect('clicked', lambda *_: fn())
+    return b
+
+def row(parent, title, sub='', widget=None):
+    r = Adw.ActionRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(sub))
+    if widget:
+        r.add_suffix(widget)
+    parent.add(r)
+    return r
+
+def group(parent, t):
+    g = Adw.PreferencesGroup(title=t)
+    parent.append(g)
+    return g
+
+def worker(fn, done):
+
+    def execute():
+        try:
+            value = fn()
+            error = None
+        except Exception as e:
+            value = None
+            error = str(e) or type(e).__name__
+        GLib.idle_add(done, value, error)
+    threading.Thread(target=execute, daemon=True).start()
+
+class Window(Adw.ApplicationWindow):
+
+    def __init__(self, app):
+        super().__init__(application=app, title=tr('Mantenimiento WSM'), default_width=1000, default_height=724)
+        self.launches = {}
+        self.cards = {}
+        self.icons = {}
+        self.loading = False
+        self.busy = False
+        self.polling = False
+        self.connect('close-request', self.close_check)
+        allbox = box(space=0)
+        self.overlay = Adw.ToastOverlay()
+        self.overlay.set_child(allbox)
+        self.set_content(self.overlay)
+        h = Adw.HeaderBar()
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.2.3  ·  '+os.uname().nodename))
+        h.pack_end(button(tr('Actualizar'), self.refresh))
+        allbox.append(h)
+        self.progress = Gtk.ProgressBar(visible=False)
+        allbox.append(self.progress)
+        self.notice = label('', 'caption')
+        self.notice.set_halign(Gtk.Align.CENTER)
+        allbox.append(self.notice)
+        body = box(False, 0)
+        allbox.append(body)
+        self.body = body
+        self.stack = Gtk.Stack(hexpand=True, vexpand=True, transition_type=Gtk.StackTransitionType.CROSSFADE)
+        side = Gtk.StackSidebar(stack=self.stack, width_request=175)
+        body.append(side)
+        body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        body.append(self.stack)
+        home = self.page(tr('Resumen'))
+        head = box(False, 18)
+        home.append(head)
+        head.append(Gtk.Image.new_from_file(str(P(__file__).with_name('gestor.svg'))))
+        head.get_first_child().set_pixel_size(72)
+        title = box(space=3)
+        head.append(title)
+        title.append(label('macOS Tahoe', 'title-1'))
+        self.state = label(tr('Consultando…'))
+        title.append(self.state)
+        actions = box(False, 8)
+        home.append(actions)
+        for t, key, style in [(tr('En ventana'), 'window', 'suggested-action'), (tr('Pantalla completa'), 'start', ''), (tr('Modo apps'), 'apps', ''), (tr('Apagar'), 'stop', 'destructive-action')]:
+            actions.append(button(t, lambda k=key: self.action(k), style))
+        g = group(home, tr('Máquina virtual'))
+        self.cpuclock = None
+        self.vm = row(g, tr('Procesadores y memoria'))
+        self.gpu = row(g, tr('Gráficos y pantalla'))
+        self.usage = row(g, tr('Proceso QEMU'))
+        g = group(home, 'Ubuntu')
+        self.mem = row(g, tr('Memoria disponible'))
+        self.disk = row(g, tr('Disco de macOS'))
+        self.bars = []
+        for item in (self.usage, self.mem, self.disk):
+            bar = Gtk.ProgressBar(width_request=112, valign=Gtk.Align.CENTER)
+            item.add_suffix(bar)
+            self.bars.append(bar)
+        apps = self.page(tr('Aplicaciones'))
+        apps.append(label(tr('Aplicaciones de Mac'), 'title-1'))
+        self.search = Gtk.SearchEntry(placeholder_text=tr('Buscar por nombre, carpeta o identificador'))
+        apps.append(self.search)
+        self.search.connect('search-changed', lambda *_: self.listapps())
+        apps.append(label(tr('«Añadir» registra una app de macOS en WSM y puede crear un acceso en el escritorio.'), 'dim-label'))
+        self.found = m.cached_apps()
+        self.scanning = False
+        self.nextscan = 0
+        self.services = Gtk.Switch(active=False, valign=Gtk.Align.CENTER)
+        controls = box(False, 10)
+        caption = label(tr('Mostrar servicios del sistema'))
+        caption.set_hexpand(True)
+        controls.append(caption)
+        controls.append(self.services)
+        apps.append(controls)
+        self.services.connect('notify::active', lambda *_: self.listapps())
+        self.explore = button(tr('Actualizar catálogo'), self.scan_apps)
+        apps.append(self.explore)
+        self.scanlabel = label(tr('Última lista guardada') if self.found else tr('Catálogo básico de WSM'), 'dim-label')
+        apps.append(self.scanlabel)
+        self.applist = box()
+        apps.append(self.applist)
+        prefs = self.page(tr('Configuración'))
+        lang_group=group(prefs,tr('Idioma del gestor'))
+        options=[tr('Idioma de Ubuntu')+' ('+{'es':'Español','en':'English'}[idioma.detect(os.environ)]+')','Español','English']
+        self.language=Gtk.DropDown.new_from_strings(options)
+        self.language.set_selected(idioma.codes.index(idioma.choice))
+        lang_group.add(self.language)
+        def select_language(widget,*args):
+            try:
+                idioma.save(idioma.codes[widget.get_selected()])
+            except OSError as e:
+                self.report('Error',e)
+                return
+            self.toast(tr('Se aplicará al volver a abrir el gestor.'))
+        self.language.connect('notify::selected',select_language)
+        prefs.append(label(tr('Recursos de macOS'), 'title-1'))
+        g = group(prefs, tr('Se aplican en el siguiente arranque'))
+        self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
+        self.ram = Gtk.SpinButton.new_with_range(4, 30, 1)
+        self.sizes = ['1920x1080', '2560x1440', '3200x1800', '3840x2160']
+        self.res = Gtk.DropDown.new_from_strings(self.sizes)
+        for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
+            w.set_valign(Gtk.Align.CENTER)
+            row(g, name, '', w)
+        self.save = button(tr('Guardar cambios'), self.savecfg, 'suggested-action')
+        prefs.append(self.save)
+        prefs.append(button(tr('Leer ajustes guardados'), self.readcfg))
+        prefs.append(label(tr('Si el servicio está apagado, abre Biblioteca y ajustes desde Herramientas y vuelve a leer los ajustes.'), 'dim-label'))
+        self.save.set_sensitive(False)
+        b = self.page(tr('Copias'))
+        b.append(label(tr('Copias de seguridad'), 'title-1'))
+        b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias quedan en la carpeta de WSM y contienen la máquina, sin la configuración global de WSM.')))
+        g = group(b, tr('Máquina completa'))
+        self.copyname = Gtk.Entry(placeholder_text=tr('Nombre opcional, por ejemplo, Antes de actualizar'), max_length=40)
+        g.add(self.copyname)
+        row(g, tr('Crear copia verificada'), tr('Conserva el disco disperso, firmware y configuración de la VM.'), button(tr('Crear'), self.newcopy))
+        self.pick = Gtk.DropDown()
+        b.append(self.pick)
+        self.copyinfo = label('', 'dim-label')
+        b.append(self.copyinfo)
+
+        def selected(*_):
+            i = self.pick.get_selected()
+            try:
+                self.copyinfo.set_label(m.copy_label(self.copies[i]) if i < len(self.copies) else tr('Sin copias disponibles'))
+            except OSError:
+                self.copyinfo.set_label(tr('Actualiza las copias'))
+        self.pick.connect('notify::selected', selected)
+        self.selection = selected
+        bar = box(False)
+        b.append(bar)
+        bar.append(button(tr('Verificar'), lambda: self.copyaction(False)))
+        bar.append(button(tr('Restaurar…'), lambda: self.copyaction(True), 'destructive-action'))
+        bar.append(button(tr('Abrir carpeta'), lambda: self.openpath(m.back)))
+        self.copies = []
+        t = self.page(tr('Herramientas'))
+        t.append(label(tr('Herramientas'), 'title-1'))
+        g = group(t, tr('WSM  ·  Gestor local 2.2.3'))
+        row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
+        for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
+            row(g, name, desc, button(tr('Abrir'), fn))
+        self.refresh()
+        GLib.timeout_add_seconds(5, self.poll)
+        if not getattr(self, 'testing', False):
+            self.stack.connect('notify::visible-child', self.auto_scan)
+            GLib.timeout_add_seconds(5, self.auto_scan)
+
+    def page(self, name):
+        s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        c = Adw.Clamp(maximum_size=790)
+        s.set_child(c)
+        v = box(space=18)
+        c.set_child(v)
+        for edge in ['start', 'end', 'top', 'bottom']:
+            getattr(v, 'set_margin_' + edge)(24)
+        self.stack.add_titled(s, name, name)
+        return v
+
+    def close_check(self, *_):
+        if self.busy:
+            self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
+        return self.busy
+
+    def confirm(self, title, msg, fn):
+        modern = hasattr(Adw, 'AlertDialog')
+        d = Adw.AlertDialog(heading=title, body=msg) if modern else Adw.MessageDialog(transient_for=self, heading=title, body=msg)
+        d.add_response('no', tr('Cancelar'))
+        d.add_response('yes', tr('Continuar'))
+        d.set_default_response('no')
+        d.set_close_response('no')
+        d.connect('response', lambda _, r: fn() if r == 'yes' else None)
+        if modern:
+            d.present(self)
+        else:
+            d.present()
+
+    def toast(self, text, icon='emblem-ok-symbolic'):
+        line = box(False, 8)
+        line.append(Gtk.Image.new_from_icon_name(icon))
+        line.append(Gtk.Label(label=text, wrap=True, max_width_chars=42))
+        toast = Adw.Toast.new(text)
+        toast.set_custom_title(line)
+        toast.set_timeout(4)
+        self.overlay.add_toast(toast)
+
+    def visual_report(self, title, data):
+        versions=isinstance(data,list)
+        heading=tr('Comparación de versiones') if versions else tr('Diagnóstico de WSM')
+        win=Adw.Window(transient_for=self,modal=True,default_width=620,default_height=520,title=heading)
+        outer=box(space=0)
+        win.set_content(outer)
+        bar=Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(bar)
+        scroll=Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body=box(space=16)
+        scroll.set_child(body)
+        for side in ('start','end','top','bottom'):getattr(body,'set_margin_'+side)(20)
+        def entry(g,name,sub,kind,action=None):
+            r=row(g,name,sub,action)
+            icon=Gtk.Image.new_from_icon_name({'success':'emblem-ok-symbolic','warning':'dialog-warning-symbolic','error':'dialog-error-symbolic','accent':'dialog-information-symbolic'}[kind])
+            icon.add_css_class(kind)
+            r.add_prefix(icon)
+        if versions:
+            body.append(label(tr('Código fuente local y GitHub'),'title-2'))
+            body.append(label(tr('Se compara el código, no los binarios instalados. No se modifican archivos.'),'dim-label'))
+            states={'same':('success',tr('Misma revisión')),'ahead':('accent',tr('Hay cambios posteriores en GitHub')),'local':('accent',tr('La copia local está más adelantada')),'different':('warning',tr('Revisiones distintas. Revisa el historial.')),'unknown':('warning',tr('No se pudo comparar'))}
+            lines=[]
+            for item in data:
+                kind,status=states[item['state']]
+                g=group(body,item['repo']+' · '+item['branch'])
+                detail=tr('Local')+'  '+item['local'][:10]+'     GitHub  '+item['remote'][:10]
+                link=button(tr('Ver historial') if item['remote']!='—' else 'GitHub',lambda url=item['link']:Gio.AppInfo.launch_default_for_uri(url,None))
+                entry(g,status,detail,kind,link)
+                lines.append('\n'.join([item['repo'],status,item['local'],item['remote'],item['detail']]))
+                if item['detail']:
+                    exp=Gtk.Expander(label=tr('Detalles técnicos'))
+                    exp.set_child(label(item['detail'],'caption'))
+                    body.append(exp)
+            text='\n'.join(lines)
+        else:
+            text=str(data)
+            rows=m.diagnostics(text)
+            count=sum(k.lower()=='ok' for k,n,d in rows)
+            if rows:
+                body.append(label(f"{count} / {len(rows)} "+tr('comprobaciones correctas'),'title-2'))
+                g=group(body,tr('Componentes'))
+                for k,n,d in rows:
+                    kind={'ok':'success','note':'accent','info':'accent','warn':'warning','warning':'warning'}.get(k.lower(),'error')
+                    entry(g,n+' · '+k.strip(),d,kind)
+            exp=Gtk.Expander(label=tr('Informe completo'),expanded=not bool(rows))
+            raw=label(text)
+            raw.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            exp.set_child(raw)
+            body.append(exp)
+        buttons=box(False,10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_end(18);buttons.set_margin_bottom(16)
+        copier=button(tr('Copiar detalles'),lambda:(self.get_clipboard().set(text),copier.set_label(tr('Copiado'))))
+        buttons.append(copier);buttons.append(button(tr('Cerrar'),win.close,'suggested-action'))
+        outer.append(buttons)
+        win.present()
+
+    def report(self, title, msg):
+        if isinstance(msg,list) or title==tr('Diagnosticando'):
+            return self.visual_report(title,msg)
+        if title in (tr('Copias'), tr('Nombre de copia')):
+            self.toast(str(msg), 'dialog-warning-symbolic')
+            return
+        text = str(msg).strip() or tr('Sin datos disponibles.')
+        error = title == 'Error'
+        headings = {tr('Diagnosticando'): tr('Diagnóstico de WSM'), tr('Consultando GitHub'): tr('Comparación de versiones')}
+        heading = tr('No se pudo completar la operación') if error else headings.get(title, title)
+        w = Adw.Window(transient_for=self, modal=True, default_width=440 if error else 640, title=heading)
+        v = box(space=0)
+        w.set_content(v)
+        bar = Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM') if error else heading))
+        v.append(bar)
+        body = box(space=16)
+        v.append(body)
+        body.set_margin_start(22)
+        body.set_margin_end(22)
+        body.set_margin_top(16)
+        body.set_margin_bottom(20)
+        if error:
+            icon = Gtk.Image.new_from_icon_name('dialog-warning-symbolic')
+            icon.set_pixel_size(40)
+            icon.add_css_class('warning')
+            body.append(icon)
+            body.append(label(heading, 'title-3'))
+            first = text.splitlines()[0]
+            body.append(label(first if len(first) <= 150 else tr('Consulta los detalles para identificar la causa.')))
+        area = Gtk.ScrolledWindow(min_content_height=120 if error else 110, vexpand=True)
+        detail = label(text, 'body')
+        detail.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        detail.set_valign(Gtk.Align.START)
+        area.set_child(detail)
+        if error and (len(text) > 150 or '\n' in text):
+            exp = Gtk.Expander(label=tr('Detalles técnicos'))
+            exp.set_child(area)
+            body.append(exp)
+        elif not error:
+            body.append(area)
+        buttons = box(False, 10)
+        buttons.set_halign(Gtk.Align.END)
+
+        def copy():
+            self.get_clipboard().set(text)
+            copier.set_label(tr('Copiado'))
+        copier = button(tr('Copiar detalles'), copy)
+        buttons.append(copier)
+        buttons.append(button(tr('Cerrar'), w.close, 'suggested-action'))
+        body.append(buttons)
+        w.present()
+
+    def result(self, title, out, err):
+        if err:
+            self.report('Error', err)
+        elif title in (tr('Diagnosticando'), tr('Consultando GitHub')):
+            self.report(title, out or tr('Sin resultados.'))
+        elif title in (tr('Restauración'), tr('Copiando y verificando')):
+            toast = Adw.Toast.new(tr('Máquina restaurada') if title == tr('Restauración') else tr('Copia creada y verificada'))
+            toast.set_timeout(8)
+            toast.set_button_label(tr('Ver carpeta'))
+            toast.connect('button-clicked', lambda *_: self.openpath(m.back))
+            self.overlay.add_toast(toast)
+        elif out:
+            self.toast(str(out))
+
+    def task(self, title, fn):
+        if self.busy:
+            return
+        self.busy = True
+        self.body.set_sensitive(False)
+        self.progress.show()
+        self.notice.set_label(title + '…')
+
+        def pulse():
+            self.progress.pulse()
+            return self.busy
+        GLib.timeout_add(130, pulse)
+
+        def done(out, err):
+            self.busy = False
+            self.body.set_sensitive(True)
+            self.progress.hide()
+            self.notice.set_label('')
+            self.result(title, out, err)
+            self.refresh()
+
+        def checked():
+            m.check()
+            return fn()
+        worker(checked, done)
+
+    def action(self, k):
+
+        def execute():
+
+            def launch():
+                if k == 'stop':
+                    m.run(m.binario, 'stop', '--service', timeout=300)
+                else:
+                    m.run(m.root / 'scripts/mac.sh', k, timeout=600)
+                return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
+            self.task({'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k], launch)
+        if k != 'ui' and (m.vm / 'qemu.pid').exists():
+            self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque.'), execute)
+        else:
+            execute()
+
+    def openpath(self, path):
+        try:
+            m.check()
+            Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
+        except Exception as e:
+            self.report('Error', e)
+
+    def refresh(self):
+        if self.busy:
+            return
+        self.poll()
+        try:
+            m.check()
+            self.listapps()
+            self.copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
+            self.copies.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            self.pick.set_model(Gtk.StringList.new([p.name for p in self.copies]))
+            self.selection()
+        except Exception as e:
+            self.notice.set_label(str(e))
+            return
+        self.readcfg()
+
+    def copyaction(self, restore):
+        n = self.pick.get_selected()
+        if n >= len(self.copies):
+            return self.report(tr('Copias'), tr('Selecciona una copia válida.'))
+        p = self.copies[n]
+        if restore:
+            self.confirm(tr('¿Sustituir la máquina actual?'), p.name + tr('\nSe guardará la anterior en backups. Mantén WSM cerrado.'), lambda: self.task(tr('Restauración'), lambda: m.restore(p)))
+        else:
+            self.task(tr('Verificación'), lambda: m.verify(p))
+
+    def readcfg(self):
+        self.save.set_sensitive(False)
+
+        def done(data, err):
+            if err or not data:
+                return
+            r, d = data
+            self.cpu.set_range(2, max(2,int(r['max_cpus'])))
+            self.ram.set_range(4, max(4,int(r['max_mib'])//1024))
+            self.cpu.set_value(r['cpus'])
+            self.ram.set_value(r['memory_mib'] / 1024)
+            if d in self.sizes:
+                self.res.set_selected(self.sizes.index(d))
+                self.save.set_sensitive(True)
+            else:
+                self.notice.set_label(tr('Resolución no incluida. Usa los ajustes originales.'))
+        worker(lambda: (m.api('settings/resources'), m.api('settings/display')['resolution']), done)
+
+    def savecfg(self):
+        c = self.cpu.get_value_as_int()
+        r = self.ram.get_value_as_int()
+        d = self.sizes[self.res.get_selected()]
+        self.confirm(tr('Guardar configuración'), f'{c} CPU · {r} GiB · {d}', lambda: self.task(tr('Configuración'), lambda: m.configure(c, r * 1024, d)))
+
+    def paint_launch(self, key):
+        if key not in self.cards:
+            return
+        card, spinner, note = self.cards[key]
+        active = key in self.launches
+        spinner.set_visible(active)
+        spinner.set_spinning(active)
+        card.set_cursor_from_name('progress' if active else 'pointer')
+        note.set_label(tr('Abriendo…') if active else tr('Abrir'))
+        if active:
+            card.add_css_class('suggested-action')
+        else:
+            card.remove_css_class('suggested-action')
+
+    def launchapp(self, a, key, name):
+        if key in self.launches:
+            return
+        self.launches[key] = name
+        self.paint_launch(key)
+
+        def finish(message=None):
+            self.launches.pop(key, None)
+            self.paint_launch(key)
+            if message:
+                self.toast(message, 'dialog-information-symbolic')
+
+        def sent(_, err):
+            if err:
+                finish()
+                self.report('Error', err)
+                return
+            deadline = time.monotonic() + 60
+
+            def check_window():
+                worker(lambda: m.api('windows'), received)
+                return False
+
+            def received(rows, error):
+                if isinstance(rows, list) and any((isinstance(w, dict) and str(w.get('title', '')).strip().casefold() == name.strip().casefold() for w in rows)):
+                    finish()
+                elif time.monotonic() >= deadline:
+                    finish(f"{tr('No se pudo confirmar la apertura de ')}{name}{tr('. Comprueba sus ventanas.')}")
+                else:
+                    GLib.timeout_add(950, check_window)
+            GLib.timeout_add(850, check_window)
+
+        def send():
+            m.check()
+            if not a.launch([], None):
+                raise RuntimeError(tr('No se pudo iniciar ') + name)
+        worker(send, sent)
+
+    def newcopy(self):
+        name = self.copyname.get_text().strip()
+        if name and (not m.re.fullmatch('[\\w -]{1,40}', name)):
+            return self.report(tr('Nombre de copia'), tr('Utiliza letras, números, espacios, guiones o guiones bajos.'))
+        self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda: m.backup(name)))
+
+    def auto_scan(self, *_):
+        if self.stack.get_visible_child_name() == tr('Aplicaciones') and time.monotonic() >= self.nextscan:
+            self.scan_apps(True)
+        return True
+
+    def scan_apps(self, automatic=False):
+        if self.scanning or self.busy:
+            return
+        self.scanning = True
+        self.explore.set_sensitive(False)
+        if not automatic or not self.nextscan:
+            self.scanlabel.set_label(tr('Buscando aplicaciones en Tahoe…'))
+
+        def done(data, err):
+            self.scanning = False
+            self.explore.set_sensitive(True)
+            if err:
+                self.nextscan = time.monotonic() + 30
+                self.scanlabel.set_label((tr('Última lista guardada') if self.found else tr('Catálogo básico')) + tr(' · Sin conexión con Tahoe. Se reintentará automáticamente.'))
+                if not automatic:
+                    self.report('Error', err)
+                return
+            self.nextscan = time.monotonic() + 300
+            changed = self.found != data
+            self.found = data
+            self.scanlabel.set_label(f"{tr('Catálogo actualizado · ')}{time.strftime('%H:%M')}")
+            if changed or not automatic or (not self.icons):
+                self.listapps()
+        worker(m.scan_cached, done)
+
+    def sync_removed(self):
+
+        def sync():
+            try:
+                m.reconcile(GLib.get_user_data_dir())
+            except Exception as e:
+                self.report('Error', e)
+                return
+            self.listapps()
+            self.toast(tr('Accesos retirados sincronizados'))
+        self.confirm(tr('¿Sincronizar los accesos retirados?'), tr('Se guardarán las referencias de macOS Apps y los accesos del escritorio cuyo comando coincida con un lanzador retirado. Se mantienen los lanzadores activos.'), sync)
+
+    def change_shortcut(self, filename, name, restore=False):
+
+        def change():
+            try:
+                m.shortcut(GLib.get_user_data_dir(), filename, restore)
+            except Exception as e:
+                self.report('Error', e)
+                return
+            self.listapps()
+            self.toast(name + (tr(' vuelve a GNOME') if restore else tr(' se ha retirado de GNOME')))
+        if restore:
+            change()
+        else:
+            self.confirm(tr('¿Quitar ') + name + tr(' de GNOME?'), tr('Se guardarán el acceso del menú, su posición en macOS Apps y los accesos del escritorio con el mismo comando. Podrás recuperarlos desde el catálogo. La aplicación seguirá instalada en macOS y registrada en WSM.'), change)
+
+    def listapps(self):
+        q = self.search.get_text().strip().casefold()
+        v = self.applist
+        while v.get_first_child():
+            v.remove(v.get_first_child())
+        paths = sorted(P(GLib.get_user_data_dir(), 'applications').glob('WSM.App.*.desktop'))
+        available = {}
+        for p in paths:
+            a = DesktopAppInfo.new_from_filename(str(p))
+            if a:
+                available[p.name[8:-8].lower()] = (a, p.name[8:-8])
+        try:
+            catalog = self.found or m.catalog()
+        except Exception:
+            catalog = []
+        saved = {}
+        known = {i.lower() for i, n, p in catalog}
+        for p in sorted(P(GLib.get_user_data_dir(), 'wsm-accesos-retirados').glob('WSM.App.*.desktop')):
+            ident = p.name[8:-8]
+            key = ident.lower()
+            if key in available:
+                continue
+            old = DesktopAppInfo.new_from_filename(str(p))
+            saved[key] = (p.name, old)
+            if key not in known:
+                catalog.append((ident, old.get_name() if old else ident, '/Applications/'))
+        self.images = {}
+        self.cards = {}
+        folder = m.section
+        hidden = {i.lower() for i, n, p in catalog if m.service(p) and (not self.services.get_active())}
+        catalog = [x for x in catalog if x[0].lower() not in hidden]
+        available = {k: v for k, v in available.items() if k not in hidden}
+
+        def draw(title, items):
+            matches = [i for i in items if q in (i[0] + ' ' + i[1] + ' ' + i[2] + ' ' + folder(i[2])).casefold()]
+            if not matches:
+                return
+            v.append(label(f'{title} · {len(matches)}', 'heading'))
+            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=1, max_children_per_line=5, column_spacing=5, row_spacing=5)
+            v.append(grid)
+            for ident, name, path in matches:
+                app = available.get(ident.lower(), (None, None))[0]
+                filename, old = saved.get(ident.lower(), (None, None))
+                tile = box(space=6)
+                tile.set_size_request(126, -1)
+                tile.set_margin_top(10)
+                tile.set_margin_bottom(10)
+                img = Gtk.Image.new_from_gicon(app.get_icon()) if app and app.get_icon() else Gtk.Image.new_from_icon_name('application-x-executable-symbolic')
+                if old and old.get_icon():
+                    img.set_from_gicon(old.get_icon())
+                img.set_pixel_size(50)
+                tile.append(img)
+                if not app and (not old):
+                    self.images[ident] = img
+                    if ident in self.icons:
+                        img.set_from_paintable(self.icons[ident])
+                titlelabel = Gtk.Label(label=name, max_width_chars=16, ellipsize=Pango.EllipsizeMode.END)
+                titlelabel.add_css_class('heading')
+                tile.append(titlelabel)
+                note = Gtk.Label(label=tr('Abrir') if app else tr('+ Añadir'))
+                note.add_css_class('caption')
+                line = box(False, 5)
+                line.set_halign(Gtk.Align.CENTER)
+                spinner = Gtk.Spinner(visible=False)
+                line.append(spinner)
+                line.append(note)
+                tile.append(line)
+                if not app:
+                    note.add_css_class('accent')
+                card = Gtk.Button(child=tile, tooltip_text=name + ' · ' + ident + ('\n' + path if path else ''))
+                card.add_css_class('card')
+                if app:
+                    key = ident.lower()
+                    self.cards[key] = (card, spinner, note)
+                    self.paint_launch(key)
+                    card.connect('clicked', lambda _, a=app, k=key, n=name: self.launchapp(a, k, n))
+                    overlay = Gtk.Overlay()
+                    overlay.set_child(card)
+                    remove = Gtk.Button(icon_name='list-remove-symbolic', halign=Gtk.Align.END, valign=Gtk.Align.START, tooltip_text=tr('Quitar ') + name + tr(' de GNOME'))
+                    remove.add_css_class('flat')
+                    remove.add_css_class('circular')
+                    remove.connect('clicked', lambda _, f='WSM.App.' + ident + '.desktop', n=name: self.change_shortcut(f, n))
+                    overlay.add_overlay(remove)
+                    grid.insert(overlay, -1)
+                    continue
+                elif filename:
+                    note.set_label(tr('+ Recuperar'))
+                    card.set_tooltip_text(tr('Volver a añadir ') + name + tr(' a GNOME'))
+                    card.connect('clicked', lambda _, f=filename, n=name: self.change_shortcut(f, n, True))
+                elif not m.supported(path):
+                    note.set_label(tr('Ver ruta'))
+                    card.connect('clicked', lambda _, p=path, n=name: self.report(n, tr('WSM no permite registrar aplicaciones en esta ubicación. Puedes abrirla desde el escritorio de macOS.\n\n') + p))
+                else:
+                    card.connect('clicked', lambda _, p=path, n=name: self.confirm(tr('Añadir ') + n, tr('WSM puede crear accesos en GNOME y abrir la aplicación.'), lambda: self.task(tr('Aplicaciones'), lambda: m.add(p, self.found))))
+                grid.insert(card, -1)
+        paths_by_id = {i.lower(): p for i, n, p in catalog}
+        draw(tr('Registradas en GNOME'), [(i, a.get_name(), paths_by_id.get(i.lower(), '')) for a, i in available.values()])
+        pending = [item for item in catalog if item[0].lower() not in available]
+        for section in (tr('Aplicaciones'), tr('Utilidades'), tr('Servicios del sistema')):
+            draw(section, [x for x in pending if folder(x[2]) == section])
+        if not catalog:
+            v.append(label(tr('Catálogo no disponible. Comprueba el montaje y app.js.')))
+        if not v.get_first_child():
+            v.append(label(tr('Ninguna aplicación coincide con la búsqueda.')))
+        if not self.loading and (not getattr(self, 'testing', False)):
+            ids = [i for i, n, p in catalog if not i.startswith('ruta:') and i.lower() not in available and (i not in self.icons)]
+            self.loading = True
+
+            def load():
+                if not ids or not m.running():
+                    return
+                for i in ids:
+                    try:
+                        data = m.icon_data(i)
+                        if data:
+                            GLib.idle_add(self.apply_icon, i, data)
+                    except OSError:
+                        continue
+
+            def finish(*_):
+                self.loading = False
+                if any((i not in ids and i not in self.icons and (not i.startswith('ruta:')) for i in self.images)):
+                    self.listapps()
+            worker(load, finish)
+
+    def apply_icon(self, ident, data):
+        try:
+            texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        except Exception:
+            return
+        self.icons[ident] = texture
+        if ident in self.images:
+            self.images[ident].set_from_paintable(texture)
+
+    def status_text(self, text, color):
+        self.state.set_markup('<span foreground="' + color + '">●</span>  ' + GLib.markup_escape_text(text))
+
+    def poll(self):
+        if self.polling or self.busy:
+            return True
+        self.polling = True
+
+        def read():
+            m.check()
+            r = m.running()
+            g = m.api('settings/graphics') if r else {}
+            d = m.api('settings/display')['resolution'] if r else ''
+            import tomllib
+            cfg = tomllib.loads((m.vm / 'vm.toml').read_text())
+            lines = dict(((l.split(':')[0], int(l.split()[1])) for l in P('/proc/meminfo').read_text().splitlines()))
+            disk = m.vm / 'disk.qcow2'
+            usage = tr('Sin proceso activo')
+            fraction = 0
+            elapsed = ''
+            try:
+                pid = int((m.vm / 'qemu.pid').read_text())
+                if 'qemu-system' in os.readlink(f'/proc/{pid}/exe'):
+                    rss = m.run('ps', '-p', str(pid), '-o', 'rss=')
+                    ticks = sum(map(int, P(f'/proc/{pid}/stat').read_text().split()[13:15]))
+                    now = time.monotonic()
+                    cpu = ''
+                    if self.cpuclock and self.cpuclock[0] == pid:
+                        fraction = max(0, (ticks - self.cpuclock[1]) * 100 / os.sysconf('SC_CLK_TCK') / (now - self.cpuclock[2])) / 100 / (os.cpu_count() or 1)
+                        cpu = f"{fraction:.1%}{tr(' del equipo · ')}"
+                    secs = int(m.run('ps', '-p', str(pid), '-o', 'etimes='))
+                    elapsed = f"  ·  {secs // 3600:02}:{secs // 60 % 60:02}:{secs % 60:02}{tr(' en marcha')}"
+                    self.cpuclock = (pid, ticks, now)
+                    usage = cpu + f"{int(rss) / 1048576:.1f}{tr(' GiB residentes · PID ')}{pid}"
+            except Exception:
+                pass
+            fs = m.shutil.disk_usage(m.base)
+            active = r.get('running')
+            state = tr('macOS en marcha') + elapsed if active else tr('macOS detenido') if r else tr('Servicio sin conexión')
+            gpu = g.get('gpu', cfg.get('graphics', '')) + '  ' + d
+            if g.get('vram_mb'):
+                gpu += f" · {g['vram_mb']} MiB VRAM"
+            vals = [f"{cfg['cpus']} CPU · {cfg['memory_mib'] / 1024:g}{tr(' GiB configurados')}", gpu, usage, f"{lines['MemAvailable'] / 1048576:.1f}{tr(' GiB libres de ')}{lines['MemTotal'] / 1048576:.1f} GiB", f"{fs.free / 2 ** 30:.1f}{tr(' GiB libres · macOS ocupa ')}{disk.stat().st_blocks / 2 ** 21:.1f} GiB"]
+            return (state, '#26a269' if active else '#e5a50a', vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total])
+
+        def done(data, err):
+            self.polling = False
+            if err:
+                self.status_text(tr('Comprueba el disco o WSM'), '#e01b24')
+                for bar in self.bars:
+                    bar.set_fraction(0)
+                for r in [self.vm, self.gpu, self.usage, self.mem, self.disk]:
+                    r.set_subtitle(tr('Sin datos'))
+                self.state.set_tooltip_text(err)
+                return
+            self.state.set_tooltip_text(None)
+            self.status_text(data[0], data[1])
+            for bar, f in zip(self.bars, data[3]):
+                bar.set_fraction(min(1, max(0, f)))
+                bar.set_tooltip_text(f"{f:.1%}{tr(' en uso')}")
+            for r, t in zip([self.vm, self.gpu, self.usage, self.mem, self.disk], data[2]):
+                r.set_subtitle(GLib.markup_escape_text(t))
+        worker(read, done)
+        return True
+if __name__ == '__main__':
+    app = Adw.Application(application_id='io.github.jesusgascon.WsmLocal')
+    app.connect('activate', lambda x: (x.get_active_window() or Window(x)).present())
+    sys.exit(app.run(sys.argv))

@@ -1,0 +1,364 @@
+import idioma
+from idioma import tr
+import os, re, json, shutil, subprocess as sp, hashlib, time, urllib.request as web, urllib.error, tempfile
+from pathlib import Path as P
+import equipo
+perfil=equipo.profile()
+root=P(perfil['root'])
+vm = root / 'runtime/reims-ctl/vms/wsm-default'
+back = root / 'backups'
+base=vm
+binario=equipo.binary(root)
+files = ['disk.qcow2', 'opencore.qcow2', 'vm.toml', 'OVMF_CODE.fd', 'OVMF_VARS.fd']
+os.umask(63)
+os.environ['WSM_ROOT'] = str(root)
+
+def run(*args, timeout=60, ok=(0,)):
+    p = sp.run(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=timeout)
+    if p.returncode not in ok:
+        raise RuntimeError(p.stdout[-900:] or f"{tr('Error en ')}{args[0]}")
+    return p.stdout.strip()
+
+def check():
+    if not binario or not binario.is_file() or not (vm/'vm.toml').is_file():
+        raise RuntimeError(tr('Comprueba la instalación de WSM en ')+str(root))
+    if equipo.device(root)!=perfil['uuid'] or equipo.device(vm)!=perfil['vm_uuid']:
+        raise RuntimeError(tr('El volumen de WSM ha cambiado. Revisa el montaje.'))
+
+def api(key, body=None):
+    req = web.Request('http://127.0.0.1:17421/api/' + key, data=None if body is None else body.encode())
+    try:
+        with web.build_opener(web.ProxyHandler({})).open(req, timeout=125 if body else 2) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(e.read(500).decode(errors='replace')) from e
+
+def running():
+    try:
+        return api('settings/resources')
+    except OSError:
+        return {}
+
+def configure(cpu, ram, display):
+    check()
+    old = running()
+    if not old:
+        raise RuntimeError(tr('Abre la biblioteca WSM y vuelve a intentarlo.'))
+    if cpu > old['max_cpus'] or ram > old['max_mib']:
+        raise ValueError(tr('Supera el límite de este equipo.'))
+    api('settings/resources', f'{cpu} {ram}')
+    try:
+        api('settings/display', display)
+    except Exception:
+        api('settings/resources', f"{old['cpus']} {old['memory_mib']}")
+        raise
+    return tr('Ajustes guardados. Se aplicarán al próximo arranque de macOS.')
+
+def catalog():
+    src = (root / 'src/wsm-manager/app.js').read_text().split('const SYSTEM_APPS = [', 1)[1].split('];', 1)[0]
+    return re.findall('id: "([^"]+)", name: "([^"]+)", path: "([^"]+)"', src)
+
+def add(path, found=()):
+    check()
+    if not running().get('running'):
+        raise RuntimeError(tr('Arranca macOS y espera a que esté listo.'))
+    if not supported(path): raise ValueError(tr("Ruta desconocida"))
+    if path not in [x[2] for x in found] and path not in [x[2] for x in catalog()]:
+        raise ValueError(tr('Ruta desconocida'))
+    api('apps/add-builtin', path)
+    return tr('Solicitud aceptada. Actualiza la lista cuando WSM termine de añadir la aplicación.')
+
+def offline():
+    check()
+    if running() or (vm / 'qemu.pid').exists() or run('pgrep', '-u', str(os.getuid()), '-x', 'wsmd', ok=(0, 1)):
+        raise RuntimeError(tr('Cierra WSM y apaga macOS antes de continuar.'))
+
+def sha(p):
+    with p.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+def verify(folder):
+    if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
+    check()
+    folder = P(folder)
+    if folder.resolve().parent != back.resolve() or folder.is_symlink():
+        raise ValueError(tr('Ubicación incorrecta'))
+    v = folder / 'wsm-default'
+    if v.is_symlink() or any((p.is_symlink() for p in v.rglob('*'))):
+        raise ValueError(tr('Enlaces no admitidos'))
+    if any(not (v/n).is_file() for n in files) or (folder/"SHA256SUMS").is_symlink(): raise ValueError(tr("Ubicación incorrecta"))
+    sums = {line[66:]: line[:64] for line in (folder / 'SHA256SUMS').read_text().splitlines()}
+    for n in files:
+        if sha(v / n) != sums.get(n):
+            raise ValueError(tr('Firma SHA-256 incorrecta en ') + n)
+    img = root / 'runtime/reims-ctl/qemu/current/bin/qemu-img'
+    if not img.exists():
+        img = 'qemu-img'
+    for n in files[:2]:
+        info = json.loads(run(img, 'info', '--output=json', v / n))
+        if 'backing-filename' in info or info['format'] != 'qcow2':
+            raise ValueError(tr('Imagen dependiente o formato inesperado'))
+        run(img, 'check', '-f', 'qcow2', v / n, timeout=1800)
+    return tr('Verificados cinco SHA-256 y ambos discos QCOW2.')
+
+def copy(src, dst):
+    if shutil.disk_usage(dst.parent).free < sum((p.stat().st_size for p in src.rglob('*') if p.is_file())) + 5 * 2 ** 30:
+        raise RuntimeError(tr('Espacio insuficiente para la copia y el margen de 5 GiB.'))
+    run('cp', '-a', '--sparse=always', '--reflink=never', src, dst, timeout=7200)
+
+def backup(name=''):
+    name = re.sub('[^\\w -]', '', name.strip())[:40].strip() or 'Tahoe'
+    offline()
+    if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
+    back.mkdir(exist_ok=True)
+    d = P(tempfile.mkdtemp(prefix='.parcial-', dir=back))
+    copy(vm, d / 'wsm-default')
+    (d / 'SHA256SUMS').write_text(''.join((sha(vm / n) + '  ' + n + '\n' for n in files)))
+    offline()
+    verify(d)
+    offline()
+    target = back / (name + time.strftime('-%Y%m%d-%H%M%S'))
+    d.rename(target)
+    return tr('Copia verificada en ') + str(target)
+
+def restore(d):
+    offline()
+    verify(d)
+    stage = P(tempfile.mkdtemp(prefix='.restaurar-', dir=back))
+    copy(P(d) / 'wsm-default', stage / 'wsm-default')
+    shutil.copyfile(P(d) / 'SHA256SUMS', stage / 'SHA256SUMS')
+    verify(stage)
+    old = back / time.strftime('Anterior-%Y%m%d-%H%M%S')
+    old.mkdir()
+    (old / 'SHA256SUMS').write_text(''.join((sha(vm / n) + '  ' + n + '\n' for n in files)))
+    offline()
+    if vm.stat().st_dev != old.stat().st_dev:
+        raise RuntimeError(tr('Se requiere el mismo volumen'))
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    other = stage / 'wsm-default'
+    if libc.renameat2(-100, os.fsencode(vm), -100, os.fsencode(other), 2):
+        raise OSError(ctypes.get_errno(), tr('No se pudo intercambiar la VM. Se conserva la original.'))
+    try:
+        other.rename(old / 'wsm-default')
+    except Exception:
+        raise RuntimeError(tr('VM restaurada. La anterior está en ') + str(other))
+    return tr('VM restaurada. La anterior se conserva en ') + str(old)
+
+def compare_code(path,local,remote):
+    if local==remote:return 'same'
+    for a,b,state in [(local,remote,'ahead'),(remote,local,'local')]:
+        p=sp.run(['git','--no-lazy-fetch','-C',path,'merge-base','--is-ancestor',a,b],capture_output=True,timeout=8)
+        if p.returncode==0:return state
+        if p.returncode!=1:return 'different'
+    return 'different'
+
+def updates():
+    result=[]
+    for path,branch,repo in [(root,'linux-port','kekurttel/WSM'),(root/'upstream/reims-vgpu','HEAD','steelbrain/reims-vgpu')]:
+        item=dict(repo=repo,branch=branch,state='unknown',local='—',remote='—',detail='',link='https://github.com/'+repo)
+        result.append(item)
+        try:
+            if not path.is_dir() or P(run('git','-C',path,'rev-parse','--show-toplevel')).resolve()!=path.resolve():
+                raise RuntimeError(tr('No se encontró un repositorio independiente.'))
+            local=run('git','-C',path,'rev-parse','--verify','HEAD')
+            item['local']=local
+            remote=run('git','ls-remote','--exit-code',item['link']+'.git','refs/heads/'+branch if branch!='HEAD' else branch,timeout=18).split()[0]
+            if not re.fullmatch('[a-f0-9]{40,64}',remote):raise ValueError(tr('Respuesta de Git no válida.'))
+            item['remote']=remote
+            item['link']+='/commits/'+remote
+            item['state']=compare_code(path,local,remote)
+        except Exception as e:item['detail']=str(e)
+    return result
+
+def diagnostics(text):
+    clean=re.sub(r'\x1b\[[0-9;]*m','',text)
+    return re.findall(r'^\s*\[\s*([\w!-]+)\s*\]\s*(\S+)\s*([^\n]*)',clean,re.M)
+
+def copy_label(p):
+    stamp = time.strftime('%d/%m/%Y · %H:%M', time.localtime(p.stat().st_mtime))
+    size = sum((x.stat().st_blocks for x in (p / 'wsm-default').rglob('*') if x.is_file() and (not x.is_symlink()))) / 2 ** 21
+    return f'{stamp}   ·   {size:.1f} GiB'
+
+def icon_data(ident):
+    from urllib.parse import quote
+    url = 'http://127.0.0.1:17421/api/apps/icon?id=' + quote(ident, safe='')
+    with web.build_opener(web.ProxyHandler({})).open(url, timeout=2) as reply:
+        data = reply.read(2 ** 21)
+        if len(data) < 2 ** 21:
+            return data
+roots = ('/System/Applications', '/Applications', '/Users/wsm/Applications', '/System/Library/CoreServices/Applications')
+scan_script = '\nset -e\nfor dir in /System/Applications /Applications "$HOME/Applications" /System/Library/CoreServices/Applications /System/Library/CoreServices/Finder.app; do\n [ -d "$dir" ] || continue\n /usr/bin/find "$dir" -type d -iname \'*.app\' -prune -exec /bin/sh -c \'\n for p do\n  id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$p/Contents/Info.plist" 2>/dev/null) || id=""\n  printf "%s\\\\000%s\\\\000" "$p" "$id"\n done\' sh {} +\ndone\n'
+
+def parse_scan(raw):
+    items = {}
+    if not raw.endswith(b'\x00'):
+        raise ValueError(tr('El Mac no devolvió un listado completo.'))
+    fields = raw[:-1].decode().split('\x00')
+    if len(fields) % 2:
+        raise ValueError(tr('Respuesta incompleta al explorar macOS.'))
+    for path, ident in zip(fields[::2], fields[1::2]):
+        p = P(path)
+        if path != '/System/Library/CoreServices/Finder.app' and (not any((path.startswith(r + '/') for r in roots))) or '..' in p.parts or p.suffix.lower() != '.app' or any((ord(c) < 32 for c in path)):
+            continue
+        if not re.fullmatch('[a-zA-Z0-9._-]+', ident):
+            ident = 'ruta:' + path
+        items.setdefault(ident.casefold(), (ident, p.stem, path))
+    if not items:
+        raise ValueError(tr('No se encontraron aplicaciones. Comprueba que Tahoe esté listo.'))
+    return sorted(items.values(), key=lambda x: x[1].casefold())
+
+def scan():
+    import tomllib
+    check()
+    if not running().get('running'):
+        raise RuntimeError(tr('Abre macOS, espera a que arranque y vuelve a explorar.'))
+    port = int(tomllib.loads((vm / 'vm.toml').read_text()).get('ssh_port', 2222))
+    key = root / 'runtime/config/guest/id_ed25519'
+    if not key.is_file() or not 1 <= port <= 65535:
+        raise RuntimeError(tr('Revisa el puerto y la clave SSH local de WSM.'))
+    hosts = P(__file__).resolve().parent / 'known_hosts'
+    args = ['ssh', '-F', '/dev/null', '-T', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + str(hosts), '-o', 'ConnectTimeout=5', '-p', str(port), '-i', str(key), 'wsm@127.0.0.1', '/bin/sh -s']
+    r = sp.run(args, input=scan_script.encode(), capture_output=True, timeout=60)
+    if r.returncode:
+        raise RuntimeError(tr('No se pudo explorar Tahoe. Comprueba que haya terminado de arrancar.\n') + r.stderr.decode(errors='replace')[-700:])
+    return parse_scan(r.stdout)
+
+def supported(path):
+    return (path.startswith(('/Applications/', '/System/Applications/')) or path == '/System/Library/CoreServices/Finder.app') and path.endswith('.app') and (not re.search('[\\x00-\\x1f\\x7f]', path)) and all((x not in ('', '.', '..') for x in path.split('/')[1:]))
+cache_file = P(__file__).resolve().parent / 'catalogo.bin'
+
+def cached_apps():
+    try:
+        return parse_scan(cache_file.read_bytes())
+    except (OSError, ValueError):
+        return []
+
+def scan_cached():
+    items = scan()
+    raw = b''.join(((p + '\x00' + i + '\x00').encode() for i, n, p in items))
+    try:
+        with tempfile.NamedTemporaryFile(dir=cache_file.parent, delete=False) as f:
+            f.write(raw)
+        os.replace(f.name, cache_file)
+    except OSError:
+        pass
+    return items
+
+def service(path):
+    return path.startswith('/System/Library/CoreServices/Applications/')
+
+def section(path):
+    if not path:
+        return ''
+    if service(path):
+        return tr('Servicios del sistema')
+    if any((part in ('Utilities', 'Utilidades') for part in P(path).parts[:-1])):
+        return tr('Utilidades')
+    return tr('Aplicaciones')
+folderkey = 'org.gnome.desktop.app-folders.folder:/org/gnome/desktop/app-folders/folders/wsm-macos-apps/'
+
+def members():
+    import ast
+    raw = run('gsettings', 'get', folderkey, 'apps').removeprefix('@as ')
+    items = ast.literal_eval(raw)
+    if not isinstance(items, list) or not all((isinstance(x, str) for x in items)):
+        raise ValueError(tr('Revisa la carpeta macOS Apps.'))
+    return items
+
+def write_members(items):
+    run('gsettings', 'set', folderkey, 'apps', repr(items))
+
+def desktop_folder():
+    path = P(run('xdg-user-dir', 'DESKTOP'))
+    if path.is_absolute() and path.is_dir() and (path.resolve() != P.home().resolve()):
+        return path
+
+def command(p):
+    if p.is_symlink() or not p.is_file() or p.stat().st_uid != os.getuid():
+        return ''
+    try:
+        main = False
+        for line in p.read_text().splitlines():
+            if line.startswith('['):
+                main = line.strip() == '[Desktop Entry]'
+            if main and line.startswith('Exec='):
+                return line[5:].strip()
+    except (OSError, UnicodeError):
+        pass
+    return ''
+
+def move_set(pairs, old, new):
+    for a, b in pairs:
+        if a.is_symlink() or not a.is_file() or a.stat().st_uid != os.getuid() or b.is_symlink() or b.exists():
+            raise ValueError(tr('No se puede mover el acceso sin riesgo de sobrescribir un archivo. Revisa ') + str(b))
+    done = []
+    try:
+        for a, b in pairs:
+            os.link(a, b, follow_symlinks=False)
+            try:
+                a.unlink()
+            except Exception:
+                b.unlink()
+                raise
+            done.append((a, b))
+        if old != new:
+            if members() != old:
+                raise RuntimeError(tr('La carpeta ha cambiado. Vuelve a intentarlo.'))
+            write_members(new)
+    except Exception:
+        for a, b in reversed(done):
+            os.link(b, a, follow_symlinks=False)
+            b.unlink()
+        raise
+
+def shortcut(data, filename, restore=False, legacy=False):
+    if P(filename).name != filename or not filename.startswith('WSM.App.') or (not filename.endswith('.desktop')) or (not filename[8:-8]):
+        raise ValueError(tr('Acceso no válido.'))
+    local = P(data) / 'applications' / filename
+    saved = P(data) / 'wsm-accesos-retirados'
+    saved.mkdir(mode=448, exist_ok=True)
+    if saved.is_symlink() or saved.stat().st_uid != os.getuid():
+        raise ValueError(tr('Revisa la carpeta de accesos retirados.'))
+    other = saved / filename
+    extras = saved / (filename + '.datos')
+    if extras.is_symlink():
+        raise ValueError(tr('Directorio de respaldo no válido.'))
+    desktop = desktop_folder()
+    old = members()
+    new = old.copy()
+    marker = extras / 'carpeta'
+    files = extras / 'escritorio'
+    if files.is_symlink() or marker.is_symlink():
+        raise ValueError(tr('Respaldo no válido.'))
+    if restore:
+        pairs = [(other, local)]
+        for p in files.glob('*.desktop'):
+            if not desktop:
+                raise ValueError(tr('El escritorio no está disponible.'))
+            pairs.append((p, desktop / p.name))
+        if marker.exists() and filename not in new:
+            new.insert(int(marker.read_text()), filename)
+        move_set(pairs, old, new)
+        marker.unlink(missing_ok=True)
+        return
+    if legacy and (local.exists() or local.is_symlink()):
+        return
+    cmd = command(other if legacy else local)
+    if not cmd:
+        raise ValueError(tr('No se pudo identificar el lanzador.'))
+    pairs = [] if legacy else [(local, other)]
+    files.mkdir(mode=448, parents=True, exist_ok=True)
+    if desktop:
+        for p in desktop.glob('*.desktop'):
+            if command(p) == cmd:
+                pairs.append((p, files / p.name))
+    if filename in old:
+        if not marker.exists():
+            marker.write_text(str(old.index(filename)))
+        new = [x for x in old if x != filename]
+    move_set(pairs, old, new)
+
+def reconcile(data):
+    for p in (P(data) / 'wsm-accesos-retirados').glob('WSM.App.*.desktop'):
+        shortcut(data, p.name, legacy=True)

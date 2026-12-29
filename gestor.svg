@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><linearGradient id="a" x2="0.8" y2="1"><stop stop-color="#846aff"/><stop offset="1" stop-color="#362485"/></linearGradient></defs>
+<rect x="4" y="4" width="120" height="120" rx="29" fill="url(#a)"/>
+<g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"><rect x="23" y="29" width="82" height="58" rx="9"/><path d="M64 88v12M46 101h36"/></g>
+<path d="M38 47l12 24 14-24 14 24 12-24" stroke="#90ffee" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+</svg>
