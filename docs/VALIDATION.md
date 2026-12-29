@@ -1,0 +1,55 @@
+# Validation / Validación
+
+[English](#english) · [Español](#español) · [README](../README.md) · [Guía](../GUIA.md)
+
+## English
+
+**2.5.1 · 29 December 2026**
+
+Approved source: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132). [Stable-channel manifest](../update.json).
+
+| Check | Result and scope |
+| --- | --- |
+| [GitHub Actions](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52617927318) | 66 offline tests with four umasks (0000, 0002, 0022, 0077) and a GTK smoke check passed for the approved release. |
+| First integrated patch update | Confirmed on Ubuntu 26.04: 2.5.0 offered 2.5.1; installation completed and the new manager reported up to date. |
+| Guest continuity | The macOS guest was shown running before and after the manager update. |
+| Rollback | The retained 2.5.0 was offered in the dialog; automated tests cover rollback. A real rollback on this host was not performed. |
+| VM discovery | Earlier 2.3.1 tests found the active installation on an external local ext4 disk; 2.5.1 displays the detected path in Tools. |
+| File sharing | Earlier versions demonstrated Finder access to Ubuntu and read-only SFTP access to all six selected macOS folders after reviewing guest permissions. Repeating the complete mount/write/unmount cycle specifically on 2.5.1 remains a manual test. |
+| Screenshots | Real 2.5.1 views supplied by the maintainer; update-before screenshot shows 2.5.0. Cropped and redacted for publication. The Finder example is from 2.3.0. |
+
+This remains an experimental manager for an existing authorized WSM installation. CI uses local mocks and a graphical smoke test, not a running macOS VM. The documented screenshots are examples, not guarantees of app compatibility, hardware performance or end-to-end backup/restore. Documentation-only changes on the main branch do not replace the approved 2.5.1 package.
+
+### Optional manual checks for future releases
+
+- Start the manager from GNOME; check the version, icon and detected WSM path.
+- With macOS running, refresh the app catalog and check the two file-sharing directions independently. Test read-only access first; close every open file before disconnecting.
+- Check for manager updates, read the release notes, disconnect `~/Mac` and install. Confirm that the launcher opens the expected version and the guest state is unchanged.
+- For a planned rollback test, disconnect `~/Mac`, choose a compatible retained version, then verify the launcher and update again. Never use a VM restore for a manager rollback.
+- Test backup verification and restoration only with a stopped VM, a trusted copy and sufficient disk space.
+
+## Español
+
+**2.5.1 · 29 de diciembre de 2026**
+
+Código aprobado: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132). [Manifiesto del canal estable](../update.json).
+
+| Comprobación | Resultado y alcance |
+| --- | --- |
+| [GitHub Actions](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52617927318) | 66 pruebas sin conexión con cuatro umask (0000, 0002, 0022, 0077) y prueba gráfica GTK superadas en la versión aprobada. |
+| Primera actualización integrada de mantenimiento | Confirmada en Ubuntu 26.04: la 2.5.0 ofreció la 2.5.1; terminó la instalación y el gestor indicó que estaba actualizado. |
+| Continuidad de la máquina | macOS aparecía en marcha antes y después del cambio de versión del gestor. |
+| Reversión | La ventana ofreció la 2.5.0 conservada; las pruebas automáticas cubren la reversión. No se ha ejecutado una reversión real en este equipo. |
+| Detección de WSM | En la 2.3.1 se detectó la máquina activa en un disco local ext4 externo; la 2.5.1 muestra la ruta detectada en Herramientas. |
+| Archivos compartidos | En versiones anteriores se comprobó Finder → Ubuntu y el acceso SFTP de solo lectura a las seis carpetas de macOS después de revisar los permisos del invitado. Queda por repetir el ciclo íntegro de montaje, escritura y desmontaje específicamente con 2.5.1. |
+| Capturas | Vistas reales de 2.5.1 aportadas por el mantenedor; la captura anterior a la actualización muestra 2.5.0. Se han recortado y ocultado datos para publicar. El ejemplo de Finder pertenece a 2.3.0. |
+
+El gestor sigue siendo experimental y requiere una instalación WSM existente cuyo uso esté autorizado. CI utiliza simulaciones locales y una prueba gráfica; no ejecuta una máquina macOS. Las capturas son ejemplos, no garantizan la compatibilidad de cada aplicación, el rendimiento ni una restauración integral. Los cambios de documentación en la rama principal no sustituyen el paquete aprobado de la 2.5.1.
+
+### Comprobaciones manuales para futuras versiones
+
+- Abrir el gestor desde GNOME y comprobar versión, icono y ruta detectada.
+- Con macOS arrancado, actualizar el catálogo y comprobar ambas direcciones de compartición por separado. Empezar en solo lectura y cerrar archivos antes de desconectar.
+- Buscar actualizaciones del gestor, leer las novedades, desconectar `~/Mac` e instalar. Verificar la versión del lanzador y que el estado de macOS no haya cambiado.
+- Para probar la reversión de forma planificada, desconectar `~/Mac`, seleccionar una versión anterior compatible, verificar el lanzador y actualizar de nuevo. No restaurar la máquina virtual para revertir el gestor.
+- Probar la verificación y restauración de copias únicamente con la máquina detenida, una copia de confianza y espacio suficiente.

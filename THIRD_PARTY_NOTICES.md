@@ -15,12 +15,12 @@ WSM GNOME Manager is an independent companion. It uses a separately installed Li
 | Layer / Capa | Software | Purpose / Función |
 | --- | --- | --- |
 | Desktop / Escritorio | Python, PyGObject, GTK 4, Libadwaita, GNOME | Interface and launchers / Interfaz y lanzadores |
-| Host | Bash, desktop-file-utils, XDG utilities, util-linux, procps, Git | Installation, checks and revisions / Instalación, comprobaciones y versiones |
+| Host | Bash, desktop-file-utils, XDG utilities, util-linux, procps, Git, psmisc | Installation, checks and revisions / Instalación, comprobaciones y versiones |
 | Guest access / Acceso al invitado | OpenSSH | Local app discovery and authenticated SSH / Catálogo local y SSH autenticado |
 | File sharing / Archivos compartidos | [rclone](https://rclone.org/), [libfuse / FUSE 3](https://github.com/libfuse/libfuse), iproute2 | SFTP mount and local endpoint checks / Montaje SFTP y comprobación del puerto local |
 | VM | [QEMU](https://www.qemu.org/), KVM, [Reims vGPU](https://github.com/steelbrain/reims-vgpu) | WSM runtime and graphics. The manager also calls `qemu-img` for disk checks / Virtualización y gráficos de WSM. El gestor usa `qemu-img` para verificar discos |
 
-These components are installed separately and retain their own licenses. WSM and Reims version checks query GitHub. They do not download or install updates.
+These components are installed separately and retain their own licenses. Upstream WSM and Reims version comparisons only query GitHub. Since 2.5.0 the separate manager updater downloads and installs approved versions of this manager with explicit user confirmation; it never installs WSM, Reims or macOS.
 
 ### Apple software and media
 
@@ -32,7 +32,7 @@ The [MIT license](LICENSE) applies to original manager code and documentation. T
 
 [WSM para Windows](https://github.com/mxhm11cr/WSM), de mxhm11cr y colaboradores, es el proyecto original. [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port), de kekurttel, adapta la versión 0.2.9. El gestor se comunica con esa adaptación mediante la API local, comandos y scripts. Lee el catálogo básico de `src/wsm-manager/app.js` en la instalación del usuario y solicita los iconos al servicio local. Consulta la tabla anterior para identificar el software que interviene en cada función.
 
-El código y la documentación de WSM se distribuyen en general bajo Apache-2.0, con excepciones por archivo. Si redistribuyes WSM, conserva las licencias, los créditos y los avisos aplicables e identifica los archivos modificados. Consulta el [NOTICE de la adaptación](https://github.com/kekurttel/WSM/blob/linux-port/NOTICE) y sus [avisos de terceros](https://github.com/kekurttel/WSM/blob/linux-port/THIRD_PARTY_NOTICES.md). Los componentes externos conservan sus licencias.
+El código y la documentación de WSM se distribuyen en general bajo Apache-2.0, con excepciones por archivo. Si redistribuyes WSM, conserva las licencias, los créditos y los avisos aplicables e identifica los archivos modificados. Consulta el [NOTICE de la adaptación](https://github.com/kekurttel/WSM/blob/linux-port/NOTICE) y sus [avisos de terceros](https://github.com/kekurttel/WSM/blob/linux-port/THIRD_PARTY_NOTICES.md). Los componentes externos conservan sus licencias. Comparar versiones de WSM y Reims solo consulta GitHub. Desde 2.5.0, el actualizador independiente instala versiones aprobadas únicamente de este gestor, previa confirmación; no actualiza WSM, Reims ni macOS.
 
 La [licencia MIT](LICENSE) cubre el código y la documentación propios del gestor. Las marcas, interfaces e iconos de terceros visibles en las capturas pertenecen a sus titulares. El gestor es independiente y no cuenta con el respaldo de Apple, Microsoft, GNOME, WSM o Reims.
 

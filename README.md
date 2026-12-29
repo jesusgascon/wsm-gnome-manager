@@ -2,11 +2,13 @@
 
 # WSM GNOME Manager
 
-[Guía en español](GUIA.md) · [Releases](https://github.com/jesusgascon/wsm-gnome-manager/releases) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Guía en español](GUIA.md) · [Validation](docs/VALIDATION.md) · [Releases](https://github.com/jesusgascon/wsm-gnome-manager/releases) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Experimental preview.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
+**Current stable-channel version: 2.5.1 (experimental project).** The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
+
+**Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
 ## Before you install
 
@@ -35,15 +37,16 @@ Target environment: Ubuntu GNOME, Bash, Python 3.12 or later, GTK 4, Libadwaita 
 ```bash
 sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     desktop-file-utils libgtk-3-bin openssh-client git \
-    qemu-utils xdg-user-dirs util-linux procps
+    qemu-utils xdg-user-dirs util-linux procps curl unzip
 ```
 
-For a first installation without the integrated updater, use the ZIP of the exact approved commit listed in [the stable channel manifest](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Close the previous manager and disconnect its `~/Mac` mount before installing.
+For a first installation without the integrated updater, download the [approved 2.5.1 source ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/59bfad6bde5fb592a6a8fa3a16e8f77736f57132.zip). For future releases, use the exact approved commit listed in [the stable channel manifest](update.json). Close the previous manager and disconnect its `~/Mac` mount before installing. Do not install an arbitrary ZIP of `main` as a stable release.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
 ```bash
-bash instalar.sh && gtk-launch wsm-mantenimiento-local
+/usr/bin/python3 -B -m unittest -v && \
+    bash instalar.sh && gtk-launch wsm-mantenimiento-local
 ```
 
 Auto-detection searches the home directory and supported local filesystems mounted under `/media`, `/run/media` and `/mnt`, up to 10 directory levels (50,000 directories maximum). Hidden folders, backups, snapshots, symlink directories and network/cloud mounts are skipped. A valid installation must contain the live VM and the executable. If there are multiple matches, no match, or an unusual location, specify the trusted checkout containing `scripts/mac.sh` and `runtime` explicitly.
@@ -54,14 +57,16 @@ WSM_ROOT="/path/to/WSM" bash instalar.sh
 
 The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. **Tools → Detected WSM installation** shows the selected root. The manager does not silently select a different disk at runtime. It checks the GTK pages when a display is available. It does not install a system service.
 
-## Integrated manager updates (2.5.0)
+## Integrated manager updates (2.5.0 and later)
 
 - **Update** in the header or **Tools → Manager updates** checks the stable GitHub channel. **Refresh data** updates the local status instead.
 - If a newer version is available, review its notes and click **Install**. Confirm explicitly. The manager downloads an exact commit ZIP, validates SHA-256 for the listed files, runs offline tests and a GTK smoke check, and prepares a separate version directory. Only after these checks is the GNOME launcher replaced atomically.
-- Disconnect `~/Mac` first. The operation never runs sudo, reinstalls WSM, modifies macOS or stops the VM. Restart the manager when prompted.
+- Disconnect `~/Mac` first in Settings → File sharing · macOS → Ubuntu. Sharing Ubuntu files with macOS is a separate setting; there is no need to change it for a manager update. The operation never runs sudo, reinstalls WSM, modifies macOS or stops the VM. Restart the manager when prompted.
 - The previous compatible installations remain on disk. Select a version under **Rollback** and confirm. This also works if GitHub is unavailable; versions and local profiles must match. It only changes which manager GNOME opens.
 - The stable channel trusts this repository and HTTPS. Checksums are published in that same repository, not independently signed. Treat GitHub account/repository compromise as a supply-chain risk. No development commits are installed automatically.
-- If you return to 2.4.x, the integrated updater is no longer available. Keep the 2.5.0 source ZIP. With the manager closed, run `bash instalar.sh reactivar` from that verified checkout, then reopen the launcher. This verifies the retained 2.5.0 installation against the source before switching. For later versions, use the integrated updater unless a manual recovery is needed.
+- If you return to 2.4.x, the integrated updater is no longer available. Keep the approved source ZIP of your retained 2.5.x version. With the manager closed and `~/Mac` disconnected, run `bash instalar.sh reactivar` from that version’s verified source, then reopen the launcher. This verifies the retained installation against the source before switching.
+
+If a newly announced release is not displayed immediately, compare the installed version with [the published manifest](https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/update.json), wait briefly and choose **Check again**. A network failure is different from being up to date. Do not bypass validation or manually edit the version number. Documentation-only commits on `main` do not create an app update: the approved package and hashes remain unchanged.
 
 ## Bidirectional file sharing
 
@@ -95,28 +100,38 @@ The manager reserves `~/Mac` for this feature only if empty and not already moun
 
 ## Screenshots
 
-### 2.3.0 · Overview and file sharing
+Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Some views are cropped to the relevant panel; personal paths and identifiers have been removed. Click an image for its full view. The catalog and resources depend on the local installation.
 
 [![Overview with macOS running](docs/overview.webp)](docs/overview.webp)
 
-In **Settings**, select **Open in Finder** to see the Linux volume and shortcuts to your Ubuntu folders.
+| Applications | Settings: both sharing directions and resources |
+| --- | --- |
+| [![Application catalog and registered launchers](docs/apps.webp)](docs/apps.webp) | [![File sharing controls and VM resources](docs/settings.webp)](docs/settings.webp) |
 
-[![Settings with read and write access enabled](docs/settings.webp)](docs/settings.webp)
+| Backups | Tools |
+| --- | --- |
+| [![VM backup controls](docs/backups.webp)](docs/backups.webp) | [![Detected WSM installation and tools](docs/tools.webp)](docs/tools.webp) |
+
+### Integrated update: 2.5.0 → 2.5.1
+
+| New version available (2.5.0) | After installation (2.5.1) |
+| --- | --- |
+| [![Update available with release notes](docs/updates-available.webp)](docs/updates-available.webp) | [![Current version and rollback selector](docs/updates-current.webp)](docs/updates-current.webp) |
+
+### Finder integration (earlier 2.3.0 example)
 
 [![Finder shortcuts to the Ubuntu desktop, documents and downloads](docs/finder.webp)](docs/finder.webp)
-
-### 2.2.2 · Other views
-
-| Applications | Backups | Tools |
-| --- | --- | --- |
-| [![Applications](docs/apps.webp)](docs/apps.webp) | [![Backups](docs/backups.webp)](docs/backups.webp) | [![Tools](docs/tools.webp)](docs/tools.webp) |
 
 ## Operating notes
 
 - Open **WSM Maintenance** in GNOME. Save guest work before mode changes. Switching modes may restart macOS. Resource settings apply on the next boot.
 - The Applications page scans a running guest over local SSH. The first connection records its host key. Removed shortcuts are kept in `wsm-accesos-retirados` under the XDG data directory. Removal does not uninstall guest apps. WSM may regenerate shortcuts.
-- Version checks contact GitHub for WSM and [Reims vGPU](https://github.com/steelbrain/reims-vgpu). They compare source commits, not binaries. Missing local history can prevent ordering two revisions. No updates are installed.
+- **Compare versions** contacts GitHub for WSM and [Reims vGPU](https://github.com/steelbrain/reims-vgpu). It compares source commits, not binaries. Missing local history can prevent ordering revisions. It does not update upstream projects; use **Update** for this manager only.
 - **Before backup or restore**, stop macOS and the WSM service. Keep other launchers closed. Keep an independent backup. Restore requires a filesystem supporting `renameat2` exchange on the same volume. The backup covers the VM directory only. Global WSM configuration, SSH keys, launchers and installers are outside its scope.
+
+## Local files
+
+The manager stores versioned installations in `~/.local/share/wsm-gtk-<version>/`. The GNOME launcher is `${XDG_DATA_HOME:-$HOME/.local/share}/applications/wsm-mantenimiento-local.desktop`. Language preferences and SFTP mount state use XDG configuration and state directories; see the [Spanish guide](GUIA.md#archivos-locales-y-configuración). Keep profiles, SSH identities and logs private.
 
 ## Manual recovery of the bootstrap installation
 
@@ -135,7 +150,7 @@ bash -n instalar.sh
 python3 -B -m unittest -v
 ```
 
-The offline tests use temporary directories and mocks. For a graphical smoke test on a configured host run `/usr/bin/python3 -B comprobar.py`. See [the Spanish guide](GUIA.md) for troubleshooting.
+The offline tests use temporary directories and mocks. For a graphical smoke test on a configured host run `/usr/bin/python3 -B comprobar.py`. See [validation and limitations](docs/VALIDATION.md) for the recorded test results, and [the Spanish guide](GUIA.md#diagnóstico-y-reversión) for troubleshooting.
 
 ## License and scope
 

@@ -5,6 +5,7 @@
 - Replace deprecated Gtk.Widget.show()/hide() calls on the progress indicator with set_visible().
 - Exercise the progress lifecycle in GTK smoke checks, including successful and failed tasks, and fail if either deprecated method emits a warning.
 - First patch release delivered through the integrated updater introduced in 2.5.0.
+- Documentation refresh on 29 December 2026: real 2.5.1 screenshots, bilingual setup and update guidance, troubleshooting and [validation record](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/docs/VALIDATION.md). Documentation only; the approved 2.5.1 commit and manifest are unchanged.
 
 ## 2.5.0 · Integrated manager updates
 
