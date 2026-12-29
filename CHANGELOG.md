@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.4.3 · Safe busy-volume handling
+
+- Retry a normal FUSE unmount up to three times when Linux reports a busy device; stop if the mount identity changes or another error occurs. Retain the mount record when it remains connected. Never force or lazily detach.
+- Add a dedicated visual busy-volume dialog with best-effort process names and PIDs (optional `fuser`, no privilege escalation or process termination), copyable diagnostics, and manual retry limited to the original mount. Other interrupted VM operations must be requested again.
+- Preserve compatible SSH trust records from 2.4.2. Add regression tests for busy retries, mount replacement, optional diagnostics, and the GTK retry action.
+
 ## 2.4.2 · Connection feedback and visual permission help
 
 - Reconcile rclone launcher timeouts with the actual Linux mount; accept only the unique manager-owned FUSE mount with the requested access mode. Report genuine failures and preserve ownership records for safe recovery.

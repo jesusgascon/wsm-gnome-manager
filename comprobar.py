@@ -1,4 +1,4 @@
-from gestor import Adw,Gtk,Window,DesktopAppInfo,m,Gio
+from gestor import Adw,Gtk,Window,DesktopAppInfo,m,Gio,MountBusy
 import os
 m.check()
 print('Catálogo WSM:',len(m.catalog()),'aplicaciones')
@@ -39,6 +39,38 @@ for kind in ('owned','off','foreign'):
  assert help_win.get_content().get_first_child() is not None
  help_win.destroy()
 w.reverse.status=original_status
+# Exercise the specific busy dialog, including missing process visibility and
+# the restricted retry mode for a user-initiated disconnect.
+from idioma import tr
+def descendants(widget):
+ yield widget
+ child=widget.get_first_child()
+ while child is not None:
+  yield from descendants(child)
+  child=child.get_next_sibling()
+for processes,retry in ((((123,'nautilus'),),True),((),False)):
+ busy=MountBusy([dict(id='fake',fs='fuse.rclone',source='wsm-test',readonly=True)],
+                processes,'Device or resource busy')
+ dialog=w.result(tr('Desconectando archivos') if retry else 'Other operation',None,busy)
+ assert isinstance(dialog,Adw.Window)
+ widgets=list(descendants(dialog.get_content()))
+ buttons={v.get_label():v for v in widgets if isinstance(v,Gtk.Button)}
+ assert (tr('Reintentar') in buttons)==retry
+ if processes:
+  assert any(isinstance(v,Adw.ActionRow) and v.get_title()=='nautilus' for v in widgets)
+ if retry:
+  # Verify the button retries only the captured mount and no original VM action.
+  called=[]
+  original_task=w.task
+  original_disconnect=w.reverse.disconnect
+  w.task=lambda title,fn,check=True: (called.append((title,check)),fn())
+  w.reverse.disconnect=lambda **kw: called.append(kw)
+  buttons[tr('Reintentar')].emit('clicked')
+  assert called==[(tr('Desconectando archivos'),False),dict(expected=busy.mount)]
+  w.task=original_task
+  w.reverse.disconnect=original_disconnect
+ else:
+  dialog.destroy()
 import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()

@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.2. Close the previous manager before installing.
+[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.3. Close the previous manager before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -65,10 +65,10 @@ Open **Settings → File sharing · Ubuntu → macOS**. Review the warning befor
 Install the optional file sharing dependencies:
 
 ```bash
-sudo apt install rclone fuse3 openssh-client iproute2
+sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.2, 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -81,6 +81,8 @@ The manager checks that SSH is bound to loopback, uses strict host verification 
 If Desktop, Documents or Downloads report **Protected by macOS**, see macOS System Settings → General → Sharing → Remote Login → Info. Full Disk Access for remote users grants broad permissions to authorized remote users; enable it only if needed and only on a trusted guest. Alternatively deselect protected folders. Read-only describes the Linux FUSE mount, not the underlying SSH account. Folder selection filters what Nautilus sees; it is not an SSH sandbox.
 
 The manager reserves `~/Mac` for this feature only if empty and not already mounted. If a previous manual mount exists, close open files and unmount that specific mount yourself first (e.g. `fusermount3 -u "$HOME/Mac"` after verifying it with `findmnt --mountpoint "$HOME/Mac"`). If the FUSE 3 helper reports an entry missing from /etc/mtab, the manager tries the FUSE 2 helper if available, only for the same manager-owned mount. For a manual mount, recheck its exact source and current mount state; a normal privileged unmount may be needed. Never edit /etc/mtab or use forced or lazy unmounts as a workaround. It never unmounts unrelated mounts, overwrites existing files, or force-unmounts a busy volume. Mounting and folder access were manually demonstrated in an existing WSM guest; this release's full lifecycle must still be validated on the target system.
+
+**Busy volume (2.4.3):** if a normal unmount reports the device is busy, the manager tries up to three times with brief intervals. It checks the original mount identity before retrying and does not force unmounts or terminate processes. The busy-volume dialog lists up to 24 process names and PIDs visible to the current user using optional `fuser` (package `psmisc`). No private file names or full command lines are included. Close the files or applications, then click **Retry**. If the mount was replaced, retry is refused. If the process list is incomplete, the dialog can copy a separate administrative diagnostic command; the manager never runs sudo itself. VM actions interrupted by a busy mount must be requested again.
 
 ## Screenshots
 

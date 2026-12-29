@@ -1,5 +1,6 @@
 """Offline regression tests for reverse file sharing. No real SSH or FUSE."""
 import json
+import os
 import subprocess
 import sys
 import time
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from archivos import MacFiles, FOLDERS, config_for, keys_from_guest, mounts_at, migrate_trust
+from archivos import MacFiles, FOLDERS, config_for, keys_from_guest, mounts_at, migrate_trust, MountBusy
 
 TOKEN = 'wsm-gnome-' + 'a'*24
 
@@ -126,13 +127,121 @@ class ReverseFiles(unittest.TestCase):
 
     def test_busy_unmount_does_not_force(self):
         self.mark()
+        pin=self.m.state/(TOKEN+'.hosts')
+        pin.touch()
         def fail(cmd,*_,**__):
             self.commands.append(cmd)
+            if cmd[0]=='fuser':
+                return SimpleNamespace(returncode=0,stderr='private-name-not-in-report',
+                                       stdout=f' {os.getpid()} invalid 0 {os.getpid()}')
             return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
         self.m.call=fail
-        with self.assertRaises(RuntimeError): self.m.disconnect()
-        self.assertEqual(self.commands,[['fusermount3','-u',str(self.m.target)]])
+        with patch('archivos.time.sleep') as sleep:
+            with self.assertRaises(MountBusy) as exc: self.m.disconnect()
+        self.assertEqual(self.commands,[['fusermount3','-u',str(self.m.target)]]*3+
+                         [['fuser','-m','-M','--',str(self.m.target)]])
+        self.assertEqual([x.args for x in sleep.call_args_list],[(0.6,),(1.2,)])
+        self.assertEqual([p for p,n in exc.exception.processes],[os.getpid()])
+        self.assertNotIn('private-name',str(exc.exception))
+        self.assertTrue(pin.is_file())
+        self.assertTrue((self.m.state/'mount.json').is_file())
         self.assertEqual(self.m.status()['kind'],'owned')
+
+    def test_busy_retry_succeeds(self):
+        self.mark()
+        pin=self.m.state/(TOKEN+'.hosts')
+        pin.touch()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            if len(self.commands)==1:
+                return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+            self.mounts=[]
+            return SimpleNamespace(returncode=0,stderr='',stdout='')
+        self.m.call=reply
+        with patch('archivos.time.sleep'): self.m.disconnect()
+        self.assertEqual(self.commands,[['fusermount3','-u',str(self.m.target)]]*2)
+        self.assertFalse(pin.exists())
+        self.assertEqual(self.m.status()['kind'],'off')
+
+    def test_busy_retry_cannot_detach_replacement(self):
+        self.mark()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+        self.m.call=reply
+        with patch('archivos.time.sleep',side_effect=lambda _:self.mounts.__setitem__(0,dict(id='43',fs='fuse.rclone',source='OneDrive:',readonly=True))):
+            with self.assertRaises(RuntimeError): self.m.disconnect()
+        self.assertEqual(len(self.commands),1)
+        self.assertEqual(self.m.status()['kind'],'foreign')
+        self.assertTrue((self.m.state/'mount.json').is_file())
+
+    def test_busy_retry_already_unmounted(self):
+        self.mark()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+        self.m.call=reply
+        with patch('archivos.time.sleep',side_effect=lambda _:self.mounts.clear()):
+            self.m.disconnect()
+        self.assertEqual(len(self.commands),1)
+        self.assertFalse((self.m.state/'mount.json').is_file())
+
+    def test_manual_retry_rejects_replaced_owned_mount(self):
+        self.mark()
+        expected=[dict(m) for m in self.mounts]
+        self.mounts[0]['id']='different'
+        self.m.call=lambda *args,**kw: self.fail('unexpected unmount')
+        with self.assertRaises(RuntimeError): self.m.disconnect(expected=expected)
+        self.assertEqual(self.m.status()['kind'],'owned')
+
+    def test_non_busy_unmount_fails_without_retry(self):
+        self.mark()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            return SimpleNamespace(returncode=1,stderr='Permission denied',stdout='')
+        self.m.call=reply
+        with self.assertRaises(RuntimeError) as err: self.m.disconnect()
+        self.assertNotIsInstance(err.exception,MountBusy)
+        self.assertEqual(len(self.commands),1)
+
+    def test_busy_lookup_missing_fuser_is_optional(self):
+        self.mark()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+        self.m.call=reply
+        with patch('archivos.time.sleep'), patch('archivos.shutil.which',side_effect=lambda x:None if x=='fuser' else '/usr/bin/'+x):
+            with self.assertRaises(MountBusy) as exc: self.m.disconnect()
+        self.assertEqual(exc.exception.processes,())
+        self.assertEqual(len(self.commands),3)
+
+    def test_busy_lookup_timeout_is_nonfatal(self):
+        self.mark()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            if cmd[0]=='fuser':
+                raise RuntimeError('timeout')
+            return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+        self.m.call=reply
+        with patch('archivos.time.sleep'):
+            with self.assertRaises(MountBusy) as exc: self.m.disconnect()
+        self.assertEqual(exc.exception.processes,())
+        self.assertEqual(len(self.commands),4)
+
+    def test_busy_legacy_mount_uses_only_normal_unmount(self):
+        self.mark()
+        def reply(cmd,*_,**__):
+            self.commands.append(cmd)
+            if cmd[0]=='fusermount3':
+                return SimpleNamespace(returncode=1,stderr='not found in /etc/mtab',stdout='')
+            if cmd[0]=='fusermount' and len(self.commands)==2:
+                return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+            self.mounts=[]
+            return SimpleNamespace(returncode=0,stderr='',stdout='')
+        self.m.call=reply
+        with patch('archivos.time.sleep'): self.m.disconnect()
+        self.assertEqual([c[0] for c in self.commands],['fusermount3','fusermount','fusermount'])
+        self.assertTrue(all(c[1:]==['-u',str(self.m.target)] for c in self.commands))
 
     def test_endpoint_loopback_and_trust(self):
         vm=self.root/'runtime/reims-ctl/vms/wsm-default'

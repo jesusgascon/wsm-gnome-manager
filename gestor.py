@@ -13,7 +13,7 @@ try:
 except (ValueError, ImportError):
     DesktopAppInfo = Gio.DesktopAppInfo
 import motor as m
-from archivos import MacFiles, FOLDERS
+from archivos import MacFiles, FOLDERS, MountBusy
 P = m.P
 
 def box(vertical=True, space=12):
@@ -51,7 +51,7 @@ def worker(fn, done):
             error = None
         except Exception as e:
             value = None
-            error = str(e) or type(e).__name__
+            error = e if isinstance(e, MountBusy) else (str(e) or type(e).__name__)
         GLib.idle_add(done, value, error)
     threading.Thread(target=execute, daemon=True).start()
 
@@ -71,7 +71,7 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.2  ·  '+os.uname().nodename))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.3  ·  '+os.uname().nodename))
         h.pack_end(button(tr('Actualizar'), self.refresh))
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
@@ -195,7 +195,7 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.4.2'))
+        g = group(t, tr('WSM  ·  Gestor local 2.4.3'))
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
@@ -457,7 +457,7 @@ class Window(Adw.ApplicationWindow):
              'document-edit-symbolic')
 
         g = group(body, tr('Dependencias en Ubuntu'))
-        command = 'sudo apt install rclone fuse3 openssh-client iproute2'
+        command = 'sudo apt install rclone fuse3 openssh-client iproute2 psmisc'
         def copy_command():
             win.get_clipboard().set(command)
             copy_btn.set_label(tr('Copiado'))
@@ -477,6 +477,89 @@ class Window(Adw.ApplicationWindow):
         close = button(tr('Cerrar'), win.close, 'suggested-action')
         buttons.append(copy_all)
         buttons.append(close)
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
+        win.set_focus(close)
+        win.present()
+        return win
+
+    def busy_mount_dialog(self, error, retry=False):
+        heading = tr('El volumen Mac está en uso')
+        win = Adw.Window(transient_for=self, modal=True, default_width=560,
+                         default_height=460, title=heading)
+        outer = box(space=0)
+        win.set_content(outer)
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(header)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body = box(space=16)
+        scroll.set_child(body)
+        for side in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+side)(20)
+        intro = box(False, 12)
+        icon = Gtk.Image.new_from_icon_name('dialog-warning-symbolic')
+        icon.set_pixel_size(40)
+        icon.add_css_class('warning')
+        intro.append(icon)
+        words = box(space=4)
+        for message, style in (
+            (tr('El volumen sigue conectado'), 'title-2'),
+            (tr('Cierra los archivos o las ventanas que estén usando ~/Mac. No se cerrará ningún proceso ni se forzará el desmontaje.'), 'body'),
+        ):
+            item = label(message, style)
+            item.set_selectable(False)
+            words.append(item)
+        intro.append(words)
+        body.append(intro)
+
+        g = group(body, tr('Procesos detectados'))
+        g.set_description(tr('Lista orientativa de hasta 24 procesos visibles para tu usuario.'))
+        if error.processes:
+            for pid, name in error.processes:
+                r = row(g, name, 'PID '+str(pid))
+                r.add_prefix(Gtk.Image.new_from_icon_name('application-x-executable-symbolic'))
+        else:
+            r = row(g, tr('No se pudieron identificar procesos'),
+                    tr('Puede haber aplicaciones no visibles o un acceso temporal al volumen.'))
+            r.add_prefix(Gtk.Image.new_from_icon_name('dialog-information-symbolic'))
+
+        if not retry:
+            note = label(tr('La operación solicitada se ha interrumpido. Desconecta los archivos y vuelve a solicitarla.'), 'dim-label')
+            note.set_selectable(False)
+            body.append(note)
+        command = 'sudo fuser -vmM -- "$HOME/Mac"'
+        g = group(body, tr('Diagnóstico adicional'))
+        def copy_command():
+            win.get_clipboard().set(command)
+            copy_btn.set_label(tr('Copiado'))
+        copy_btn = button(tr('Copiar comando'), copy_command)
+        row(g, tr('Consultar procesos con permisos de administrador'),
+            command, copy_btn)
+        buttons = box(False, 10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_start(20)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+
+        def copy_details():
+            details = [str(error), *[f'{name} (PID {pid})' for pid,name in error.processes],
+                       error.diagnostic, command]
+            win.get_clipboard().set('\n'.join(details))
+            copy_all.set_label(tr('Copiado'))
+        copy_all = button(tr('Copiar detalles'), copy_details)
+        close = button(tr('Cerrar'), win.close, '' if retry else 'suggested-action')
+        buttons.append(copy_all)
+        buttons.append(close)
+        if retry:
+            def again():
+                win.close()
+                # Retry only this same mount; never re-run a different operation.
+                self.task(tr('Desconectando archivos'),
+                          lambda: self.reverse.disconnect(expected=error.mount), check=False)
+            buttons.append(button(tr('Reintentar'), again, 'suggested-action'))
         outer.append(Gtk.Separator())
         outer.append(buttons)
         win.set_focus(close)
@@ -787,6 +870,8 @@ class Window(Adw.ApplicationWindow):
         w.present()
 
     def result(self, title, out, err):
+        if isinstance(err, MountBusy):
+            return self.busy_mount_dialog(err, retry=title == tr('Desconectando archivos'))
         if err:
             self.report('Error', err)
         elif title in (tr('Diagnosticando'), tr('Consultando GitHub')):

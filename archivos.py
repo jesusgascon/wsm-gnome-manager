@@ -85,6 +85,15 @@ def migrate_trust(old, new):
         return False
 
 
+class MountBusy(RuntimeError):
+    """The same owned mount remains busy after normal unmount attempts."""
+    def __init__(self, mount, processes=(), diagnostic=''):
+        self.mount = [dict(entry) for entry in mount]
+        self.processes = tuple(processes)
+        self.diagnostic = diagnostic
+        super().__init__(tr('El volumen Mac está en uso. Cierra los archivos abiertos y vuelve a intentarlo.'))
+
+
 class MacFiles:
     def __init__(self, root, profile, check, running, home=None, state=None, trust=None):
         self.root = Path(root)
@@ -312,34 +321,86 @@ class MacFiles:
             self.confirm_mount(token, readonly, failure)
             return tr('Archivos de macOS conectados en ~/Mac.')
 
-    def disconnect(self, foreign_error=True):
+    def busy_processes(self, expected):
+        """Best-effort local PID/name lookup. No sudo, paths, command lines or signals."""
+        if not shutil.which('fuser') or self.mount_entries() != expected:
+            return ()
+        try:
+            result = self.call(['fuser','-m','-M','--',str(self.target)], 5, ok=False)
+        except (RuntimeError, OSError):
+            return ()
+        if self.mount_entries() != expected:
+            return ()
+        # fuser writes PIDs to stdout, access flags and other details to stderr.
+        pids = sorted({int(p) for p in (result.stdout or '').split()
+                       if re.fullmatch(r'[1-9][0-9]{0,9}', p)})[:24]
+        processes = []
+        for pid in pids:
+            try:
+                raw = (Path('/proc')/str(pid)/'comm').read_text(errors='replace')[:128]
+            except OSError:
+                continue  # process exited or is not visible to this user
+            name = ''.join(c for c in raw.strip() if c.isprintable())
+            processes.append((pid, name or tr('Proceso')))
+        return tuple(processes)
+
+    def disconnect(self, foreign_error=True, expected=None):
         with self.lock():
             info = self.status()
             if info['kind'] == 'off':
                 return tr('Archivos de macOS desconectados.')
             if info['kind'] != 'owned':
-                if foreign_error:
+                if foreign_error or expected is not None:
                     raise RuntimeError(tr('~/Mac tiene un montaje ajeno. Desconéctalo manualmente antes de continuar.'))
                 return None
             marker = self.read('mount.json')
             # Never force, lazy-unmount, kill rclone, or remove the mount directory.
             before = self.mount_entries()
-            if len(before) != 1 or before[0]['source'] != marker['token'] or before[0]['fs'] != 'fuse.rclone':
+            if (len(before) != 1 or before[0]['source'] != marker['token'] or
+                    before[0]['fs'] != 'fuse.rclone' or
+                    (expected is not None and before != expected)):
                 raise RuntimeError(tr('El montaje ha cambiado. No se desconectará.'))
-            result = self.call(['fusermount3','-u',str(self.target)], 20, ok=False)
-            remaining = self.mount_entries()
-            if remaining and result.returncode:
+
+            def check_remaining():
+                remaining = self.mount_entries()
+                if remaining and remaining != before:
+                    raise RuntimeError(tr('El montaje ha cambiado. No se desconectará.'))
+                return remaining
+
+            # Three ordinary attempts, with brief delays only for EBUSY.
+            # The legacy helper is only used for the known missing-mtab error.
+            helper = 'fusermount3'
+            for attempt, delay in enumerate((0, 0.6, 1.2)):
+                if delay:
+                    time.sleep(delay)
+                if not check_remaining():
+                    break
+                result = self.call([helper,'-u',str(self.target)], 20, ok=False)
+                remaining = check_remaining()
+                if not remaining:
+                    break
                 error = result.stderr or result.stdout or str(result.returncode)
-                # FUSE 2 and FUSE 3 may differ on mount table handling.
-                # Retry only this precise error, with the same mount ID/token.
-                if (remaining == before and 'not found in /etc/mtab' in error
-                        and shutil.which('fusermount')):
-                    result = self.call(['fusermount','-u',str(self.target)], 20, ok=False)
-                    remaining = self.mount_entries()
+                if (result.returncode and helper == 'fusermount3' and
+                        'not found in /etc/mtab' in error and shutil.which('fusermount')):
+                    helper = 'fusermount'
+                    if not check_remaining():
+                        break
+                    result = self.call([helper,'-u',str(self.target)], 20, ok=False)
+                    remaining = check_remaining()
+                    if not remaining:
+                        break
                     error = result.stderr or result.stdout or str(result.returncode)
-                if remaining and result.returncode:
+                if result.returncode and 'device or resource busy' in error.lower():
+                    if attempt < 2:
+                        continue
+                    processes = self.busy_processes(before)
+                    if not check_remaining():
+                        break
+                    raise MountBusy(before, processes, error[-1000:])
+                if result.returncode:
                     raise RuntimeError(tr('No se pudo desmontar ~/Mac. Cierra los archivos abiertos y verifica el montaje con findmnt. No se forzará la desconexión.')+'\n'+error[-1000:])
-            if remaining:
+                raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
+            if check_remaining():
                 raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
             (self.state/(marker['token']+'.hosts')).unlink(missing_ok=True)
             (self.state/'mount.json').unlink(missing_ok=True)

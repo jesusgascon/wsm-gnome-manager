@@ -300,7 +300,6 @@
   "La identidad SSH existente no es segura o está vacía. Revisa su propietario y permisos; no la sustituyas sin verificar la huella.": "The existing SSH identity is unsafe or empty. Check its owner and permissions; do not replace it without verifying the fingerprint.",
   "El montaje ha cambiado. No se desconectará.": "The mount has changed. It will not be disconnected.",
   "No se pudo desmontar ~/Mac. Cierra los archivos abiertos y verifica el montaje con findmnt. No se forzará la desconexión.": "Could not unmount ~/Mac. Close open files and check the mount with findmnt. Disconnection will not be forced.",
-  "WSM  ·  Gestor local 2.4.2": "WSM  ·  Local manager 2.4.2",
   "Accede a tus archivos de macOS": "Access your macOS files",
   "Consulta el estado y configura los permisos necesarios para abrir las carpetas en Ubuntu.": "Check the status and configure the permissions needed to open folders in Ubuntu.",
   "Estado actual": "Current status",
@@ -335,5 +334,19 @@
   "El lanzador de rclone agotó el tiempo de espera.": "The rclone launcher timed out.",
   "rclone no pudo completar el montaje.": "rclone could not complete the mount.",
   "El montaje cambió después de iniciar rclone.": "The mount changed after launching rclone.",
-  "No se detectó el montaje en ~/Mac. Revisa el archivo mount.log antes de reintentar.": "No mount was detected at ~/Mac. Check mount.log before retrying."
+  "No se detectó el montaje en ~/Mac. Revisa el archivo mount.log antes de reintentar.": "No mount was detected at ~/Mac. Check mount.log before retrying.",
+  "WSM  ·  Gestor local 2.4.3": "WSM  ·  Local manager 2.4.3",
+  "El volumen Mac está en uso": "The Mac volume is in use",
+  "Procesos detectados": "Detected processes",
+  "Lista orientativa de hasta 24 procesos visibles para tu usuario.": "Indicative list of up to 24 processes visible to your user.",
+  "Diagnóstico adicional": "Additional diagnostics",
+  "Consultar procesos con permisos de administrador": "List processes with administrator permissions",
+  "El volumen sigue conectado": "The volume remains connected",
+  "Cierra los archivos o las ventanas que estén usando ~/Mac. No se cerrará ningún proceso ni se forzará el desmontaje.": "Close files or windows using ~/Mac. No processes will be terminated and the unmount will not be forced.",
+  "No se pudieron identificar procesos": "No processes could be identified",
+  "Puede haber aplicaciones no visibles o un acceso temporal al volumen.": "Some applications may not be visible, or access to the volume may be temporary.",
+  "La operación solicitada se ha interrumpido. Desconecta los archivos y vuelve a solicitarla.": "The requested operation was stopped. Disconnect the files and request the operation again.",
+  "Reintentar": "Retry",
+  "El volumen Mac está en uso. Cierra los archivos abiertos y vuelve a intentarlo.": "The Mac volume is in use. Close open files and try again.",
+  "Proceso": "Process"
 }
