@@ -6,6 +6,10 @@
 
 La aplicación gestiona una instalación existente de WSM para Linux. Necesitas la máquina wsm-default ya creada, Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior. La referencia de desarrollo es Ubuntu con GNOME y WSM 0.2.9. Otras revisiones pueden cambiar las rutas y la API.
 
+> **Antes de instalar.** Este gestor independiente utiliza [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port), adaptación de [WSM para Windows](https://github.com/mxhm11cr/WSM). No incluye macOS ni concede derechos sobre él.
+>
+> El apartado 2B(iii) de la [licencia de macOS Tahoe 26](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf) permite hasta dos instancias virtuales adicionales en un ordenador de marca Apple que poseas o controles y que ya ejecute macOS, para los usos indicados en ese apartado. Ese permiso no cubre un PC de otra marca, incluso para uso personal. [Software utilizado, créditos y licencias](THIRD_PARTY_NOTICES.md#español).
+
 **Desarrollo con IA.** [@jesusgascon](https://github.com/jesusgascon) definió las funciones del gestor, probó la aplicación en Ubuntu y dirige el proyecto. Se utilizó ChatGPT de OpenAI para generar y revisar código, pruebas y documentación.
 
 ## Instalar y abrir

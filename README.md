@@ -6,6 +6,10 @@
 
 A GTK 4 and Libadwaita desktop companion for an existing [WSM Linux port](https://github.com/kekurttel/WSM/tree/linux-port) installation. Search macOS apps and utilities, manage GNOME launchers and inspect the VM from one window. Spanish and English UI.
 
+> **Before installing.** This independent manager uses [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port), a port of [WSM for Windows](https://github.com/mxhm11cr/WSM). It neither supplies nor licenses macOS.
+>
+> Under §2B(iii) of the [macOS Tahoe 26 license](https://www.apple.com/legal/sla/docs/macOSTahoe.pdf), up to two additional virtual instances are permitted on an Apple-branded computer you own or control that already runs macOS, for the purposes listed there. That permission excludes non-Apple PCs, even for personal use. [Software, credits and licensing](THIRD_PARTY_NOTICES.md).
+
 **AI-assisted development.** [@jesusgascon](https://github.com/jesusgascon) defined the features, tested the app on Ubuntu and maintains the project. OpenAI’s ChatGPT was used to generate and review code, tests and documentation.
 
 **Status:** experimental, community maintained. Designed around WSM 0.2.9 (linux-port, f809034) and the wsm-default guest. This project does not install WSM or macOS. WSM interfaces and filesystem layouts can change.

@@ -27,7 +27,7 @@ fi
 mkdir -p "$HOME/.local/share" "$d/applications"
 if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then /usr/bin/python3 -B comprobar.py; else echo "Sin sesión gráfica. Prueba visual pendiente."; fi
 if [[ -f "$b" ]]; then cp -p "$b" "$tmp/antes.desktop"; echo 'Lanzador previo guardado'; else echo 'Instalación independiente'; fi
-cp equipo.py idioma.py en.json motor.py gestor.py gestor.svg README.md GUIA.md LICENSE "$tmp/"
+cp equipo.py idioma.py en.json motor.py gestor.py gestor.svg README.md GUIA.md THIRD_PARTY_NOTICES.md LICENSE "$tmp/"
 cp -R docs "$tmp/"
 cat >"$tmp/nuevo.desktop" <<DESK
 [Desktop Entry]
