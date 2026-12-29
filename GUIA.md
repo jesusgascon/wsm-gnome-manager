@@ -22,7 +22,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.3.0. Cierra el gestor anterior antes de instalar.
+[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.3.1. Cierra el gestor anterior antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -32,19 +32,19 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-Si WSM está en `~/WSM-linux-port` o `~/WSM`, ejecuta lo siguiente sin `sudo`.
+Si WSM está en un disco externo, móntalo antes. Ejecuta lo siguiente sin `sudo`.
 
 ```bash
 bash instalar.sh && gtk-launch wsm-mantenimiento-local
 ```
 
-Si WSM está en otra ubicación o tienes varias instalaciones, usa este comando en su lugar. Indica la carpeta que contiene `runtime` y `scripts`.
+La detección automática busca en tu carpeta personal y en sistemas de archivos locales compatibles montados bajo `/media`, `/run/media` y `/mnt`, hasta 10 niveles y 50.000 directorios. Omite carpetas ocultas, copias, instantáneas, enlaces simbólicos y montajes de red o nube. Comprueba el ejecutable y los archivos de la máquina activa. Si encuentra varias instalaciones, ninguna o una ruta no habitual, indica explícitamente la carpeta que contiene `runtime` y `scripts`.
 
 ```bash
 WSM_ROOT="/ruta/a/WSM" bash instalar.sh
 ```
 
-Busca **Mantenimiento WSM** en GNOME. En Configuración puedes seguir el idioma de Ubuntu o elegir español o inglés. Cierra y abre el gestor para aplicar el cambio.
+Busca **Mantenimiento WSM** en GNOME. En **Herramientas → Instalación WSM detectada** puedes ver y abrir la ruta seleccionada. El gestor conserva la ruta y los identificadores de volumen; no cambia de disco automáticamente. En Configuración puedes seguir el idioma de Ubuntu o elegir español o inglés. Cierra y abre el gestor para aplicar el cambio.
 
 ## Archivos compartidos en 2.3.0
 
@@ -86,6 +86,7 @@ Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac 
 | Síntoma | Comprobación |
 | --- | --- |
 | No aparece el lanzador | Revisa el primer error del instalador. Ejecuta `gtk-launch wsm-mantenimiento-local` solo si la instalación terminó bien. |
+| No se detecta WSM | Monta el disco, revisa las rutas mostradas o repite con `WSM_ROOT`. Si hay varias instalaciones, elige una explícitamente. |
 | Error de volumen | Comprueba el montaje con `findmnt -T /ruta/a/WSM -o TARGET,FSTYPE,UUID`. No edites el perfil para saltarte la comprobación. |
 | Catálogo incompleto | Espera al arranque y pulsa Actualizar catálogo. La conexión SSH usa la clave de WSM y guarda la primera huella en `known_hosts`. Verifica cualquier cambio inesperado. |
 | Servicio desconectado | Abre **Herramientas → Biblioteca y ajustes**. Usa una única instancia local en `127.0.0.1:17421`. |

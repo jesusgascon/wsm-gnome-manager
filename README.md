@@ -38,21 +38,21 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.3.0. Close the previous manager before installing.
+[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.3.1. Close the previous manager before installing.
 
-Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. If WSM is on an external drive, use the alternative command below instead.
+Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
 ```bash
 bash instalar.sh && gtk-launch wsm-mantenimiento-local
 ```
 
-Auto-detection checks `~/WSM-linux-port` and `~/WSM`. For external disks or multiple installations, specify the trusted checkout containing `scripts/mac.sh` and `runtime`.
+Auto-detection searches the home directory and supported local filesystems mounted under `/media`, `/run/media` and `/mnt`, up to 10 directory levels (50,000 directories maximum). Hidden folders, backups, snapshots, symlink directories and network/cloud mounts are skipped. A valid installation must contain the live VM and the executable. If there are multiple matches, no match, or an unusual location, specify the trusted checkout containing `scripts/mac.sh` and `runtime` explicitly.
 
 ```bash
 WSM_ROOT="/path/to/WSM" bash instalar.sh
 ```
 
-The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. It checks the GTK pages when a display is available. It does not install a system service.
+The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. **Tools → Detected WSM installation** shows the selected root. The manager does not silently select a different disk at runtime. It checks the GTK pages when a display is available. It does not install a system service.
 
 ## File sharing in 2.3.0
 

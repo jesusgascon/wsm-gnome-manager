@@ -4,18 +4,18 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 d="${XDG_DATA_HOME:-$HOME/.local/share}"
-p="$HOME/.local/share/wsm-gtk-2.3.0"
+p="$HOME/.local/share/wsm-gtk-2.3.1"
 b="$d/applications/wsm-mantenimiento-local.desktop"
 if [[ ${1:-} == revertir ]]; then
- [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.3.0'; exit 1; }
+ [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.3.1'; exit 1; }
  cmp -s "$b" "$p/nuevo.desktop" || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
  if [[ -f "$p/antes.desktop" ]]; then cp -p "$p/antes.desktop" "$b"; else rm -- "$b"; fi
  mv "$p" "$p.anterior-$(date +%s)"
- echo 'Revertida la instalación 2.3.0'
+ echo 'Revertida la instalación 2.3.1'
  exit
 fi
 if [[ -f "$p/nuevo.desktop" ]] && cmp -s "$b" "$p/nuevo.desktop"; then
- echo 'El gestor 2.3.0 ya está instalado'
+ echo 'El gestor 2.3.1 ya está instalado'
  exit
 fi
 [[ ! -e "$p" && ! -L "$p" && ! -L "$b" ]] || { echo "Comprueba las rutas existentes $p y $b"; exit 1; }
@@ -23,6 +23,9 @@ mkdir -p "$HOME/.local/share"
 tmp=$(mktemp -d "$HOME/.local/share/.gestor-XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 /usr/bin/python3 -B equipo.py "$tmp/equipo.json"
+# Pin the selected root for subsequent GUI checks; do not scan a second time.
+export WSM_ROOT
+WSM_ROOT=$(/usr/bin/python3 -B -c 'import json,sys; print(json.load(open(sys.argv[1]))["root"])' "$tmp/equipo.json")
 if ! /usr/bin/python3 -B -c 'import gestor;assert gestor.Adw.get_minor_version()>=3;assert gestor.DesktopAppInfo; print("GTK 4 y Libadwaita disponibles")' || ! command -v desktop-file-validate >/dev/null; then
  echo 'Revisa dependencias: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 desktop-file-utils'
  exit 1

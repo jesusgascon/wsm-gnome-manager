@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.3.1 · Portable discovery
+
+- Discover WSM in nested home directories and mounted local data volumes without hard-coded workstation paths.
+- Skip backups, symbolic links and network/cloud mounts; require an explicit root for ambiguous results.
+- Pin the detected root during installer checks and display it in Tools.
+- Avoid duplicated running-state text and add offline discovery regression tests.
+
 ## 2.3.0 · File sharing
 
 - Restore the purple gear in GNOME and Overview.

@@ -70,7 +70,7 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.3.0  ·  '+os.uname().nodename))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.3.1  ·  '+os.uname().nodename))
         h.pack_end(button(tr('Actualizar'), self.refresh))
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
@@ -193,7 +193,8 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.3.0'))
+        g = group(t, tr('WSM  ·  Gestor local 2.3.1'))
+        row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
             row(g, name, desc, button(tr('Abrir'), fn))
@@ -805,7 +806,7 @@ class Window(Adw.ApplicationWindow):
                         fraction = max(0, (ticks - self.cpuclock[1]) * 100 / os.sysconf('SC_CLK_TCK') / (now - self.cpuclock[2])) / 100 / (os.cpu_count() or 1)
                         cpu = f"{fraction:.1%}{tr(' del equipo · ')}"
                     secs = int(m.run('ps', '-p', str(pid), '-o', 'etimes='))
-                    elapsed = f"  ·  {secs // 3600:02}:{secs // 60 % 60:02}:{secs % 60:02}{tr(' en marcha')}"
+                    elapsed = f"  ·  {secs // 3600:02}:{secs // 60 % 60:02}:{secs % 60:02}"
                     self.cpuclock = (pid, ticks, now)
                     usage = cpu + f"{int(rss) / 1048576:.1f}{tr(' GiB residentes · PID ')}{pid}"
             except Exception:
