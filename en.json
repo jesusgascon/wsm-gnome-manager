@@ -407,7 +407,6 @@
   "Eliminar definitivamente": "Delete permanently",
   "¿Eliminar esta copia de seguridad?": "Delete this backup?",
   "Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.": "Another verified backup must remain. Shut down macOS and WSM before continuing.",
-  "Se comprobará otra copia completa antes de eliminar esta definitivamente. No se puede deshacer. Mantén macOS y WSM cerrados.": "Another complete backup will be verified before permanently deleting this one. This cannot be undone. Keep macOS and WSM closed.",
   "Verificando y eliminando copia": "Verifying and deleting backup",
   "La copia contiene un punto de montaje. No se puede eliminar.": "The backup contains a mount point. It cannot be deleted.",
   "Hay otra operación de copias en curso.": "Another backup operation is in progress.",
@@ -418,5 +417,14 @@
   "Las copias han cambiado durante la verificación. No se ha eliminado nada.": "Backups changed during verification. Nothing has been deleted.",
   "No se pudo completar el borrado. Revisa la carpeta: ": "Deletion could not be completed. Check this folder: ",
   "Copia eliminada: ": "Backup deleted: ",
-  "Copia verificada conservada: ": "Verified backup retained: "
+  "Copia verificada conservada: ": "Verified backup retained: ",
+  "Se comprobará otra copia completa antes de eliminar toda la carpeta seleccionada, incluidos sus archivos auxiliares. No se puede deshacer. Mantén macOS y WSM cerrados.": "Another complete backup will be verified before removing the entire selected folder, including its auxiliary files. This cannot be undone. Keep macOS and WSM closed.",
+  "La copia debe ser una carpeta directa de backups con un nombre válido.": "The backup must be a direct child of the backups directory with a valid name.",
+  "La ruta de la copia no es segura o coincide con la máquina activa.": "The backup path is unsafe or matches the live VM.",
+  "Faltan elementos de la copia: ": "Missing backup entries: ",
+  "La copia contiene elementos no reconocidos: ": "Unrecognized backup entries: ",
+  "Tipo de archivo no admitido en la copia: ": "Unsupported file type in backup: ",
+  "Falta un archivo de la máquina: ": "Missing VM file: ",
+  "El volumen de copias no coincide con el volumen WSM registrado.": "The backup volume does not match the registered WSM volume.",
+  "La copia no es una carpeta real.": "The backup is not a real directory."
 }

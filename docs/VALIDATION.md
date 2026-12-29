@@ -4,6 +4,8 @@
 
 ## English
 
+**2.5.3:** A real host reported that a complete legacy backup with additional configuration and version files was incorrectly rejected by 2.5.2. Regression fixtures reproduce the two VM backups and a separate GNOME backup, checking safe deletion in the temporary test directory only. Real-host deletion remains to be verified.
+
 **2.5.2:** Backup deletion has offline regression coverage and a synthetic GTK interaction test. No real backup has been removed as part of development; the first real-host deletion remains a manual check.
 
 **2.5.1 · 29 December 2026**
@@ -31,6 +33,8 @@ This remains an experimental manager for an existing authorized WSM installation
 - Test backup verification and restoration only with a stopped VM, a trusted copy and sufficient disk space.
 
 ## Español
+
+**2.5.3:** En un equipo real, la 2.5.2 rechazó una copia completa antigua por contener también configuración y archivos de versión. Las pruebas reproducen las dos copias de VM y una copia independiente de GNOME; el borrado de prueba se realiza únicamente en un directorio temporal. Queda por probar el borrado en el equipo real.
 
 **2.5.2:** El borrado tiene pruebas automáticas sin conexión y una prueba GTK con selección simulada. No se ha eliminado ninguna copia real durante el desarrollo; queda la primera prueba en el equipo real.
 

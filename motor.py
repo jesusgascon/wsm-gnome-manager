@@ -106,7 +106,7 @@ def verify(folder):
 def backup_identity(folder):
     st = P(folder).lstat()
     if not stat.S_ISDIR(st.st_mode):
-        raise ValueError(tr('Ubicación incorrecta'))
+        raise ValueError(tr('La copia no es una carpeta real.'))
     return (st.st_dev, st.st_ino, st.st_ctime_ns)
 
 def backup_mounts(folder):
@@ -116,23 +116,41 @@ def backup_mounts(folder):
 def backup_inventory(folder):
     # Direct, visible, complete backups only; never follow links or mounts.
     folder = P(folder)
-    if (back.is_symlink() or folder.parent != back or folder.name.startswith('.')
-            or not re.fullmatch(r'[\w .-]+-\d{8}-\d{6}', folder.name)
-            or folder.resolve(strict=True) != folder.absolute()
+    if back.is_symlink():
+        raise ValueError(tr('Enlaces no admitidos'))
+    if (folder.parent != back or folder.name.startswith('.')
+            or not re.fullmatch(r'[\w .-]+-\d{8}-\d{6}', folder.name)):
+        raise ValueError(tr('La copia debe ser una carpeta directa de backups con un nombre válido.'))
+    identity = backup_identity(folder)
+    if (folder.resolve(strict=True) != folder.absolute()
             or folder.resolve() == vm.resolve()
             or equipo.is_under(vm.resolve(), folder.resolve())):
-        raise ValueError(tr('Ubicación incorrecta'))
+        raise ValueError(tr('La ruta de la copia no es segura o coincide con la máquina activa.'))
     backup_mounts(folder)
-    identity = backup_identity(folder)
-    if set(p.name for p in folder.iterdir()) != {'SHA256SUMS', 'wsm-default'}:
-        raise ValueError(tr('Ubicación incorrecta'))
+    # Older complete backups created outside the manager include WSM config
+    # and version notes. Recognize only these known auxiliary entries.
+    layout = {'SHA256SUMS': stat.S_ISREG, 'wsm-default': stat.S_ISDIR}
+    legacy = {'config': stat.S_ISDIR, 'kernel.txt': stat.S_ISREG,
+              'version-wsm.txt': stat.S_ISREG}
+    names = {p.name for p in folder.iterdir()}
+    missing = layout.keys() - names
+    unexpected = names - (layout.keys() | legacy.keys())
+    if missing:
+        raise ValueError(tr('Faltan elementos de la copia: ') + ', '.join(sorted(missing)))
+    if unexpected:
+        raise ValueError(tr('La copia contiene elementos no reconocidos: ') + ', '.join(sorted(unexpected)))
+    for name in sorted(names):
+        valid_type = (layout | legacy)[name]
+        if not valid_type((folder/name).lstat().st_mode):
+            raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
     v = folder/'wsm-default'
-    if (not stat.S_ISDIR(v.lstat().st_mode)
-            or not stat.S_ISREG((folder/'SHA256SUMS').lstat().st_mode)):
-        raise ValueError(tr('Ubicación incorrecta'))
     for name in files:
-        if not stat.S_ISREG((v/name).lstat().st_mode):
-            raise ValueError(tr('Ubicación incorrecta'))
+        try:
+            st = (v/name).lstat()
+        except FileNotFoundError:
+            raise ValueError(tr('Falta un archivo de la máquina: ') + name) from None
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
     # Reject unexpected objects, links and filesystem boundaries in the tree.
     def walk_error(exc):
         raise exc
@@ -176,8 +194,10 @@ def delete_backup(folder, expected):
     """Delete one explicitly selected backup only after verifying another."""
     folder = P(folder)
     offline()
-    if back.is_symlink() or equipo.device(back) != perfil['uuid']:
-        raise ValueError(tr('Ubicación incorrecta'))
+    if back.is_symlink():
+        raise ValueError(tr('Enlaces no admitidos'))
+    if equipo.device(back) != perfil['uuid']:
+        raise ValueError(tr('El volumen de copias no coincide con el volumen WSM registrado.'))
     if not shutil.rmtree.avoids_symlink_attacks:
         raise RuntimeError(tr('No se puede garantizar un borrado seguro.'))
     with backup_lock() as fd:

@@ -156,6 +156,84 @@ class BackupDeletion(unittest.TestCase):
         self.assertEqual((self.vm/'disk.qcow2').read_bytes(),before)
         self.m.verify(self.new)
 
+    def legacy_layout(self, folder):
+        (folder/'config/guest').mkdir(parents=True)
+        (folder/'config/guest/settings').write_text('legacy configuration')
+        (folder/'kernel.txt').write_text('kernel version')
+        (folder/'version-wsm.txt').write_text('WSM version')
+
+    def test_legacy_backup_delete_preserves_new_and_gnome(self):
+        self.legacy_layout(self.old)
+        gnome = self.back/'gnome-20261228-221922'
+        (gnome/'escritorio').mkdir(parents=True)
+        (gnome/'gnome-folders.ini').write_text('preserve')
+        live = (self.vm/'disk.qcow2').read_bytes()
+        new = self.m.backup_inventory(self.new)
+        self.delete()
+        self.assertFalse(self.old.exists())
+        self.assertEqual(self.m.backup_inventory(self.new), new)
+        self.assertEqual((gnome/'gnome-folders.ini').read_text(), 'preserve')
+        self.assertEqual((self.vm/'disk.qcow2').read_bytes(), live)
+
+    def test_legacy_backup_can_be_verified_and_retained(self):
+        self.legacy_layout(self.old)
+        self.m.verify(self.old)
+        self.delete(self.new)
+        self.assertTrue((self.old/'config/guest/settings').is_file())
+        self.assertFalse(self.new.exists())
+
+    def test_legacy_config_symlink_refused(self):
+        self.legacy_layout(self.old)
+        (self.old/'config/guest/link').symlink_to(self.vm, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+        self.assertTrue(self.vm.is_dir())
+
+    def test_legacy_config_mount_refused(self):
+        self.legacy_layout(self.old)
+        with patch.object(equipo,'mounts',return_value={self.old/'config/guest':'ext4'}):
+            with self.assertRaises(ValueError):
+                self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_unknown_extra_rejected_with_name(self):
+        (self.old/'unrelated-data').mkdir()
+        with self.assertRaisesRegex(ValueError,'unrelated-data'):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_legacy_wrong_types_refused(self):
+        (self.old/'config').write_text('not a directory')
+        with self.assertRaisesRegex(ValueError,'config'):
+            self.delete()
+        (self.old/'config').unlink()
+        (self.old/'kernel.txt').mkdir()
+        with self.assertRaisesRegex(ValueError,'kernel.txt'):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_legacy_special_file_refused(self):
+        self.legacy_layout(self.old)
+        os.mkfifo(self.old/'config/pipe')
+        with self.assertRaises(ValueError):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_missing_vm_file_reports_name(self):
+        (self.old/'wsm-default/vm.toml').unlink()
+        with self.assertRaisesRegex(ValueError,'vm.toml'):
+            self.delete()
+        self.assertTrue(self.old.is_dir())
+
+    def test_gnome_backup_cannot_be_deleted_as_vm(self):
+        gnome = self.back/'gnome-20261228-221922'
+        (gnome/'escritorio').mkdir(parents=True)
+        (gnome/'gnome-folders.ini').write_text('preserve')
+        with self.assertRaises(ValueError):
+            self.delete(gnome)
+        self.assertTrue(gnome.is_dir())
+
     def test_last_backup_refused(self):
         import shutil
         shutil.rmtree(self.new)

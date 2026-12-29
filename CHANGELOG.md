@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.3 · Legacy backup compatibility
+
+- Recognize complete legacy VM backups containing the optional `config/`, `kernel.txt` and `version-wsm.txt` entries alongside `SHA256SUMS` and `wsm-default/`. The prior exact layout check incorrectly rejected these backups.
+- Preserve the verified remaining-backup requirement, original-volume checks, mount and link rejection, and the live VM. Reject unrelated top-level entries and GNOME-only backups.
+- Report the precise reason for invalid layouts and clarify that deleting a backup deletes its entire selected directory, including auxiliary files.
+- Add regression tests for the reported layout, retained legacy backups, unrelated data, links, mounts, special files and incomplete backups.
+
 ## 2.5.2 · Guarded backup deletion
 
 - Add a destructive **Delete…** action to Backups with the exact selected name, size and explicit confirmation.

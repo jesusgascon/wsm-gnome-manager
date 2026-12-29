@@ -1143,7 +1143,7 @@ class Window(Adw.ApplicationWindow):
             return self.report('Error', e)
         self.confirm(tr('¿Eliminar esta copia de seguridad?'),
                      p.name + '\n' + details + '\n\n' +
-                     tr('Se comprobará otra copia completa antes de eliminar esta definitivamente. No se puede deshacer. Mantén macOS y WSM cerrados.'),
+                     tr('Se comprobará otra copia completa antes de eliminar toda la carpeta seleccionada, incluidos sus archivos auxiliares. No se puede deshacer. Mantén macOS y WSM cerrados.'),
                      lambda: self.task(tr('Verificando y eliminando copia'),
                                        lambda: m.delete_backup(p, expected)), True)
 
