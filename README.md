@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-For the initial installation of 2.5.0, use the ZIP of the exact approved commit listed in [the stable channel manifest](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Close the previous manager and disconnect its `~/Mac` mount before installing.
+For a first installation without the integrated updater, use the ZIP of the exact approved commit listed in [the stable channel manifest](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Close the previous manager and disconnect its `~/Mac` mount before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -77,7 +77,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.3, 2.4.2, 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -120,7 +120,7 @@ In **Settings**, select **Open in Finder** to see the Linux volume and shortcuts
 
 ## Manual recovery of the bootstrap installation
 
-Prefer the visual rollback in 2.5.0. If the bootstrap manager cannot start, disconnect any macOS file mount created by this manager, close the manager and run from the same release directory:
+Prefer visual rollback (2.5.0 or later). If the bootstrap manager cannot start, disconnect any macOS file mount created by this manager, close the manager and run from the same release directory:
 
 ```bash
 bash instalar.sh revertir

@@ -86,6 +86,28 @@ for release,err in ((dict(version=newer,notes={'es':'Prueba','en':'Test'}),None)
  assert tr('Revertir') in labels
  dlg.destroy()
 w.updater.previous=original_previous
+# Exercise the common progress lifecycle; obsolete GTK show/hide methods fail CI.
+import warnings
+from unittest.mock import patch
+def progress_worker(fn, done):
+ assert w.busy and w.progress.get_visible()
+ assert not w.body.get_sensitive()
+ try:
+  result=fn()
+ except RuntimeError as exc:
+  done(None,str(exc))
+ else:
+  done(result,None)
+ assert not w.busy and not w.progress.get_visible()
+ assert w.body.get_sensitive()
+def fail_task():
+ raise RuntimeError('Test failure')
+with warnings.catch_warnings(), patch('gestor.worker',progress_worker), patch.object(w,'refresh'):
+ warnings.filterwarnings('error', message=r'Gtk\.Widget\.(show|hide) is deprecated', category=DeprecationWarning)
+ results=[]
+ for operation in (lambda:'OK',fail_task):
+  w.task('Test',operation,check=False,finish=lambda out,err:results.append((out,err)))
+ assert results==[('OK',None),(None,'Test failure')]
 import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()

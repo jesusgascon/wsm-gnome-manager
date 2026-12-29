@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.1 · GTK progress compatibility
+
+- Replace deprecated Gtk.Widget.show()/hide() calls on the progress indicator with set_visible().
+- Exercise the progress lifecycle in GTK smoke checks, including successful and failed tasks, and fail if either deprecated method emits a warning.
+- First patch release delivered through the integrated updater introduced in 2.5.0.
+
 ## 2.5.0 · Integrated manager updates
 
 - Give the header Update button a dedicated stable-channel checker; retain Refresh data separately.

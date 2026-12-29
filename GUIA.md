@@ -22,7 +22,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-Para instalar por primera vez la 2.5.0, descarga el ZIP del commit aprobado indicado en el [manifiesto del canal estable](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
+Para una primera instalación sin el actualizador integrado, descarga el ZIP del commit aprobado indicado en el [manifiesto del canal estable](update.json) (GitHub: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 

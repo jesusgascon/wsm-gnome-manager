@@ -1036,7 +1036,7 @@ class Window(Adw.ApplicationWindow):
             return
         self.busy = True
         self.body.set_sensitive(False)
-        self.progress.show()
+        self.progress.set_visible(True)
         self.notice.set_label(title + '…')
 
         def pulse():
@@ -1047,7 +1047,7 @@ class Window(Adw.ApplicationWindow):
         def done(out, err):
             self.busy = False
             self.body.set_sensitive(True)
-            self.progress.hide()
+            self.progress.set_visible(False)
             self.notice.set_label('')
             if finish:
                 finish(out, err)
