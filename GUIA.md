@@ -22,7 +22,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.4.0. Cierra el gestor anterior antes de instalar.
+[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.4.1. Cierra el gestor anterior antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -60,7 +60,7 @@ Instala las dependencias opcionales si aún no las tienes:
 sudo apt install rclone fuse3 iproute2
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de la versión 2.3.1.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de la versión 2.4.0 o 2.3.1.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Pulsa **Conectar** y **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.
@@ -76,7 +76,7 @@ findmnt --mountpoint "$HOME/Mac"
 fusermount3 -u "$HOME/Mac"
 ```
 
-No ejecutes el segundo comando para un montaje distinto. El gestor no se apropia de conexiones existentes, no fuerza desmontajes y no modifica otros montajes como los de nube. La carpeta `~/Mac` debe estar vacía y no ser un enlace simbólico.
+No ejecutes el segundo comando para un montaje distinto. Si el ayudante FUSE 3 indica que no encuentra la entrada en /etc/mtab, vuelve a comprobar el montaje. El gestor puede probar el ayudante FUSE 2 si está disponible y sigue siendo su mismo montaje. Para un montaje manual, puede ser necesario un desmontaje normal con privilegios después de verificar exactamente el origen. No edites /etc/mtab ni fuerces el desmontaje. El gestor no se apropia de conexiones existentes, no fuerza desmontajes y no modifica otros montajes como los de nube. La carpeta `~/Mac` debe estar vacía y no ser un enlace simbólico.
 
 Se ha demostrado manualmente la conexión SFTP y el acceso a las seis carpetas en un entorno WSM. Queda por validar el ciclo completo del nuevo gestor en un equipo real.
 

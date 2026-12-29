@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.0. Close the previous manager before installing.
+[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.4.1. Close the previous manager before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -68,7 +68,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 iproute2
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves the 2.3.1 host pins when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -78,7 +78,7 @@ The manager checks that SSH is bound to loopback, uses strict host verification 
 
 If Desktop, Documents or Downloads report **Protected by macOS**, see macOS System Settings → General → Sharing → Remote Login → Info. Full Disk Access for remote users grants broad permissions to authorized remote users; enable it only if needed and only on a trusted guest. Alternatively deselect protected folders. Read-only describes the Linux FUSE mount, not the underlying SSH account. Folder selection filters what Nautilus sees; it is not an SSH sandbox.
 
-The manager reserves `~/Mac` for this feature only if empty and not already mounted. If a previous manual mount exists, close open files and unmount that specific mount yourself first (e.g. `fusermount3 -u "$HOME/Mac"` after verifying it with `findmnt --mountpoint "$HOME/Mac"`). It never unmounts unrelated mounts, overwrites existing files, or force-unmounts a busy volume. Mounting and folder access were manually demonstrated in an existing WSM guest; this release's full lifecycle must still be validated on the target system.
+The manager reserves `~/Mac` for this feature only if empty and not already mounted. If a previous manual mount exists, close open files and unmount that specific mount yourself first (e.g. `fusermount3 -u "$HOME/Mac"` after verifying it with `findmnt --mountpoint "$HOME/Mac"`). If the FUSE 3 helper reports an entry missing from /etc/mtab, the manager tries the FUSE 2 helper if available, only for the same manager-owned mount. For a manual mount, recheck its exact source and current mount state; a normal privileged unmount may be needed. Never edit /etc/mtab or use forced or lazy unmounts as a workaround. It never unmounts unrelated mounts, overwrites existing files, or force-unmounts a busy volume. Mounting and folder access were manually demonstrated in an existing WSM guest; this release's full lifecycle must still be validated on the target system.
 
 ## Screenshots
 

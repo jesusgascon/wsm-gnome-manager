@@ -167,7 +167,7 @@ class MacFiles:
                     readonly=info[0]['readonly'] if owned else None,
                     folders=marker.get('folders', list(FOLDERS)) if owned else [],
                     available=all(shutil.which(x) for x in ('rclone','fusermount3','ssh','ss')),
-                    trusted=self.trusted())
+                    trusted=self.trusted(), trust_present=self.trust.exists() or self.trust.is_symlink())
 
     def call(self, cmd, timeout=20, ok=True, quiet=False):
         try:
@@ -196,6 +196,8 @@ class MacFiles:
         if '127.0.0.1' not in hosts or any(h not in ('127.0.0.1','::1') for h in hosts):
             raise RuntimeError(tr('El puerto SSH de WSM no está limitado a la conexión local.'))
         if not self.trusted():
+            if self.trust.exists() or self.trust.is_symlink():
+                raise RuntimeError(tr('La identidad SSH existente no es segura o está vacía. Revisa su propietario y permisos; no la sustituyas sin verificar la huella.'))
             raise RuntimeError(tr('Actualiza primero el catálogo de aplicaciones para registrar la identidad SSH.'))
         return port, key
 
@@ -281,8 +283,23 @@ class MacFiles:
                 return None
             marker = self.read('mount.json')
             # Never force, lazy-unmount, kill rclone, or remove the mount directory.
-            self.call(['fusermount3','-u',str(self.target)], 20)
-            if self.mount_entries():
+            before = self.mount_entries()
+            if len(before) != 1 or before[0]['source'] != marker['token'] or before[0]['fs'] != 'fuse.rclone':
+                raise RuntimeError(tr('El montaje ha cambiado. No se desconectará.'))
+            result = self.call(['fusermount3','-u',str(self.target)], 20, ok=False)
+            remaining = self.mount_entries()
+            if remaining and result.returncode:
+                error = result.stderr or result.stdout or str(result.returncode)
+                # FUSE 2 and FUSE 3 may differ on mount table handling.
+                # Retry only this precise error, with the same mount ID/token.
+                if (remaining == before and 'not found in /etc/mtab' in error
+                        and shutil.which('fusermount')):
+                    result = self.call(['fusermount','-u',str(self.target)], 20, ok=False)
+                    remaining = self.mount_entries()
+                    error = result.stderr or result.stdout or str(result.returncode)
+                if remaining and result.returncode:
+                    raise RuntimeError(tr('No se pudo desmontar ~/Mac. Cierra los archivos abiertos y verifica el montaje con findmnt. No se forzará la desconexión.')+'\n'+error[-1000:])
+            if remaining:
                 raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
             (self.state/(marker['token']+'.hosts')).unlink(missing_ok=True)
             (self.state/'mount.json').unlink(missing_ok=True)

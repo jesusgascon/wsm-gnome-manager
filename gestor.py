@@ -71,7 +71,7 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.0  ·  '+os.uname().nodename))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.4.1  ·  '+os.uname().nodename))
         h.pack_end(button(tr('Actualizar'), self.refresh))
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
@@ -195,7 +195,7 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.4.0'))
+        g = group(t, tr('WSM  ·  Gestor local 2.4.1'))
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
@@ -418,8 +418,12 @@ class Window(Adw.ApplicationWindow):
             status = tr('Faltan rclone o fuse3. Consulta Ayuda de permisos.')
             icon, style = 'dialog-warning-symbolic', 'warning'
         elif not info['trusted']:
-            status = tr('Actualiza el catálogo para registrar la identidad SSH.')
-            icon, style = 'dialog-information-symbolic', 'accent'
+            if info.get('trust_present'):
+                status = tr('La identidad SSH existente no es segura o está vacía. Revisa su propietario y permisos; no la sustituyas sin verificar la huella.')
+                icon, style = 'dialog-warning-symbolic', 'warning'
+            else:
+                status = tr('Actualiza el catálogo para registrar la identidad SSH.')
+                icon, style = 'dialog-information-symbolic', 'accent'
         else:
             status = tr('Sin conexión')
             icon, style = 'network-offline-symbolic', 'dim-label'

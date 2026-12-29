@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.1 · Installation and mount helper fixes
+
+- Set private file permissions explicitly in SSH trust test fixtures, independent of the shell umask. Keep runtime validation unchanged; reject group- or world-writable host pin files.
+- Recognize a missing FUSE mount-table entry, verify the mount is unchanged before trying the legacy FUSE helper and never force a busy mount.
+- Improve visual feedback for an existing unsafe SSH identity and reuse trusted pins from 2.4.0 or 2.3.1.
+- Add regression tests for unsafe host pins and FUSE helper failures.
+
 ## 2.4.0 · Bidirectional file sharing
 
 - Native Settings controls for macOS-to-Ubuntu SFTP mounts, folder selection, access mode, connection status, diagnostics and automatic read-only connection.

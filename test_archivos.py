@@ -21,6 +21,7 @@ class ReverseFiles(unittest.TestCase):
         self.profile = dict(root=str(self.root), uuid='root-id', vm_uuid='vm-id')
         self.trust = home/'known_hosts'
         self.trust.write_text('[127.0.0.1]:2222 ssh-ed25519 AAAA\n')
+        self.trust.chmod(0o600)
         self.m = MacFiles(self.root, self.profile, lambda: None,
                           lambda: {'running':True}, home=home, state=home/'state', trust=self.trust)
         self.mounts = []
@@ -123,7 +124,7 @@ class ReverseFiles(unittest.TestCase):
         self.mark()
         def fail(cmd,*_,**__):
             self.commands.append(cmd)
-            raise RuntimeError('busy')
+            return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
         self.m.call=fail
         with self.assertRaises(RuntimeError): self.m.disconnect()
         self.assertEqual(self.commands,[['fusermount3','-u',str(self.m.target)]])
@@ -178,6 +179,7 @@ class ReverseFiles(unittest.TestCase):
         (old/'equipo.json').write_text(json.dumps(self.profile))
         (new/'equipo.json').write_text(json.dumps(self.profile))
         (old/'known_hosts').write_text(self.trust.read_text())
+        (old/'known_hosts').chmod(0o600)
         self.assertTrue(migrate_trust(old,new))
         self.assertEqual((new/'known_hosts').read_text(),self.trust.read_text())
         self.assertEqual((new/'known_hosts').stat().st_mode & 0o777,0o600)
@@ -185,6 +187,56 @@ class ReverseFiles(unittest.TestCase):
         (new/'equipo.json').write_text(json.dumps(dict(self.profile,vm_uuid='other')))
         self.assertFalse(migrate_trust(old,new))
         self.assertFalse((new/'known_hosts').exists())
+
+    def test_insecure_host_pins_are_rejected(self):
+        for mode in (0o600, 0o644, 0o664, 0o666):
+            with self.subTest(mode=oct(mode)):
+                self.trust.chmod(mode)
+                self.assertEqual(self.m.trusted(), mode in (0o600, 0o644))
+        old=self.root/'old'
+        new=self.root/'new'
+        old.mkdir(); new.mkdir()
+        (old/'equipo.json').write_text(json.dumps(self.profile))
+        (new/'equipo.json').write_text(json.dumps(self.profile))
+        (old/'known_hosts').write_text(self.trust.read_text())
+        (old/'known_hosts').chmod(0o664)
+        self.assertFalse(migrate_trust(old,new))
+        self.assertFalse((new/'known_hosts').exists())
+
+    def test_mtab_missing_legacy_fusermount(self):
+        self.mark()
+        def response(cmd,*args,**kw):
+            self.commands.append(cmd)
+            if cmd[0]=='fusermount3':
+                return SimpleNamespace(returncode=1,stderr='entry for /home/a/Mac not found in /etc/mtab',stdout='')
+            self.mounts=[]
+            return SimpleNamespace(returncode=0,stderr='',stdout='')
+        self.m.call=response
+        self.m.disconnect()
+        self.assertEqual(self.commands,[['fusermount3','-u',str(self.m.target)],['fusermount','-u',str(self.m.target)]])
+        self.assertEqual(self.m.status()['kind'],'off')
+
+    def test_mtab_missing_never_detach_changed_mount(self):
+        self.mark()
+        def response(cmd,*args,**kw):
+            self.commands.append(cmd)
+            self.mounts=[dict(id='43',fs='fuse.rclone',source='OneDrive:',readonly=False)]
+            return SimpleNamespace(returncode=1,stderr='entry for /home/a/Mac not found in /etc/mtab',stdout='')
+        self.m.call=response
+        with self.assertRaises(RuntimeError): self.m.disconnect()
+        self.assertEqual(len(self.commands),1)
+        self.assertEqual(self.m.status()['kind'],'foreign')
+
+    def test_mtab_missing_already_unmounted(self):
+        self.mark()
+        def response(cmd,*args,**kw):
+            self.commands.append(cmd)
+            self.mounts=[]
+            return SimpleNamespace(returncode=1,stderr='entry for /home/a/Mac not found in /etc/mtab',stdout='')
+        self.m.call=response
+        self.m.disconnect()
+        self.assertEqual(len(self.commands),1)
+        self.assertEqual(self.m.status()['kind'],'off')
 
     def test_failed_sftp_does_not_mount(self):
         self.simulate()

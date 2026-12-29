@@ -11,6 +11,11 @@ jobs:
           persist-credentials: false
       - run: bash -n instalar.sh
       - run: python3 -m compileall -q .
-      - run: python3 -B -m unittest -v
+      - name: Offline tests with common umasks
+        run: |
+          for mask in 0000 0002 0022 0077; do
+            echo "Testing with umask $mask"
+            (umask "$mask"; python3 -B -m unittest -v) || exit 1
+          done
       - run: sudo apt-get update && sudo apt-get install -y xvfb xauth dbus-x11 python3-gi gir1.2-adw-1 gir1.2-gtk-4.0 libgtk-3-bin desktop-file-utils
       - run: xvfb-run -a dbus-run-session -- bash check-gtk.sh

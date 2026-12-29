@@ -296,5 +296,9 @@
   "Vídeos": "Movies",
   "Música": "Music",
   "Imágenes": "Pictures",
-  "Local": "Local"
+  "Local": "Local",
+  "WSM  ·  Gestor local 2.4.1": "WSM  ·  Local manager 2.4.1",
+  "La identidad SSH existente no es segura o está vacía. Revisa su propietario y permisos; no la sustituyas sin verificar la huella.": "The existing SSH identity is unsafe or empty. Check its owner and permissions; do not replace it without verifying the fingerprint.",
+  "El montaje ha cambiado. No se desconectará.": "The mount has changed. It will not be disconnected.",
+  "No se pudo desmontar ~/Mac. Cierra los archivos abiertos y verifica el montaje con findmnt. No se forzará la desconexión.": "Could not unmount ~/Mac. Close open files and check the mount with findmnt. Disconnection will not be forced."
 }
