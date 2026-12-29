@@ -4,39 +4,18 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 d="${XDG_DATA_HOME:-$HOME/.local/share}"
-p="$HOME/.local/share/wsm-gtk-2.2.3"
+p="$HOME/.local/share/wsm-gtk-2.3.0"
 b="$d/applications/wsm-mantenimiento-local.desktop"
 if [[ ${1:-} == revertir ]]; then
- [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.2.3'; exit 1; }
+ [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.3.0'; exit 1; }
  cmp -s "$b" "$p/nuevo.desktop" || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
  if [[ -f "$p/antes.desktop" ]]; then cp -p "$p/antes.desktop" "$b"; else rm -- "$b"; fi
  mv "$p" "$p.anterior-$(date +%s)"
- echo 'Revertida la instalación 2.2.3'
+ echo 'Revertida la instalación 2.3.0'
  exit
 fi
 if [[ -f "$p/nuevo.desktop" ]] && cmp -s "$b" "$p/nuevo.desktop"; then
- if grep -Fxq "Icon=$p/docs/gestor.png" "$b" && cmp -s docs/gestor.png "$p/docs/gestor.png"; then
-  echo 'El gestor 2.2.3 ya está instalado'
-  exit
- fi
- [[ ! -L "$p" && ! -L "$p/docs" && ! -L "$b" && ! -L "$p/gestor.py" && ! -L "$p/nuevo.desktop" ]]
- grep -Fxq "Icon=$p/gestor.svg" "$b"
- grep -Fq "with_name('gestor.svg')" "$p/gestor.py"
- tmp=$(mktemp -d "$p/icono-anterior-XXXXXXXX")
- cp -p "$p/gestor.py" "$p/nuevo.desktop" "$tmp/"
- sed "s@with_name('gestor.svg')@with_name('docs') / 'gestor.png'@" "$tmp/gestor.py" > "$tmp/actual.py"
- sed 's@/gestor.svg$@/docs/gestor.png@' "$tmp/nuevo.desktop" > "$tmp/actual.desktop"
- desktop-file-validate "$tmp/actual.desktop"
- /usr/bin/python3 -m py_compile "$tmp/actual.py"
- mkdir -p "$p/docs"
- cp docs/gestor.png "$tmp/gestor.png"
- mv -T "$tmp/gestor.png" "$p/docs/gestor.png"
- trap 'cp -p "$tmp/gestor.py" "$p/gestor.py"; cp -p "$tmp/nuevo.desktop" "$p/nuevo.desktop"; cp -p "$tmp/nuevo.desktop" "$b"' ERR
- mv -T "$tmp/actual.py" "$p/gestor.py"
- cp "$tmp/actual.desktop" "$p/nuevo.desktop"
- cp "$p/nuevo.desktop" "$b"
- trap - ERR
- echo "Icono restaurado. Copia anterior en $tmp"
+ echo 'El gestor 2.3.0 ya está instalado'
  exit
 fi
 [[ ! -e "$p" && ! -L "$p" && ! -L "$b" ]] || { echo "Comprueba las rutas existentes $p y $b"; exit 1; }

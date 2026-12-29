@@ -70,7 +70,7 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.2.3  ·  '+os.uname().nodename))
+        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle='2.3.0  ·  '+os.uname().nodename))
         h.pack_end(button(tr('Actualizar'), self.refresh))
         allbox.append(h)
         self.progress = Gtk.ProgressBar(visible=False)
@@ -150,6 +150,7 @@ class Window(Adw.ApplicationWindow):
                 return
             self.toast(tr('Se aplicará al volver a abrir el gestor.'))
         self.language.connect('notify::selected',select_language)
+        self.share_controls(prefs)
         prefs.append(label(tr('Recursos de macOS'), 'title-1'))
         g = group(prefs, tr('Se aplican en el siguiente arranque'))
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
@@ -192,7 +193,7 @@ class Window(Adw.ApplicationWindow):
         self.copies = []
         t = self.page(tr('Herramientas'))
         t.append(label(tr('Herramientas'), 'title-1'))
-        g = group(t, tr('WSM  ·  Gestor local 2.2.3'))
+        g = group(t, tr('WSM  ·  Gestor local 2.3.0'))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
             row(g, name, desc, button(tr('Abrir'), fn))
@@ -200,7 +201,65 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add_seconds(5, self.poll)
         if not getattr(self, 'testing', False):
             self.stack.connect('notify::visible-child', self.auto_scan)
+            self.stack.connect('notify::visible-child', self.read_share)
             GLib.timeout_add_seconds(5, self.auto_scan)
+
+    def share_controls(self, prefs):
+        g = group(prefs, tr('Archivos compartidos'))
+        self.share_switch = Gtk.Switch(valign=Gtk.Align.CENTER, sensitive=False)
+        self.share_row = row(g, tr('Compartir la carpeta personal con macOS'),
+                             tr('Consultando WSM…'), self.share_switch)
+        self.finder = button(tr('Abrir en Finder'), lambda: self.task(tr('Abrir en Finder'), m.open_finder))
+        self.finder.set_sensitive(False)
+        row(g, '~/Linux', tr('Puede iniciar macOS. No activa la compartición.'), self.finder)
+        self.share_switch.connect('state-set', self.request_share)
+        self.share_sync = False
+        self.share_reading = False
+
+    def request_share(self, switch, enabled):
+        if self.share_sync:
+            return False
+        self.share_sync = True
+        try:
+            switch.set_active(switch.get_state())
+        finally:
+            self.share_sync = False
+        def apply():
+            self.task(tr('Archivos compartidos'), lambda: m.set_share(enabled))
+        if enabled:
+            self.confirm(tr('¿Permitir el acceso desde macOS?'),
+                         tr('Las aplicaciones de Mac podrán leer, modificar y borrar archivos de tu carpeta personal y de otros volúmenes accesibles. Puede incluir carpetas sincronizadas. El permiso se conserva al reiniciar WSM.'), apply)
+        else:
+            self.confirm(tr('¿Desactivar el acceso desde macOS?'),
+                         tr('Guarda los documentos abiertos en Finder y en las aplicaciones de Mac antes de continuar.'), apply)
+        return True
+
+    def show_share(self, enabled, error):
+        self.share_reading = False
+        self.share_sync = True
+        try:
+            self.share_switch.set_active(enabled is True)
+            self.share_switch.set_state(enabled is True)
+        finally:
+            self.share_sync = False
+        self.share_switch.set_sensitive(not error)
+        self.finder.set_sensitive(enabled is True and not error)
+        if error:
+            status = tr('Estado desconocido. Comprueba WSM y pulsa Actualizar.')
+        else:
+            status = tr('Acceso de lectura y escritura activo') if enabled else tr('Acceso desactivado')
+        self.share_row.set_subtitle(status)
+        self.share_row.set_tooltip_text(error)
+
+    def read_share(self, *_):
+        if self.busy or self.share_reading or getattr(self, 'testing', False):
+            return
+        if self.stack.get_visible_child_name() != tr('Configuración'):
+            return
+        self.share_reading = True
+        self.share_switch.set_sensitive(False)
+        self.finder.set_sensitive(False)
+        worker(m.share_status, self.show_share)
 
     def page(self, name):
         s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -418,6 +477,7 @@ class Window(Adw.ApplicationWindow):
     def refresh(self):
         if self.busy:
             return
+        self.read_share()
         self.poll()
         try:
             m.check()

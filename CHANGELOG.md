@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 · File sharing
 
-- Restore the purple gear in GNOME and Overview. Run `bash instalar.sh` from this checkout to update an existing 2.2.3 launcher.
+- Restore the purple gear in GNOME and Overview.
+- Confirm sharing changes and verify the WSM state. Open Finder without granting access implicitly.
 
 ## 2.2.3 · First public preview
 

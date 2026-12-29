@@ -11,6 +11,15 @@ class Test(Window):
  def poll(self):return False
  def readcfg(self):pass
 w=Test(app)
+w.show_share(False,None)
+assert not w.finder.get_sensitive()
+w.confirm=lambda *args: None
+w.share_switch.set_active(True)
+assert not w.share_switch.get_active()
+w.show_share(True,None)
+assert w.finder.get_sensitive() and w.share_switch.get_active()
+w.show_share(None,"offline")
+assert not w.share_switch.get_sensitive() and not w.finder.get_sensitive()
 import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()

@@ -71,3 +71,37 @@ class Manager(unittest.TestCase):
         with patch.object(self.m,'check'),patch.object(self.m,'back',self.root):
             with self.assertRaises(ValueError):
                 self.m.verify(self.root/'missing')
+
+class Sharing(unittest.TestCase):
+    setUp = Manager.setUp
+
+    def test_change_and_verify(self):
+        flag = self.root / 'runtime/config/share-off'
+        flag.parent.mkdir(parents=True)
+        for enabled in (True, False):
+            if not enabled:
+                flag.touch()
+            with patch.object(self.m, 'root', self.root), patch.object(self.m, 'check'), patch.object(
+                self.m, 'api', side_effect=[{'ok': True}, {'enabled': enabled, 'mac_path': '~/Linux'}]
+            ) as api:
+                self.m.set_share(enabled)
+                self.assertEqual(api.call_args_list, [(('share', 'on' if enabled else 'off'),), (('share',),)])
+
+    def test_finder_post(self):
+        with patch.object(self.m, 'check'), patch.object(self.m, 'api',side_effect=[
+                {'enabled':True,'mac_path':'~/Linux'}, {'ok':True}]) as api:
+            self.m.open_finder()
+            api.assert_called_with('fs/open', '')
+
+    def test_no_implicit_access(self):
+        for state in (False, None, 'false'):
+            with patch.object(self.m,'check'), patch.object(self.m,'api',return_value={'enabled':state,'mac_path':'~/Linux'}) as api:
+                with self.assertRaises(RuntimeError):
+                    self.m.open_finder()
+                api.assert_called_once_with('share')
+
+    def test_mismatch(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+                {'ok':True},{'enabled':False,'mac_path':'~/Linux'}]):
+            with self.assertRaises(RuntimeError):
+                self.m.set_share(True)

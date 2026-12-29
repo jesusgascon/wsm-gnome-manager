@@ -38,7 +38,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps
 ```
 
-[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for the purple gear icon shown below. The [2.2.3 preview](https://github.com/jesusgascon/wsm-gnome-manager/releases/tag/v2.2.3) shipped with a monitor icon. To restore the gear on an existing 2.2.3 installation, close the manager and run the installer from `main`.
+[Download the current branch (ZIP)](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) for 2.3.0. Close the previous manager before installing.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. If WSM is on an external drive, use the alternative command below instead.
 
@@ -53,6 +53,10 @@ WSM_ROOT="/path/to/WSM" bash instalar.sh
 ```
 
 The installer requires a mounted filesystem with a readable UUID, an executable `wsm` in `build/main/bin`, `build/bin` or `bin`, and both `vm.toml` and `disk.qcow2` in `runtime/reims-ctl/vms/wsm-default/`. It records the paths and volume IDs locally. It checks the GTK pages when a display is available. It does not install a system service.
+
+## File sharing in 2.3.0
+
+Open **Settings → File sharing**. Review the warning before enabling access. Mac apps can read, change and delete files in your home folder and other accessible volumes, potentially including cloud folders. WSM remembers the setting. **Open in Finder** requests `~/Linux` and may start macOS. Save open files before switching access off. If the status is unknown, start WSM and click Refresh.
 
 ## Screenshots
 

@@ -362,3 +362,31 @@ def shortcut(data, filename, restore=False, legacy=False):
 def reconcile(data):
     for p in (P(data) / 'wsm-accesos-retirados').glob('WSM.App.*.desktop'):
         shortcut(data, p.name, legacy=True)
+
+
+def share_status():
+    check()
+    data = api('share')
+    if not isinstance(data, dict) or type(data.get('enabled')) is not bool or data.get('mac_path') != '~/Linux':
+        raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+    return data['enabled']
+
+
+def set_share(enabled):
+    if type(enabled) is not bool:
+        raise ValueError('enabled')
+    check()
+    result = api('share', 'on' if enabled else 'off')
+    if result.get('ok') is not True or share_status() is not enabled:
+        raise RuntimeError(tr('No se pudo confirmar el estado. Pulsa Actualizar.'))
+    if (root / 'runtime/config/share-off').exists() == enabled:
+        raise RuntimeError(tr('El cambio está activo, pero puede perderse al reiniciar WSM.'))
+    return tr('Archivos compartidos con macOS.') if enabled else tr('Acceso desde macOS desactivado.')
+
+
+def open_finder():
+    if not share_status():
+        raise RuntimeError(tr('Activa primero el acceso desde macOS.'))
+    if api('fs/open', '').get('ok') is not True:
+        raise RuntimeError(tr('WSM no pudo abrir Finder.'))
+    return tr('Solicitud enviada a Finder.')

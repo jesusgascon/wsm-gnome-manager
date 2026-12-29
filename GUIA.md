@@ -22,7 +22,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para usar el engranaje violeta de las capturas. La [versión preliminar 2.2.3](https://github.com/jesusgascon/wsm-gnome-manager/releases/tag/v2.2.3) incluye el icono del monitor. Si ya la tienes instalada, cierra el gestor y ejecuta el instalador de `main` para recuperar el engranaje.
+[Descarga la rama principal en ZIP](https://github.com/jesusgascon/wsm-gnome-manager/archive/refs/heads/main.zip) para instalar la 2.3.0. Cierra el gestor anterior antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -45,6 +45,10 @@ WSM_ROOT="/ruta/a/WSM" bash instalar.sh
 ```
 
 Busca **Mantenimiento WSM** en GNOME. En Configuración puedes seguir el idioma de Ubuntu o elegir español o inglés. Cierra y abre el gestor para aplicar el cambio.
+
+## Archivos compartidos en 2.3.0
+
+En **Configuración → Archivos compartidos**, revisa el aviso antes de activar el acceso. Las aplicaciones de Mac podrán leer, modificar y borrar archivos de tu carpeta personal y otros volúmenes accesibles, incluidas posibles carpetas sincronizadas. WSM conserva el ajuste. **Abrir en Finder** solicita abrir `~/Linux` y puede iniciar macOS. Guarda los documentos antes de desactivar el acceso. Si el estado es desconocido, inicia WSM y pulsa Actualizar.
 
 ## Capturas
 
