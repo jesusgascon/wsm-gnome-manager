@@ -1,8 +1,12 @@
+<p align="center"><img src="docs/gestor.png" width="112" alt="Mantenimiento WSM"></p>
+
 # Mantenimiento WSM para GNOME
 
 [Inicio](README.md) · [Versiones](https://github.com/jesusgascon/wsm-gnome-manager/releases)
 
 La aplicación gestiona una instalación existente de WSM para Linux. Necesitas la máquina wsm-default ya creada, Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior. La referencia de desarrollo es Ubuntu con GNOME y WSM 0.2.9. Otras revisiones pueden cambiar las rutas y la API.
+
+**Desarrollo con IA.** [@jesusgascon](https://github.com/jesusgascon) definió las funciones del gestor, probó la aplicación en Ubuntu y dirige el proyecto. Se utilizó ChatGPT de OpenAI para generar y revisar código, pruebas y documentación.
 
 ## Instalar y abrir
 
@@ -20,6 +24,18 @@ WSM_ROOT="/ruta/a/WSM" bash instalar.sh
 ```
 
 Busca **Mantenimiento WSM** en GNOME. En Configuración puedes seguir el idioma de Ubuntu o elegir español o inglés. Cierra y abre el gestor para aplicar el cambio.
+
+## Capturas
+
+Versión 2.2.2 en Ubuntu con GNOME. Pulsa una imagen para ampliarla.
+
+[![Resumen](docs/overview.webp)](docs/overview.webp)
+
+| Aplicaciones | Configuración |
+| --- | --- |
+| [![Aplicaciones](docs/apps.webp)](docs/apps.webp) | [![Configuración](docs/settings.webp)](docs/settings.webp) |
+| **Copias de seguridad** | **Herramientas** |
+| [![Copias de seguridad](docs/backups.webp)](docs/backups.webp) | [![Herramientas](docs/tools.webp)](docs/tools.webp) |
 
 ## Uso diario
 

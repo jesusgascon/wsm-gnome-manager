@@ -1,10 +1,12 @@
-<img src="gestor.svg" width="82" alt="WSM GNOME Manager">
+<p align="center"><img src="docs/gestor.png" width="112" alt="Mantenimiento WSM"></p>
 
 # WSM GNOME Manager
 
 [Guía en español](GUIA.md) · [Releases](https://github.com/jesusgascon/wsm-gnome-manager/releases) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 A GTK 4 and Libadwaita desktop companion for an existing [WSM Linux port](https://github.com/kekurttel/WSM/tree/linux-port) installation. Search macOS apps and utilities, manage GNOME launchers and inspect the VM from one window. Spanish and English UI.
+
+**AI-assisted development.** [@jesusgascon](https://github.com/jesusgascon) defined the features, tested the app on Ubuntu and maintains the project. OpenAI’s ChatGPT was used to generate and review code, tests and documentation.
 
 **Status:** experimental, community maintained. Designed around WSM 0.2.9 (linux-port, f809034) and the wsm-default guest. This project does not install WSM or macOS. WSM interfaces and filesystem layouts can change.
 
@@ -38,6 +40,18 @@ WSM_ROOT="/path/to/WSM" bash instalar.sh
 
 The installer requires a mounted filesystem with a readable UUID, an executable wsm in build/main/bin, build/bin or bin, and runtime/reims-ctl/vms/wsm-default/{vm.toml,disk.qcow2}. It records the paths and volume IDs locally. It checks the GTK pages when a display is available. It does not install a system service.
 
+## Screenshots
+
+Version 2.2.2 on Ubuntu with GNOME. Select an image for a larger view.
+
+[![Overview](docs/overview.webp)](docs/overview.webp)
+
+| Applications | Settings |
+| --- | --- |
+| [![Applications](docs/apps.webp)](docs/apps.webp) | [![Settings](docs/settings.webp)](docs/settings.webp) |
+| **Backups** | **Tools** |
+| [![Backups](docs/backups.webp)](docs/backups.webp) | [![Tools](docs/tools.webp)](docs/tools.webp) |
+
 ## Operating notes
 
 - Open **WSM Maintenance** in GNOME. Save guest work before mode changes. Switching modes may restart macOS. Resource settings apply on the next boot.
@@ -66,4 +80,4 @@ The offline tests use temporary directories and mocks. For a graphical smoke tes
 
 ## License and scope
 
-[MIT](LICENSE) covers this manager, its documentation and original SVG icon. Independent project, unaffiliated with Apple, GNOME, WSM or Reims. No guest images, firmware, Apple icons, WSM or Reims binaries are distributed. Third-party software and marks remain subject to their own terms. Use only software and environments you are authorized to use.
+[MIT](LICENSE) covers this manager, its documentation and original SVG icon. Independent project, unaffiliated with Apple, GNOME, WSM or Reims. No guest images, firmware, standalone Apple icons, WSM or Reims binaries are distributed. Screenshots illustrate the interface. Third-party software and marks remain subject to their own terms. Use only software and environments you are authorized to use.
