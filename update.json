@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "version": "2.9.4",
-  "commit": "9a18a778f0469d62f4d4e9e3a13dd3a7fc2182bf",
+  "version": "2.9.5",
+  "commit": "4a352d5d80ffa5caae3ca1dd4a6307fc369d2420",
   "files": {
-    "CHANGELOG.md": "90af9278c95e14cf14ede7544f9a3894f3c4eddb35d726403b7f65b01f7d3e53",
+    "CHANGELOG.md": "498afa59d5bb8b759dc6a0239d012221bd40af9c8a6846b0f3445e08d145216b",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "d697a32b1165242b70f5321027c4c0499050b8b2dea3dfdd1cbb06781ed2e9f1",
+    "GUIA.md": "a0607dc0df1483156aa3b4f853f38b014a348df809f05329578920ad245dc979",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "8726969399978fabeb24ff1240cca9bfdac699f870d687681d12241cd7725ae6",
+    "README.md": "efec5ba54ce419f29db7ffd2152ac8e6deaf70b1c35f61b203db8af4620e8a80",
     "SECURITY.md": "08ba25ca90c8a44674d25f09a0be58d6284ad792b138f9dc79fd8cecd7665363",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "6dff93bc789092a80a94d1665c9fb149e51939ac0c579a3da2a8930e4b74ee6f",
+    "actualizaciones.py": "f5c6bddfa230bcb636f8f91a0c002d70c004d82b97e3d46d15e9150600a2100f",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "f09f11e85fd01484b6414cfa2e572f226e94ef60d380ccd3173fa2311b608696",
+    "comprobar.py": "e401d0b92968dbe62f59f8ca180527727a2c6951eb1d11bf99248eafafc498c2",
     "docs/VALIDATION.md": "280fbc96051460af1b9872ac3d04c2c18fd91d6910537bab902befc78f148394",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
@@ -24,13 +24,13 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "3e7cd387c7f7d19a55790b700c5c87499e8a2b1fd96d8cc8838808ea1f6cf40a",
+    "en.json": "c8c2c6b2a6c05a65759d1d3eeab7f7ecf3fe802f9387e4da81916b9ffa9e1a5f",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
     "escritorio.py": "0fae0499da11a6758747b3121b623283a194eba6609fc6984b41a53bbf112a41",
-    "gestor.py": "c22ae9b1c812f6485598ba912d3818eec3cbdbc80ca63377f206ed3adaa05b3f",
+    "gestor.py": "2f563237dbb95a3238d578fee765f2ce94d6d13ff239bc8671225b4dd872445f",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "6289ef0bed59e1d5d32ee8007cbca44c193c226c0a2a12e196b9b98d879f94d4",
+    "instalar.sh": "3d0000fa7c6197523a220721100d787a94fba043d7e8d056c0505b01fe60c4c6",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
     "motor.py": "840797cd88a46c1b296a705161606738c2ed5ac471c46f8c158a2992e8cb5644",
     "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Resumen incorpora el título Modo de arranque sobre los tres botones de inicio.",
-    "en": "Overview adds a Boot mode heading above the three launch buttons."
+    "es": "Nuevo panel de progreso con fase, porcentaje, tiempo transcurrido y estimación restante de la fase.",
+    "en": "New task progress card with phase, percentage, elapsed time and estimated phase time remaining."
   }
 }
