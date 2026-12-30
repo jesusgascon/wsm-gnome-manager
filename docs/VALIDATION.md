@@ -4,9 +4,11 @@
 
 ## English
 
-**2.8.1:** Regression fixtures cover in-place favorites, confirmed switch transitions, offline/online resource settings, notification test and restart sequencing. The restart tests simulate shutdown and new boot, including failures; they never start a real VM. Real-host confirmation of the patch remains pending.
+**2.8.2:** Offline fixtures cover update intervals, manual/background check coalescing, failures, version indication and preference validation. GTK checks exercise both filter states, update dialogs and restart action, Help, About and keyboard guidance. No actual VM or GNOME shortcut permission is modified in these tests. Real-host validation of 2.8.2 remains pending.
 
-**2.8.0:** The maintainer confirmed the catalog at 4K, favorites in Overview and access to all six mounted macOS folders. A favorite card could disappear until the filter was toggled. Notification delivery, actual resource changes after reboot and the assistant require real-host validation. The 2.5.3 installation was confirmed on two Ubuntu computers; deletion of a legacy backup was confirmed on the home computer.
+**2.8.1:** Regression fixtures cover in-place favorites, confirmed switch transitions, offline/online resource settings, notification test and restart sequencing. The restart tests simulate shutdown and new boot, including failures; they never start a real VM. The maintainer confirmed the integrated 2.8.0 → 2.8.1 update, native GNOME test notification and both favorites filter views. Real VM restart and resource changes remain to be verified.
+
+**2.8.0:** The maintainer confirmed the catalog at 4K, favorites in Overview and access to all six mounted macOS folders. A favorite card could disappear until the filter was toggled. Actual resource changes after reboot and the assistant require real-host validation; notification delivery was later confirmed on 2.8.1. The 2.5.3 installation was confirmed on two Ubuntu computers; deletion of a legacy backup was confirmed on the home computer.
 
 **2.5.3:** A real host reported that a complete legacy backup with additional configuration and version files was incorrectly rejected by 2.5.2. Regression fixtures reproduce the two VM backups and a separate GNOME backup, checking safe deletion in the temporary test directory only. Real-host deletion of the legacy backup was subsequently confirmed on the home computer.
 
@@ -38,9 +40,11 @@ This remains an experimental manager for an existing authorized WSM installation
 
 ## Español
 
-**2.8.1:** Las pruebas reproducen las estrellas sin reconstruir las tarjetas, los estados confirmados del interruptor, recursos con el servicio conectado/desconectado, notificación de prueba y la secuencia de reinicio con sus fallos. El reinicio se simula; no se arranca una VM real durante las pruebas. Pendiente confirmar la corrección en el equipo real.
+**2.8.2:** Las pruebas sin conexión cubren intervalos, consultas concurrentes manuales/automáticas, fallos, indicador y preferencias. Las pruebas GTK ejercitan las dos vistas del catálogo, ventanas de actualización, reinicio del gestor, Ayuda, Acerca de y atajos. No se modifica una VM ni el permiso de atajos de GNOME durante las pruebas. Pendiente verificación real de 2.8.2.
 
-**2.8.0:** El mantenedor confirmó el catálogo en 4K, las favoritas en Resumen y el acceso a las seis carpetas montadas de macOS. Una tarjeta podía desaparecer al marcar la estrella hasta alternar el filtro. Queda validar los avisos nativos, cambios reales de recursos tras reiniciar y asistente. Se confirmó la instalación 2.5.3 en dos equipos Ubuntu y el borrado de una copia antigua en el equipo de casa.
+**2.8.1:** Las pruebas reproducen las estrellas sin reconstruir las tarjetas, los estados confirmados del interruptor, recursos con el servicio conectado/desconectado, notificación de prueba y la secuencia de reinicio con sus fallos. El reinicio se simula; no se arranca una VM real durante las pruebas. El mantenedor confirmó la actualización integrada 2.8.0 → 2.8.1, el aviso nativo de GNOME y ambas vistas del filtro. Queda validar el reinicio real de la VM y los recursos tras reiniciar.
+
+**2.8.0:** El mantenedor confirmó el catálogo en 4K, las favoritas en Resumen y el acceso a las seis carpetas montadas de macOS. Una tarjeta podía desaparecer al marcar la estrella hasta alternar el filtro. Queda validar los cambios reales de recursos tras reiniciar y el asistente; los avisos nativos se confirmaron después en 2.8.1. Se confirmó la instalación 2.5.3 en dos equipos Ubuntu y el borrado de una copia antigua en el equipo de casa.
 
 **2.5.3:** En un equipo real, la 2.5.2 rechazó una copia completa antigua por contener también configuración y archivos de versión. Las pruebas reproducen las dos copias de VM y una copia independiente de GNOME; el borrado de prueba se realiza únicamente en un directorio temporal. Posteriormente se confirmó el borrado de la copia antigua en el equipo de casa.
 

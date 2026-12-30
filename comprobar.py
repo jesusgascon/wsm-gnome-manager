@@ -109,6 +109,66 @@ for release,err in ((dict(version=newer,notes={'es':'Prueba','en':'Test'}),None)
  assert tr('Revertir') in labels
  dlg.destroy()
 w.updater.previous=original_previous
+# Background checks never open a dialog or install, and a manual click
+# during an in-flight check reuses that request.
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from escritorio import DesktopPreferences
+from actualizaciones import UpdateMonitor
+import time
+with TemporaryDirectory() as temp:
+ old_prefs,old_settings,old_monitor=w.desktop_prefs,w.desktop_settings,w.update_monitor
+ w.desktop_prefs=DesktopPreferences(dict(root='test'),Path(temp)/'prefs')
+ w.desktop_settings=w.desktop_prefs.load()
+ w.update_monitor=UpdateMonitor(60,time.monotonic()-10)
+ callbacks=[]
+ with patch('gestor.worker',side_effect=lambda fn,done:callbacks.append(done)), patch.object(w,'update_dialog') as dialog, patch.object(w.updater,'install') as install:
+  w.auto_update_tick()
+  assert len(callbacks)==1 and w.update_monitor.pending
+  w.auto_update_tick()
+  assert len(callbacks)==1
+  callbacks.pop()(dict(version=newer,notes={'es':'Prueba','en':'Test'}),None)
+  assert newer in w.update_button.get_label()
+  assert w.update_button.has_css_class('suggested-action')
+  dialog.assert_not_called()
+  w.check_updates()
+  w.check_updates()
+  assert len(callbacks)==1
+  callbacks.pop()(None,'offline')
+  dialog.assert_called_once_with(None,'offline')
+  assert newer in w.update_button.get_label()
+  assert w.update_monitor.failed
+  w.update_interval.set_selected(0)
+  assert w.desktop_prefs.load()['update_interval']==0
+  w.auto_update_tick()
+  assert not callbacks
+  w.check_updates()
+  callbacks.pop()(dict(version=VERSION,notes={'es':'Prueba','en':'Test'}),None)
+  assert w.update_button.get_label()==tr('Actualizar')
+  assert not w.update_button.has_css_class('suggested-action')
+  install.assert_not_called()
+ w.update_interval.set_selected(2)
+ w.desktop_prefs,w.desktop_settings,w.update_monitor=old_prefs,old_settings,old_monitor
+ w.paint_update_status()
+# Help document/website actions do not require a live WSM installation.
+assert w.stack.get_child_by_name(tr('Ayuda')) is not None
+with patch.object(m,'check',side_effect=RuntimeError('offline')),patch.object(Gio.AppInfo,'launch_default_for_uri') as launch:
+ w.open_help_document('GUIA.md')
+ assert launch.call_args.args[0].endswith('/GUIA.md')
+ w.open_help_url('issues')
+ assert launch.call_args.args[0]=='https://github.com/jesusgascon/wsm-gnome-manager/issues'
+ w.open_help_document('../other')
+ assert launch.call_count==2
+about=w.about_dialog()
+assert any(isinstance(v,Gtk.Label) and VERSION in v.get_label() for v in descendants(about.get_content()))
+assert tr('Ver licencia') in [v.get_label() for v in descendants(about.get_content()) if isinstance(v,Gtk.Button)]
+about.destroy()
+keyboard=w.keyboard_help()
+assert isinstance(keyboard,Adw.Window)
+keys=[v.get_label() for v in descendants(keyboard.get_content()) if isinstance(v,Gtk.Label)]
+assert 'Super + Esc' in keys and 'Ctrl + Alt + G' in keys
+keyboard.destroy()
+
 # Exercise the backup delete UI with synthetic selection and no real deletion.
 from unittest.mock import patch
 saved_copies = w.copies
@@ -187,6 +247,7 @@ with TemporaryDirectory() as temp:
   assert 'com.example.favorite' in w.desktop_prefs.load()['favorites']
   assert 'com.example.favorite' in w.quick_buttons
   w.favorites_filter.set_active(True)
+  assert w.favorites_filter.get_active() and not w.all_filter.get_active()
   assert 'com.example.other' not in w.favorite_buttons
   w.favorite_buttons['com.example.favorite'].emit('clicked')
   assert not w.quick_buttons
@@ -196,7 +257,8 @@ with TemporaryDirectory() as temp:
     break
    GLib.MainContext.default().iteration(False)
   assert 'com.example.favorite' not in w.favorite_buttons
-  w.favorites_filter.set_active(False)
+  w.all_filter.set_active(True)
+  assert w.all_filter.get_active() and not w.favorites_filter.get_active()
   assert set(w.favorite_buttons)==before
   assert w.favorite_buttons['com.example.favorite'].get_icon_name()=='non-starred-symbolic'
  w.desktop_prefs,w.desktop_settings,w.found=old_prefs,old_settings,old_found
@@ -278,14 +340,26 @@ for key in list(w.cards)[:1]:
  w.launches.clear()
  w.paint_launch(key)
  assert not w.cards[key][1].get_spinning()
-if w.stack.get_pages().get_n_items()!=5:raise RuntimeError('No se pudieron crear las cinco páginas')
-for i in range(5):w.stack.set_visible_child(w.stack.get_pages().get_item(i).get_child())
+if w.stack.get_pages().get_n_items()!=6:raise RuntimeError('No se pudieron crear las seis páginas')
+for i in range(6):w.stack.set_visible_child(w.stack.get_pages().get_item(i).get_child())
 w.result("Configuración","Ajustes guardados",None)
 w.result("Verificación",None,"Prueba de error\nDetalles de prueba")
 w.result("Diagnosticando","Prueba de informe",None)
 w.visual_report("",[dict(repo="WSM",branch="linux-port",state="same",detail="",local="abc",remote="abc",link="https://github.com")])
 w.visual_report("","[ok  ] KVM  ready")
+# The prepared-version dialog is larger, does not actually restart in tests,
+# and can reopen from the header after being dismissed.
+ready=w.update_finished(newer,None)
+assert w.update_restart_required and ready is w.ready_window
+assert w.update_button.get_label()==tr('Reiniciar gestor')
+assert not w.body.get_sensitive()
+ready.close()
+assert w.ready_window is None
+w.check_updates()
+assert w.ready_window is not None
+assert tr('Reiniciar gestor') in [v.get_label() for v in descendants(w.ready_window.get_content()) if isinstance(v,Gtk.Button)]
+w.ready_window.close()
 for win in list(app.get_windows()):
  if win != w:win.destroy()
 w.destroy()
-print('Comprobación de las cinco pestañas superada.')
+print('Comprobación de las seis pestañas superada.')

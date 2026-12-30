@@ -14,8 +14,8 @@ except (ValueError, ImportError):
     DesktopAppInfo = Gio.DesktopAppInfo
 import motor as m
 from archivos import MacFiles, FOLDERS, MountBusy
-from actualizaciones import ManagerUpdate, VERSION, check_channel, version_key
-from escritorio import DesktopPreferences, PROFILES, resource_profiles, host_capacity, notification_command, sharing_check
+from actualizaciones import ManagerUpdate, UpdateMonitor, REPO, VERSION, check_channel, version_key
+from escritorio import DesktopPreferences, PROFILES, resource_profiles, host_capacity, notification_command, sharing_check, UPDATE_INTERVALS
 P = m.P
 
 def box(vertical=True, space=12):
@@ -71,6 +71,12 @@ class Window(Adw.ApplicationWindow):
         self.updater = ManagerUpdate(m.perfil)
         self.desktop_prefs = DesktopPreferences(m.perfil)
         self.desktop_settings = self.desktop_prefs.load()
+        self.update_monitor = UpdateMonitor(self.desktop_settings['update_interval'], time.monotonic())
+        self.update_wants_dialog = False
+        self.update_closed = False
+        self.update_interval_sync = False
+        self.prepared_version = None
+        self.ready_window = None
         self.profile_options = {}
         self.profile_sync = False
         self.cfg_generation = 0
@@ -153,9 +159,16 @@ class Window(Adw.ApplicationWindow):
         apps.append(self.explore)
         self.scanlabel = label(tr('Última lista guardada') if self.found else tr('Catálogo básico de WSM'), 'dim-label')
         apps.append(self.scanlabel)
-        self.favorites_filter = Gtk.ToggleButton(label=tr('Solo favoritas'), valign=Gtk.Align.CENTER)
+        filters=box(False,12)
+        self.all_filter=Gtk.CheckButton(label=tr('Todas'),valign=Gtk.Align.CENTER)
+        self.favorites_filter=Gtk.CheckButton(label=tr('Solo favoritas'),valign=Gtk.Align.CENTER)
+        self.favorites_filter.set_group(self.all_filter)
+        self.all_filter.set_active(True)
+        self.all_filter.set_tooltip_text(tr('Mostrar todas las aplicaciones del catálogo.'))
         self.favorites_filter.set_tooltip_text(tr('Mostrar únicamente las aplicaciones marcadas como favoritas.'))
-        controls.prepend(self.favorites_filter)
+        filters.append(self.all_filter)
+        filters.append(self.favorites_filter)
+        controls.prepend(filters)
         self.applist = box()
         apps.append(self.applist)
         self.favorites_filter.connect('toggled', lambda *_: self.listapps())
@@ -185,6 +198,14 @@ class Window(Adw.ApplicationWindow):
             button(tr('Enviar prueba'), self.test_notification))
         row(desktop, tr('Asistente de archivos compartidos'), tr('Comprueba la conexión y propone acciones seguras.'),
             button(tr('Abrir asistente'), self.open_assistant))
+        updates = group(prefs,tr('Actualizaciones del gestor'))
+        intervals = [tr('Desactivada'), tr('Cada 30 minutos'), tr('Cada hora'), tr('Cada 6 horas'), tr('Cada 24 horas')]
+        self.update_interval = Gtk.DropDown.new_from_strings(intervals)
+        self.update_interval.set_valign(Gtk.Align.CENTER)
+        self.update_interval.set_selected(UPDATE_INTERVALS.index(self.desktop_settings['update_interval']))
+        row(updates,tr('Comprobación automática'),tr('Solo busca versiones mientras el gestor está abierto. No instala nada.'),self.update_interval)
+        self.update_interval.connect('notify::selected',self.change_update_interval)
+        self.update_status_row = row(updates,tr('Estado del canal estable'),tr('Todavía no se ha consultado GitHub.'),button(tr('Comprobar'),self.check_updates))
         self.share_controls(prefs)
         self.reverse_controls(prefs)
         prefs.append(label(tr('Recursos de macOS'), 'title-1'))
@@ -260,6 +281,8 @@ class Window(Adw.ApplicationWindow):
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
             row(g, name, desc, button(tr('Abrir'), fn))
+        self.build_help()
+        self.paint_update_status()
         self.refresh()
         GLib.timeout_add_seconds(5, self.poll)
         if not getattr(self, 'testing', False):
@@ -267,6 +290,136 @@ class Window(Adw.ApplicationWindow):
             self.stack.connect('notify::visible-child', self.read_share)
             GLib.timeout_add_seconds(5, self.auto_scan)
             GLib.timeout_add_seconds(8, self.reverse_tick)
+            GLib.timeout_add_seconds(5, self.initial_update_check)
+            GLib.timeout_add_seconds(30, self.auto_update_tick)
+
+    def build_help(self):
+        help_page=self.page(tr('Ayuda'))
+        help_page.append(label(tr('Ayuda y documentación'),'title-1'))
+        g=group(help_page,tr('Primeros pasos'))
+        row(g,tr('Guía de uso'),tr('Instalación, aplicaciones, recursos, copias y actualizaciones.'),
+            button(tr('Abrir guía'),lambda:self.open_help_document('GUIA.md' if idioma.active=='es' else 'README.md')))
+        row(g,tr('Actualizaciones del gestor'),tr('Consulta el canal estable, instala o vuelve a una versión anterior.'),
+            button(tr('Abrir'),self.check_updates))
+        row(g,tr('Archivos compartidos'),tr('Comprueba la conexión, identidad SSH y acceso a carpetas.'),
+            button(tr('Abrir asistente'),self.open_assistant))
+        row(g,tr('Permisos de macOS'),tr('Consulta los pasos para acceder a las carpetas protegidas.'),
+            button(tr('Ayuda de permisos'),self.reverse_help))
+        row(g,tr('Teclado y atajos'),tr('Qué significa el aviso de GNOME y cómo recuperar los atajos de Ubuntu.'),
+            button(tr('Ver atajos'),self.keyboard_help))
+        g=group(help_page,tr('Resolución de problemas'))
+        row(g,tr('Diagnóstico de WSM'),tr('Ejecuta la comprobación del entorno virtual.'),
+            button(tr('Abrir'),lambda:self.task(tr('Diagnosticando'),lambda:m.run(m.binario,'doctor',ok=(0,1)))))
+        row(g,tr('Historial de cambios'),tr('Consulta las novedades de las versiones del gestor.'),
+            button(tr('Abrir'),lambda:self.open_help_document('CHANGELOG.md')))
+        row(g,tr('Informar de un problema'),tr('Abre GitHub Issues. Revisa los datos privados antes de compartir registros.'),
+            button(tr('Abrir GitHub'),lambda:self.open_help_url('issues')))
+        g=group(help_page,tr('Acerca de'))
+        about=row(g,'WSM GNOME Manager',tr('Versión instalada: ')+VERSION,
+                  button(tr('Acerca de'),self.about_dialog))
+        icon=Gtk.Image.new_from_file(str(P(__file__).with_name('docs')/'gestor.png'))
+        icon.set_pixel_size(44)
+        about.add_prefix(icon)
+        row(g,tr('Licencia y seguridad'),tr('Consulta la licencia MIT y las recomendaciones de seguridad.'),
+            button(tr('Seguridad'),lambda:self.open_help_document('SECURITY.md')))
+
+    def keyboard_help(self):
+        heading=tr('Teclado y atajos')
+        win=Adw.Window(transient_for=self,modal=True,title=heading,**self.dialog_size(680,550))
+        outer=box(space=0)
+        win.set_content(outer)
+        bar=Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(bar)
+        scroll=Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body=box(space=16)
+        scroll.set_child(body)
+        for side in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+side)(20)
+        self.update_hero(body,'input-keyboard-symbolic','accent',tr('Atajos en macOS y Ubuntu'),
+                         tr('El aviso de Reims-vGPU procede de GNOME bajo Wayland.'))
+        g=group(body,tr('Permitir inhibir los atajos'))
+        row(g,tr('Permitir'),tr('Concede los atajos a macOS mientras su ventana tenga el foco.'))
+        row(g,tr('Denegar'),tr('GNOME conserva sus atajos; algunas combinaciones de macOS pueden fallar.'))
+        g=group(body,tr('Recuperar el teclado'))
+        row(g,'Super + Esc',tr('Restaurar los atajos de GNOME.'))
+        row(g,'Ctrl + Alt + G',tr('Liberar o recuperar el teclado en el escritorio de WSM para Linux.'))
+        row(g,'Super (⌘)',tr('Tecla Comando en el escritorio completo de macOS; en modo apps se usa Ctrl.'))
+        g=group(body,tr('Seguridad'))
+        row(g,tr('Permiso por aplicación'),tr('Si Reims-vGPU aparece en Ajustes de Ubuntu → Aplicaciones, revisa allí el permiso. El gestor no lo concede automáticamente.'))
+        row(g,tr('Apagado seguro'),tr('No cierres a la fuerza la ventana del escritorio GPU: usa Apagar en el gestor o el menú de macOS.'))
+        buttons=box(False,10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        buttons.append(button(tr('Cerrar'),win.close))
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
+        win.present()
+        return win
+
+    def open_help_document(self, name):
+        if name not in ('GUIA.md','README.md','CHANGELOG.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md'):
+            return
+        try:
+            path=P(__file__).resolve().with_name(name)
+            if not path.is_file():
+                raise FileNotFoundError(tr('No se encuentra el documento local.'))
+            Gio.AppInfo.launch_default_for_uri(path.as_uri(),None)
+        except Exception as e:
+            self.report('Error',e)
+
+    def open_help_url(self, section=''):
+        if section not in ('','issues','releases'):
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri('https://github.com/'+REPO+('/'+section if section else ''),None)
+        except Exception as e:
+            self.report('Error',e)
+
+    def about_dialog(self):
+        heading=tr('Acerca de')
+        win=Adw.Window(transient_for=self,modal=True,title=heading,**self.dialog_size(600,485))
+        outer=box(space=0)
+        win.set_content(outer)
+        bar=Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(bar)
+        scroll=Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body=box(space=16)
+        scroll.set_child(body)
+        for side in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+side)(20)
+        icon=Gtk.Image.new_from_file(str(P(__file__).with_name('docs')/'gestor.png'))
+        icon.set_pixel_size(96)
+        body.append(icon)
+        name=label('WSM GNOME Manager','title-1')
+        name.set_halign(Gtk.Align.CENTER)
+        body.append(name)
+        version=label(tr('Versión')+' '+VERSION,'dim-label')
+        version.set_halign(Gtk.Align.CENTER)
+        body.append(version)
+        description=label(tr('Gestor independiente para una instalación existente de WSM en Linux. Interfaz GTK 4 y Libadwaita.'))
+        description.set_justify(Gtk.Justification.CENTER)
+        description.set_halign(Gtk.Align.CENTER)
+        body.append(description)
+        g=group(body,tr('Proyecto'))
+        row(g,tr('Código fuente'), 'jesusgascon/wsm-gnome-manager',button(tr('Abrir GitHub'),self.open_help_url))
+        row(g,tr('Licencia MIT'), '© 2026 WSM GNOME Manager contributors',button(tr('Ver licencia'),lambda:self.open_help_document('LICENSE')))
+        row(g,tr('Créditos y software de terceros'),tr('Componentes, autores y licencias.'),button(tr('Abrir'),lambda:self.open_help_document('THIRD_PARTY_NOTICES.md')))
+        buttons=box(False,10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        buttons.append(button(tr('Cerrar'),win.close))
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
+        win.present()
+        return win
 
     def update_operation(self, title, action):
         if self.scanning or self.launches:
@@ -274,16 +427,129 @@ class Window(Adw.ApplicationWindow):
             return
         self.task(title,action,check=False,finish=self.update_finished)
 
-    def check_updates(self):
+    def change_update_interval(self, widget, *_):
+        if self.update_interval_sync:
+            return
+        selected = widget.get_selected()
+        if selected >= len(UPDATE_INTERVALS):
+            return
+        try:
+            self.desktop_settings = self.desktop_prefs.save(dict(self.desktop_settings,update_interval=UPDATE_INTERVALS[selected]))
+        except (OSError, RuntimeError, ValueError) as e:
+            self.update_interval_sync = True
+            try:
+                widget.set_selected(UPDATE_INTERVALS.index(self.desktop_settings['update_interval']))
+            finally:
+                self.update_interval_sync = False
+            self.report('Error', e)
+            return
+        self.update_monitor.change_interval(self.desktop_settings['update_interval'],time.monotonic())
+        self.paint_update_status()
+
+    def update_status_text(self):
+        monitor = self.update_monitor
+        if monitor.pending:
+            return tr('Consultando GitHub…')
+        if monitor.failed:
+            status = tr('No se pudo consultar GitHub.')
+            if monitor.available:
+                status += ' '+tr('Última versión detectada: ')+monitor.available
+        elif monitor.available:
+            status = tr('Nueva versión disponible: ')+monitor.available
+        elif monitor.checked is not None:
+            status = tr('El gestor está actualizado')
+        else:
+            status = tr('Todavía no se ha consultado GitHub.')
+        if monitor.checked is not None:
+            status += ' · '+tr('Última comprobación correcta: ')+time.strftime('%d/%m/%Y %H:%M',time.localtime(monitor.checked))
+        return status
+
+    def paint_update_status(self):
         if self.update_restart_required:
             return
-        self.task(tr('Buscando actualizaciones'), check_channel, check=False,
-                  finish=lambda data,err:self.update_dialog(data,err))
+        monitor=self.update_monitor
+        self.update_button.set_label(tr('Actualizar a ')+monitor.available if monitor.available else tr('Actualizar'))
+        self.update_button.set_tooltip_text(self.update_status_text())
+        if monitor.available:
+            self.update_button.add_css_class('suggested-action')
+        else:
+            self.update_button.remove_css_class('suggested-action')
+        self.update_status_row.set_subtitle(GLib.markup_escape_text(self.update_status_text()))
+
+    def initial_update_check(self):
+        self.auto_update_tick()
+        return False
+
+    def auto_update_tick(self):
+        if self.update_closed or self.update_restart_required:
+            return False
+        if not self.busy and not self.rev_auto_busy:
+            self.start_update_check(False)
+        return True
+
+    def check_updates(self):
+        if self.update_restart_required:
+            if self.prepared_version is not None:
+                self.show_update_ready(self.prepared_version)
+            return
+        if self.busy or self.rev_auto_busy:
+            self.toast(tr('Espera a que termine la operación antes de continuar.'))
+            return
+        self.start_update_check(True)
+
+    def start_update_check(self, manual):
+        if self.update_closed or self.update_restart_required:
+            return
+        if manual:
+            self.update_wants_dialog = True
+        if not self.update_monitor.begin(time.monotonic(),manual):
+            return
+        self.paint_update_status()
+        def done(data,err):
+            if self.update_closed or self.update_restart_required:
+                return False
+            self.update_monitor.finish(data,err,time.monotonic(),time.time())
+            self.paint_update_status()
+            show,self.update_wants_dialog=self.update_wants_dialog,False
+            if show:
+                self.update_dialog(data,err)
+            return False
+        worker(check_channel,done)
+
+    def dialog_size(self, width, height):
+        # GTK monitor geometry is in logical pixels; cap the dialog on small displays.
+        surface=self.get_surface()
+        if surface is not None:
+            monitor=self.get_display().get_monitor_at_surface(surface)
+            if monitor is not None:
+                rect=monitor.get_geometry()
+                width=min(width,max(320,rect.width-80))
+                height=min(height,max(300,rect.height-110))
+        return dict(default_width=width,default_height=height)
+
+    def update_hero(self, parent, icon_name, style, heading, detail):
+        hero=box(False,16)
+        hero.set_margin_top(6)
+        icon=Gtk.Image.new_from_icon_name(icon_name)
+        icon.set_pixel_size(52)
+        icon.add_css_class(style)
+        hero.append(icon)
+        words=box(space=5)
+        words.set_hexpand(True)
+        title=label(heading,'title-1')
+        title.set_selectable(False)
+        words.append(title)
+        subtitle=label(detail,'dim-label')
+        subtitle.set_selectable(False)
+        words.append(subtitle)
+        hero.append(words)
+        parent.append(hero)
+        return hero
 
     def update_dialog(self, release, error=None):
         heading = tr('Actualizaciones del gestor')
-        win = Adw.Window(transient_for=self, modal=True, default_width=620,
-                         default_height=460, title=heading)
+        win = Adw.Window(transient_for=self, modal=True, title=heading,
+                         **self.dialog_size(800,610))
         outer = box(space=0)
         win.set_content(outer)
         header = Adw.HeaderBar()
@@ -295,6 +561,11 @@ class Window(Adw.ApplicationWindow):
         scroll.set_child(body)
         for side in ('start','end','top','bottom'):
             getattr(body,'set_margin_'+side)(20)
+        newer=not error and version_key(release['version'])>version_key(VERSION)
+        self.update_hero(body,'dialog-warning-symbolic' if error else 'software-update-available-symbolic' if newer else 'emblem-ok-symbolic',
+                         'warning' if error else 'accent' if newer else 'success',
+                         tr('Consulta no disponible') if error else tr('Nueva versión disponible') if newer else tr('El gestor está actualizado'),
+                         tr('Revisa la conexión y vuelve a comprobar.') if error else (VERSION+' → '+release['version']) if newer else VERSION)
         g = group(body,tr('Versión del gestor'))
         row(g,tr('Instalada'),VERSION)
         if error:
@@ -311,7 +582,7 @@ class Window(Adw.ApplicationWindow):
                     VERSION+' → '+latest+'\n'+tr('Se verificará el paquete y se conservará la versión anterior. Desconecta ~/Mac antes de continuar. No se actualizará WSM ni macOS.'),
                     lambda:self.update_operation(tr('Descargando, verificando e instalando'),lambda:self.updater.install(release)))
             action=button(tr('Instalar'),install,'suggested-action') if newer else None
-            r=row(g,tr('Disponible en GitHub') if newer else tr('El gestor está actualizado'),latest,action)
+            r=row(g,tr('Disponible en GitHub') if newer else tr('Versión en GitHub'),latest,action)
             icon=Gtk.Image.new_from_icon_name('software-update-available-symbolic' if newer else 'emblem-ok-symbolic')
             icon.add_css_class('accent' if newer else 'success')
             r.add_prefix(icon)
@@ -335,6 +606,9 @@ class Window(Adw.ApplicationWindow):
             row(g,tr('Volver a una versión anterior'),tr('No restaura ni modifica la máquina virtual.'),button(tr('Revertir'),rollback))
         else:
             row(g,tr('No hay versiones anteriores compatibles'),tr('Se conservarán las instalaciones futuras.'))
+        status=label(self.update_status_text(),'dim-label')
+        status.set_selectable(False)
+        body.append(status)
         footer=label(tr('Canal estable de GitHub · La instalación requiere confirmación. No se ejecuta sudo.'),'dim-label')
         footer.set_selectable(False)
         body.append(footer)
@@ -347,7 +621,7 @@ class Window(Adw.ApplicationWindow):
             win.close()
             self.check_updates()
         buttons.append(button(tr('Comprobar de nuevo'),recheck))
-        close=button(tr('Cerrar'),win.close,'suggested-action')
+        close=button(tr('Cerrar'),win.close)
         buttons.append(close)
         outer.append(Gtk.Separator())
         outer.append(buttons)
@@ -361,25 +635,47 @@ class Window(Adw.ApplicationWindow):
             return
         self.update_restart_required=True
         self.body.set_sensitive(False)
-        self.update_button.set_sensitive(False)
+        self.prepared_version=version
+        self.update_button.set_sensitive(True)
+        self.update_button.set_label(tr('Reiniciar gestor'))
+        self.update_button.set_tooltip_text(tr('Versión preparada. Reinicia el gestor.'))
+        self.update_button.add_css_class('suggested-action')
         self.refresh_button.set_sensitive(False)
         self.notice.set_label(tr('Versión preparada. Reinicia el gestor.')+' '+version)
+        return self.show_update_ready(version)
+
+    def show_update_ready(self,version):
+        if self.ready_window is not None:
+            self.ready_window.present()
+            return self.ready_window
         heading=tr('Versión del gestor preparada')
-        win=Adw.Window(transient_for=self,modal=True,default_width=490,title=heading)
+        win=Adw.Window(transient_for=self,modal=True,title=heading,**self.dialog_size(650,430))
+        self.ready_window=win
+        def closed(*_):
+            self.ready_window=None
+            return False
+        win.connect('close-request',closed)
         body=box(space=14)
         outer=box(space=0)
         win.set_content(outer)
         bar=Adw.HeaderBar()
         bar.set_title_widget(Adw.WindowTitle(title=heading))
         outer.append(bar)
-        outer.append(body)
         for side in ('start','end','top','bottom'):
             getattr(body,'set_margin_'+side)(20)
-        icon=Gtk.Image.new_from_icon_name('emblem-ok-symbolic')
-        icon.set_pixel_size(42)
-        icon.add_css_class('success')
-        body.append(icon)
-        msg=label(version+' · '+tr('El lanzador se ha actualizado. Cierra y vuelve a abrir el gestor para usar esta versión.'))
+        scroll=Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        scroll.set_child(body)
+        self.update_hero(body,'emblem-ok-symbolic','success',tr('Gestor listo para reiniciar'),VERSION+' → '+version)
+        group_status=group(body,tr('Preparación completada'))
+        for title,sub in [(tr('Lanzador actualizado'),tr('La nueva versión se abrirá desde GNOME.')),
+                          (tr('Máquina virtual intacta'),tr('El cambio solo afecta al gestor.')),
+                          (tr('Versión anterior conservada'),tr('Puedes volver a ella desde Actualizaciones.'))]:
+            item=row(group_status,title,sub)
+            check=Gtk.Image.new_from_icon_name('emblem-ok-symbolic')
+            check.add_css_class('success')
+            item.add_prefix(check)
+        msg=label(tr('Reinicia el gestor para utilizar la versión preparada. macOS no se reiniciará.'),'dim-label')
         msg.set_selectable(False)
         body.append(msg)
         def restart():
@@ -403,8 +699,13 @@ class Window(Adw.ApplicationWindow):
         buttons.set_halign(Gtk.Align.END)
         buttons.append(button(tr('Cerrar gestor'),lambda:(win.close(),self.get_application().quit())))
         buttons.append(button(tr('Reiniciar gestor'),restart,'suggested-action'))
-        body.append(buttons)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
         win.present()
+        return win
 
     def share_controls(self, prefs):
         g = group(prefs, tr('Archivos compartidos · Ubuntu → macOS'))
@@ -1062,7 +1363,10 @@ class Window(Adw.ApplicationWindow):
     def close_check(self, *_):
         if self.busy or self.rev_auto_busy:
             self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
-        return self.busy or self.rev_auto_busy
+        blocked=self.busy or self.rev_auto_busy
+        if not blocked:
+            self.update_closed=True
+        return blocked
 
     def confirm(self, title, msg, fn, destructive=False):
         modern = hasattr(Adw, 'AlertDialog')

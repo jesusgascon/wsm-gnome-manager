@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.8.1 (experimental project).** Refines the 2.8.0 desktop features, fixes favorite cards, adds a confirmed file-sharing switch, clarifies resource availability and introduces a VM restart with a selectable boot mode. The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
+**Version 2.8.2 (experimental project).** Adds optional automatic version checks with a clear header indicator, improved update dialogs, explicit All/Favorites only filters, and a Help page with About and keyboard guidance. The integrated update from 2.8.0 to 2.8.1 and GNOME test notification were confirmed on Ubuntu 26.04. See [validation and limitations](docs/VALIDATION.md).
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -29,6 +29,7 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 | Settings | Choose the UI language, resource profiles and notifications; configure guest CPU, memory and resolution, and use the file sharing assistant in both directions. |
 | Backups | Copy an offline VM, check five hashes and two QCOW2 images, restore a trusted local copy or delete a selected backup after verifying another. |
 | Tools | Check and install manager updates, roll back, read diagnostics, open logs and compare upstream source revisions. |
+| Help | Open the installed guide, keyboard and permissions help, sharing assistant, changelog, diagnostics, GitHub Issues and About. |
 
 ## Install
 
@@ -60,6 +61,8 @@ The installer requires a mounted filesystem with a readable UUID, an executable 
 ## Integrated manager updates (2.5.0 and later)
 
 - **Update** in the header or **Tools → Manager updates** checks the stable GitHub channel. **Refresh data** updates the local status instead.
+- In **Settings → Manager updates**, choose automatic checks every 30 minutes, 1 hour (default), 6 hours, 24 hours or never. The first automatic check is shortly after opening; checks run in the background only while the manager is open. If a newer version is known, the header highlights **Update to VERSION**. It does not open a dialog or install automatically. A failed check is indicated separately and does not erase the last known available version. Manual checks remain available.
+- The update and restart dialogs use a larger logical size adjusted to the current monitor. If the restart dialog is dismissed after installation or rollback, the header retains **Restart manager**. This only restarts the manager.
 - If a newer version is available, review its notes and click **Install**. Confirm explicitly. The manager downloads an exact commit ZIP, validates SHA-256 for the listed files, runs offline tests and a GTK smoke check, and prepares a separate version directory. Only after these checks is the GNOME launcher replaced atomically.
 - Disconnect `~/Mac` first in Settings → File sharing · macOS → Ubuntu. Sharing Ubuntu files with macOS is a separate setting; there is no need to change it for a manager update. The operation never runs sudo, reinstalls WSM, modifies macOS or stops the VM. Restart the manager when prompted.
 - The previous compatible installations remain on disk. Select a version under **Rollback** and confirm. This also works if GitHub is unavailable; versions and local profiles must match. It only changes which manager GNOME opens.
@@ -70,7 +73,7 @@ If a newly announced release is not displayed immediately, compare the installed
 
 ## Desktop experience (2.8.x)
 
-- **Favorites:** star a card in Applications (the card stays in place and the star updates immediately), use the Favorites only filter, or launch favorites that already have a GNOME launcher from Overview. Removing a launcher does not delete the favorite; restore or register it explicitly from Applications. Favorites and notification preferences are stored per detected WSM installation, independently of the manager version.
+- **Favorites:** star a card in Applications (the card stays in place and the star updates immediately), select **All** or **Favorites only** using the mutually exclusive filters, or launch favorites that already have a GNOME launcher from Overview. Removing a launcher does not delete the favorite; restore or register it explicitly from Applications. Favorites, notification and update-check preferences are stored per detected WSM installation, independently of the manager version.
 - **Performance profiles:** open Settings, read the resource limits from WSM, and choose Economy, Balanced or Maximum. These are CPU/RAM suggestions based on host CPU affinity, total RAM and WSM's reported limits. They reserve at least 4 GiB or a quarter of host RAM, whichever is greater, when possible. Available RAM changes with other workloads; check Overview before saving. Profiles leave resolution unchanged and require explicit **Save changes**. Saved VM settings apply on the next boot. These are not CPU power-management modes or GPU acceleration modes.
 - **GNOME notifications:** enable or disable in Settings. Explicit backups, restores, deletions, manual file connections/disconnections and manager installation/rollback generate generic completion/failure notifications without paths, filenames or private diagnostics. They require a running graphical notification service and optional `libnotify-bin`; in-app feedback remains available.
 - **File sharing assistant:** open Settings → Desktop experience → Open assistant. It checks WSM, dependencies, mount ownership, the local folder, SSH trust and the authenticated connection when possible. It offers context-specific actions (copy the installation command, register identity via the catalog, connect read-only, inspect folders and safely disconnect). It does not install dependencies, bypass SSH verification, grant macOS permissions, delete files or force unmounts. Ubuntu-to-macOS sharing still requires its separate explicit confirmation.
@@ -83,6 +86,14 @@ The WSM service must respond to read and save resources, but macOS itself does n
 In Overview, **Restart…** opens a boot-mode selector (window, fullscreen or apps). Save work and close shared files first. The manager disconnects its own Mac mount without forcing it, asks WSM to shut down the guest normally (keeping the service running), verifies the old VM has stopped and starts the chosen mode. It checks the new VM PID and WSM mode; guest applications may still be loading. If shutdown cannot be verified or the mount is busy, the new boot is not requested. Automatic read-only file connection, if enabled, may reconnect after boot.
 
 **Test GNOME notifications:** enable the switch and click **Send test** in Settings → Desktop experience. This sends a harmless notification, without touching the VM or backups. Check GNOME’s notification center and Do Not Disturb.
+
+### Help and desktop keyboard
+
+Open **Help → Keyboard and shortcuts** before launching the GPU desktop. GNOME on Wayland may ask whether Reims-vGPU can inhibit shortcuts. Allow only when you want the VM to receive host-reserved shortcuts while focused. **Super+Esc** restores GNOME shortcuts; the [WSM Linux port](https://github.com/kekurttel/WSM/tree/linux-port#everyday-use) documents **Ctrl+Alt+G** to release/recapture the keyboard. In the complete macOS desktop Super is Command; in individual app windows Ctrl acts as Command. If Reims appears in GNOME Settings → Apps, the per-app permission can be reviewed there. The manager does not change it. GNOME may ask again if the window is not recognized as a registered application.
+
+**Important:** the Linux port warns that closing the GPU desktop window can abruptly power off the VM. Use the manager's Shut down or the macOS Apple menu instead.
+
+The Help page links to installed local documents through the default document viewer and to GitHub when explicitly requested. About displays the manager version, licence and third-party credits.
 
 ## Bidirectional file sharing
 
@@ -98,7 +109,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Turn on the **macOS files** switch, then click **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.

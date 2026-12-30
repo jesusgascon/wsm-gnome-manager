@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.8.1, proyecto experimental.** Ajusta las funciones de escritorio de la 2.8.0, corrige las tarjetas favoritas y añade interruptor de archivos, estado de recursos y reinicio de la máquina con selección del modo. Probada la actualización integrada desde la 2.5.0 en Ubuntu 26.04 con macOS en marcha. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
+**Versión 2.8.2, proyecto experimental.** Añade comprobaciones automáticas opcionales de versiones, indicador en la cabecera, ventanas de actualización más visuales, filtros Todas/Solo favoritas y pestaña Ayuda con Acerca de y orientación sobre el teclado. Se confirmó la actualización integrada de 2.8.0 a 2.8.1 y la notificación nativa de prueba en Ubuntu 26.04. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -52,8 +52,9 @@ Busca **Mantenimiento WSM** en GNOME. En **Herramientas → Instalación WSM det
 ## Actualizaciones integradas del gestor (desde 2.5.0)
 
 1. Pulsa **Actualizar** en la cabecera o **Herramientas → Actualizaciones del gestor**. El botón **Refrescar datos** conserva la función de consultar el estado local.
+   En **Configuración → Actualizaciones del gestor**, elige una comprobación cada 30 minutos, 1 hora (predeterminada), 6 horas, 24 horas o desactivada. La primera consulta automática se realiza poco después de abrir el gestor; las demás solo mientras esté abierto. Si detecta una versión nueva, la cabecera destaca **Actualizar a VERSIÓN**. No abre ventanas ni instala automáticamente. Un fallo de red se muestra como fallo de consulta, conservando el último aviso conocido. Puedes comprobar manualmente en cualquier momento.
 2. Si hay una versión más reciente en el canal estable de GitHub, consulta las novedades, pulsa **Instalar** y confirma. El gestor descarga un ZIP de un commit concreto, verifica SHA-256, ejecuta las pruebas automatizadas y una prueba GTK. Prepara otra carpeta de versión y cambia el lanzador de GNOME de forma atómica únicamente después de las comprobaciones.
-3. Desconecta `~/Mac` antes de actualizar o revertir, desde Configuración → Archivos compartidos · macOS → Ubuntu. La compartición Ubuntu → macOS es independiente y no necesitas cambiarla para actualizar el gestor. No se ejecuta sudo, no se actualiza WSM ni macOS y no se apaga la máquina virtual. Reinicia el gestor cuando lo indique.
+3. Desconecta `~/Mac` antes de actualizar o revertir, desde Configuración → Archivos compartidos · macOS → Ubuntu. La compartición Ubuntu → macOS es independiente y no necesitas cambiarla para actualizar el gestor. No se ejecuta sudo, no se actualiza WSM ni macOS y no se apaga la máquina virtual. Reinicia el gestor cuando lo indique. Si cierras el aviso tras preparar una versión, la cabecera conserva el botón **Reiniciar gestor**. Las ventanas se adaptan al tamaño lógico de la pantalla.
 4. En **Reversión** selecciona una versión anterior compatible y confirma. Las carpetas anteriores se conservan; se comprueba que correspondan a la misma instalación WSM. La reversión también está disponible si GitHub no responde. Solo cambia el lanzador.
 5. El canal estable confía en el repositorio oficial y HTTPS. Las sumas se publican en el mismo repositorio y no tienen firma independiente. No se instalan automáticamente commits de desarrollo.
 
@@ -63,7 +64,7 @@ Si una versión recién publicada no aparece, compara la instalada con [el manif
 
 ## Experiencia de escritorio (2.8.x)
 
-- **Favoritas y acceso rápido:** pulsa la estrella de una tarjeta de Aplicaciones. La tarjeta permanece en su sitio y se actualiza la estrella de inmediato. Usa Solo favoritas para filtrar o Ver favoritas desde Resumen. Las favoritas con lanzador activo se pueden abrir desde Resumen. Retirar un lanzador no elimina la favorita; recupera o registra el acceso de forma explícita desde Aplicaciones. Las preferencias se conservan por instalación WSM entre versiones del gestor.
+- **Favoritas y acceso rápido:** pulsa la estrella de una tarjeta de Aplicaciones. La tarjeta permanece en su sitio y se actualiza la estrella de inmediato. Selecciona **Todas** o **Solo favoritas**; el control marcado indica el filtro activo. También puedes pulsar Ver favoritas desde Resumen. Las favoritas con lanzador activo se pueden abrir desde Resumen. Retirar un lanzador no elimina la favorita; recupera o registra el acceso de forma explícita desde Aplicaciones. Las preferencias se conservan por instalación WSM entre versiones del gestor.
 - **Perfiles de rendimiento:** en Configuración, lee los ajustes de WSM y elige Ahorro, Equilibrado o Máximo. Se calculan CPU y RAM según la afinidad de CPU, la memoria total del equipo y los límites que informa WSM. Se procura reservar al menos 4 GiB o una cuarta parte de la memoria total, lo que sea mayor. Comprueba la memoria libre en Resumen antes de guardar. La resolución se conserva. Pulsa Guardar cambios y confirma; se aplican en el siguiente arranque de macOS. No modifican el modo de energía de Ubuntu ni la GPU.
 - **Notificaciones nativas de GNOME:** el interruptor de Configuración permite activar o desactivar los avisos genéricos de copias, restauraciones, borrados, conexiones manuales y actualización/reversión del gestor. No incluyen nombres de archivos, rutas ni diagnósticos privados. Requieren el servicio de notificaciones de la sesión gráfica y, si falta, `sudo apt install libnotify-bin`. Los avisos internos del gestor siguen funcionando.
 - **Asistente de archivos compartidos:** abre Configuración → Experiencia de escritorio → Abrir asistente. Comprueba WSM, dependencias, identidad SSH, conexión autenticada, la carpeta local y el montaje. Ofrece acciones según el resultado: copiar el comando de dependencias, ir al catálogo para registrar identidad, conectar en solo lectura, comprobar carpetas o desconectar de forma segura. No activa permisos de macOS, no instala paquetes, no sustituye claves ni elimina archivos. La compartición Ubuntu → macOS mantiene su confirmación independiente.
@@ -76,6 +77,14 @@ El servicio de WSM debe responder para leer y guardar los recursos, pero macOS p
 En Resumen, **Reiniciar…** permite elegir el siguiente arranque: ventana, pantalla completa o modo apps. Guarda el trabajo y cierra los archivos compartidos. El gestor desmonta su propio montaje Mac sin forzarlo, solicita el apagado normal a WSM (manteniendo el servicio), verifica que la VM anterior se ha detenido y arranca el modo seleccionado. Comprueba el nuevo PID y el modo de WSM; las aplicaciones pueden seguir cargándose. Si no puede confirmar el apagado o el montaje está ocupado, no solicita otro arranque. La conexión automática de solo lectura, si estaba activada, puede reconectar tras el arranque.
 
 **Prueba de notificaciones:** activa el interruptor y pulsa **Enviar prueba** en Configuración → Experiencia de escritorio. Comprueba el centro de notificaciones y el modo No molestar de GNOME. No modifica la máquina ni las copias.
+
+### Ayuda, teclado y Acerca de
+
+En **Ayuda** puedes consultar la guía local, los permisos de archivos compartidos, el asistente, el diagnóstico, el historial y los enlaces a GitHub. **Acerca de** muestra la versión instalada, la licencia MIT y los créditos. La documentación local se abre con el visor predeterminado; no requiere que macOS esté encendido.
+
+En **Ayuda → Teclado y atajos** se explica el aviso «Permitir inhibir los atajos» de Reims-vGPU en GNOME/Wayland. Permite si quieres enviar a macOS los atajos reservados del escritorio mientras su ventana tenga el foco. **Super+Esc** restaura los atajos de GNOME. El [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port#everyday-use) documenta **Ctrl+Alt+G** para liberar o recuperar el teclado; Super equivale a Comando en escritorio completo y Ctrl en modo apps. Si Reims-vGPU aparece en Ajustes de Ubuntu → Aplicaciones, revisa el permiso por aplicación. El gestor no lo modifica. GNOME puede repetir la pregunta si no identifica el lanzador de la ventana.
+
+**Importante:** el puerto Linux advierte de que cerrar la ventana del escritorio GPU puede cortar la alimentación de macOS. Usa Apagar en el gestor o el menú de Apple.
 
 ## Archivos compartidos en ambas direcciones
 
@@ -91,7 +100,7 @@ Instala las dependencias opcionales si aún no las tienes:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 o 2.3.0 al instalar 2.8.1.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 o 2.3.0 al instalar 2.8.2.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Activa el interruptor **Archivos de macOS** y pulsa **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.

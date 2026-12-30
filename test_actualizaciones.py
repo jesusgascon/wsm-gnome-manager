@@ -9,7 +9,7 @@ from unittest.mock import patch
 import zipfile
 
 from actualizaciones import (ManagerUpdate, REQUIRED, TESTS, VERSION, manifest,
-                            stage_archive, desktop_bytes, download, version_key)
+                            stage_archive, desktop_bytes, download, version_key, UpdateMonitor)
 
 COMMIT='a'*40
 NEW='.'.join(map(str,(*version_key(VERSION)[:2],version_key(VERSION)[2]+1)))
@@ -30,6 +30,59 @@ def packed(payload,extra=()):
         for name,value in extra:
             archive.writestr(name,value)
     return output.getvalue()
+
+class Monitor(unittest.TestCase):
+    def test_initial_periodic_and_manual(self):
+        monitor=UpdateMonitor(60,10,current='2.8.2')
+        self.assertFalse(monitor.begin(14.99))
+        self.assertTrue(monitor.begin(15))
+        self.assertFalse(monitor.begin(16,manual=True))
+        monitor.finish(dict(version='2.8.3'),None,20,1000)
+        self.assertEqual(monitor.available,'2.8.3')
+        self.assertEqual(monitor.checked,1000)
+        self.assertFalse(monitor.begin(3619))
+        self.assertTrue(monitor.begin(3620))
+        monitor.finish(dict(version='2.8.2'),None,3630,2000)
+        self.assertIsNone(monitor.available)
+        self.assertTrue(monitor.begin(3631,manual=True))
+
+    def test_disabled_manual_and_change_interval(self):
+        monitor=UpdateMonitor(0,0)
+        self.assertFalse(monitor.begin(999999))
+        self.assertTrue(monitor.begin(10,manual=True))
+        monitor.finish(dict(version=VERSION),None,11,100)
+        self.assertFalse(monitor.begin(999999))
+        monitor.change_interval(30,20)
+        self.assertFalse(monitor.begin(24))
+        self.assertTrue(monitor.begin(25))
+        monitor.change_interval(0,26)
+        monitor.finish(dict(version=VERSION),None,27,101)
+        self.assertFalse(monitor.begin(999999))
+
+    def test_offline_preserves_last_success_and_version(self):
+        monitor=UpdateMonitor(60,0,current='2.8.2')
+        monitor.begin(5)
+        monitor.finish(dict(version='2.8.9'),None,6,123)
+        monitor.begin(7,manual=True)
+        monitor.finish(None,'offline',8,456)
+        self.assertTrue(monitor.failed)
+        self.assertEqual(monitor.available,'2.8.9')
+        self.assertEqual(monitor.checked,123)
+        self.assertFalse(monitor.pending)
+        monitor.begin(9,manual=True)
+        monitor.finish(dict(version='2.8.1'),None,10,789)
+        self.assertFalse(monitor.failed)
+        self.assertIsNone(monitor.available)
+        self.assertEqual(monitor.checked,789)
+
+    def test_first_offline_not_up_to_date(self):
+        monitor=UpdateMonitor(60,0)
+        monitor.begin(5)
+        monitor.finish(None,'unreachable',6,1000)
+        self.assertTrue(monitor.failed)
+        self.assertIsNone(monitor.checked)
+        self.assertIsNone(monitor.available)
+        self.assertFalse(monitor.begin(7))
 
 class Updates(unittest.TestCase):
     def setUp(self):

@@ -29,6 +29,16 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.prefs.toggle('two')['notifications'])
         self.assertEqual(self.prefs.load()['favorites'],['one','two'])
 
+    def test_update_interval_defaults_validation_and_persistence(self):
+        self.assertEqual(self.prefs.load()['update_interval'],60)
+        for invalid in (False,-1,15,'60',1.0,{}):
+            self.assertEqual(normalize({'update_interval':invalid})['update_interval'],60)
+        for allowed in (0,30,60,360,1440):
+            self.prefs.save(dict(update_interval=allowed,notifications=False))
+            self.assertEqual(self.prefs.toggle('finder')['update_interval'],allowed)
+            self.assertFalse(self.prefs.load()['notifications'])
+            self.prefs.toggle('finder')
+
     def test_symlink_refused(self):
         outside = self.directory/'outside'
         outside.write_text('keep')

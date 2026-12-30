@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.8.2 · Updates, help and visible filters
+
+- Check the stable channel in the background at a configurable interval; highlight a newer version without opening a dialog or installing it. Distinguish network errors from successful checks.
+- Improve update and restart dialogs for different screen sizes; keep the restart action available after dismissing the confirmation.
+- Use mutually exclusive All and Favorites only filters with visible selection.
+- Add Help, About, keyboard/Wayland guidance, local documentation and explicit project links. No host shortcut permission is changed.
+- Extend offline tests and GTK smoke checks.
+
 ## 2.8.1 · Desktop refinements and VM restart
 
 - Update favorite stars and Overview shortcuts in place; only rebuild the filtered list after removing a favorite.

@@ -11,6 +11,8 @@ from idioma import tr
 
 PROFILES = ('eco', 'balanced', 'maximum')
 MAX_FAVORITES = 128
+UPDATE_INTERVALS = (0, 30, 60, 360, 1440)
+DEFAULT_UPDATE_INTERVAL = 60
 
 def favorite_key(value):
     if (not isinstance(value, str) or not 1 <= len(value) <= 512
@@ -31,7 +33,10 @@ def normalize(data):
                 continue
             if key not in favorites:
                 favorites.append(key)
-    return dict(favorites=favorites, notifications=data.get('notifications', True) is True)
+    interval = data.get('update_interval', DEFAULT_UPDATE_INTERVAL)
+    if type(interval) is not int or interval not in UPDATE_INTERVALS:
+        interval = DEFAULT_UPDATE_INTERVAL
+    return dict(favorites=favorites, notifications=data.get('notifications', True) is True, update_interval=interval)
 
 class DesktopPreferences:
     """Profile-specific, version-independent preferences; no executable commands."""

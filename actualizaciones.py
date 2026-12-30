@@ -16,7 +16,7 @@ import zipfile
 from idioma import tr
 from archivos import migrate_trust, mounts_at
 
-VERSION = '2.8.1'
+VERSION = '2.8.2'
 REPO = 'jesusgascon/wsm-gnome-manager'
 CHANNEL = 'https://raw.githubusercontent.com/' + REPO + '/main/update.json'
 ARCHIVE = 'https://codeload.github.com/' + REPO + '/zip/'
@@ -33,6 +33,39 @@ def version_key(value):
     if not isinstance(value, str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})', value):
         raise ValueError(tr('Versión no válida.'))
     return tuple(map(int,value.split('.')))
+
+class UpdateMonitor:
+    """In-memory check scheduler; only requests the channel, never installs."""
+    def __init__(self, interval, now, current=VERSION):
+        self.current = current
+        self.interval = interval
+        self.due = now + 5
+        self.pending = False
+        self.available = None
+        self.checked = None
+        self.failed = False
+
+    def change_interval(self, interval, now):
+        if interval != self.interval:
+            self.interval = interval
+            self.due = now + 5
+
+    def begin(self, now, manual=False):
+        if self.pending or (not manual and (not self.interval or now < self.due)):
+            return False
+        self.pending = True
+        return True
+
+    def finish(self, release, error, now, wall_time):
+        self.pending = False
+        self.due = now + self.interval * 60
+        self.failed = bool(error)
+        if not error:
+            latest = release['version']
+            self.available = latest if version_key(latest) > version_key(self.current) else None
+            self.checked = wall_time
+        # A network failure does not invalidate the last known newer version or
+        # masquerade as an up-to-date result.
 
 def unique_object(pairs):
     result = {}
