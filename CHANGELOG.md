@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.2 · Storage locations
+
+- Group paths in native rows on Overview and Backups. Copy full paths or open the active folder, backup directory or selected backup directly.
+
 ## 2.9.1 · Backup feedback and local help
 
 - Show the detected active VM directory, disk path and separate backup location in Overview and Backups. Identify recovery backups created on restoration.

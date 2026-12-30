@@ -267,10 +267,24 @@ class Window(Adw.ApplicationWindow):
         row(g, tr('Crear copia verificada'), tr('Conserva el disco disperso, firmware y configuración de la VM.'), button(tr('Crear'), self.newcopy))
         self.pick = Gtk.DropDown()
         b.append(self.pick)
-        self.copyinfo = label('', 'dim-label')
-        self.copyinfo.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        b.append(self.copyinfo)
+        self.copyinfo = row(group(b, tr('Copia seleccionada')), tr('Sin copias disponibles'))
+        self.copyinfo.set_subtitle_lines(1)
+        self.copy_path_button = Gtk.Button(icon_name='edit-copy-symbolic', valign=Gtk.Align.CENTER)
+        self.copy_path_button.add_css_class('flat')
+        self.copy_path_button.set_tooltip_text(tr('Copiar ruta'))
+        self.copyinfo.add_suffix(self.copy_path_button)
+        self.copy_folder_button = Gtk.Button(icon_name='folder-open-symbolic', valign=Gtk.Align.CENTER)
+        self.copy_folder_button.add_css_class('flat')
+        self.copy_folder_button.set_tooltip_text(tr('Abrir carpeta'))
+        self.copyinfo.add_suffix(self.copy_folder_button)
+        self.copyinfo.set_activatable_widget(self.copy_folder_button)
 
+        def selected_path(_, action):
+            index = self.pick.get_selected()
+            if index < len(self.copies):
+                action(self.copies[index])
+        self.copy_path_button.connect('clicked', lambda btn: selected_path(btn, self.copy_location))
+        self.copy_folder_button.connect('clicked', lambda btn: selected_path(btn, self.openpath))
         self.copies = []
         bar = box(False)
         b.append(bar)
@@ -279,7 +293,6 @@ class Window(Adw.ApplicationWindow):
         self.delete_button = button(tr('Eliminar…'), self.delete_copy, 'destructive-action')
         bar.append(self.verify_button)
         bar.append(self.restore_button)
-        bar.append(button(tr('Abrir carpeta'), lambda: self.openpath(m.back)))
         bar.append(self.delete_button)
         b.append(label(tr('Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.'), 'dim-label'))
         storage = group(b, tr('Mantenimiento del disco'))
@@ -299,12 +312,19 @@ class Window(Adw.ApplicationWindow):
                 if valid:
                     path = self.copies[i]
                     kind = tr('Recuperación tras restauración') if path.name.startswith('Anterior-') else tr('Copia de la máquina')
-                    self.copyinfo.set_label(kind + ' · ' + m.copy_label(path) + '\n' + str(path))
+                    self.copyinfo.set_title(GLib.markup_escape_text(kind + ' · ' + m.copy_label(path)))
+                    self.copyinfo.set_subtitle(GLib.markup_escape_text(str(path)))
+                    self.copyinfo.set_tooltip_text(str(path))
                 else:
-                    self.copyinfo.set_label(tr('Sin copias disponibles'))
+                    self.copyinfo.set_title(tr('Sin copias disponibles'))
             except OSError:
-                self.copyinfo.set_label(tr('Actualiza las copias'))
+                self.copyinfo.set_title(tr('Actualiza las copias'))
                 self.delete_button.set_sensitive(False)
+                valid = False
+            if not valid:
+                self.copyinfo.set_subtitle('')
+                self.copyinfo.set_tooltip_text(None)
+            self.copyinfo.set_sensitive(valid)
         self.pick.connect('notify::selected', selected)
         self.selection = selected
         selected()
@@ -1472,16 +1492,27 @@ class Window(Adw.ApplicationWindow):
             (tr('Carpeta activa de WSM'), m.vm, m.vm),
             (tr('Disco virtual activo'), m.vm/'disk.qcow2', None),
             (tr('Directorio de copias'), m.back, m.back)):
-            line = box(space=4)
-            line.append(label(title, 'heading'))
-            value = label(str(path), 'caption')
-            value.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            line.append(value)
+            item = row(g, title, str(path))
+            item.set_subtitle_lines(1)
+            item.set_tooltip_text(str(path))
+            copy = Gtk.Button(icon_name='edit-copy-symbolic', valign=Gtk.Align.CENTER)
+            copy.add_css_class('flat')
+            copy.set_tooltip_text(tr('Copiar ruta') + ' · ' + title)
+            copy.connect('clicked', lambda _, target=path: self.copy_location(target))
+            item.add_suffix(copy)
             if folder is not None:
-                open_button = button(tr('Abrir carpeta'), lambda target=folder: self.openpath(target))
-                open_button.set_halign(Gtk.Align.START)
-                line.append(open_button)
-            g.add(line)
+                open_folder = Gtk.Button(icon_name='folder-open-symbolic', valign=Gtk.Align.CENTER)
+                open_folder.add_css_class('flat')
+                open_folder.set_tooltip_text(tr('Abrir carpeta') + ' · ' + title)
+                open_folder.connect('clicked', lambda _, target=folder: self.openpath(target))
+                item.add_suffix(open_folder)
+                item.set_activatable_widget(open_folder)
+            else:
+                item.set_activatable_widget(copy)
+
+    def copy_location(self, path):
+        self.get_clipboard().set(str(path))
+        self.toast(tr('Ruta copiada'))
 
     def page(self, name, wide=False, icon='folder-symbolic'):
         s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)

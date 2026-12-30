@@ -72,6 +72,24 @@ def descendants(widget):
  while child is not None:
   yield from descendants(child)
   child=child.get_next_sibling()
+# Both pages must group paths as native rows. Exercise actions without opening files.
+for page in ('Resumen', 'Copias'):
+ for title, target, folder in (('Carpeta activa de WSM',m.vm,True),
+                               ('Disco virtual activo',m.vm/'disk.qcow2',False),
+                               ('Directorio de copias',m.back,True)):
+  location, = [v for v in descendants(w.stack.get_child_by_name(tr(page)))
+               if isinstance(v,Adw.ActionRow) and v.get_title()==tr(title)]
+  assert location.get_subtitle_lines()==1 and location.get_tooltip_text()==str(target)
+  with patch.object(w,'copy_location') as copy_path, patch.object(w,'openpath') as open_path:
+   actions={b.get_icon_name():b for b in descendants(location) if isinstance(b,Gtk.Button)}
+   actions['edit-copy-symbolic'].emit('clicked')
+   copy_path.assert_called_once_with(target)
+   if folder:
+    actions['folder-open-symbolic'].emit('clicked')
+    open_path.assert_called_once_with(target)
+   else:
+    assert 'folder-open-symbolic' not in actions
+    open_path.assert_not_called()
 for processes,retry in ((((123,'nautilus'),),True),((),False)):
  busy=MountBusy([dict(id='fake',fs='fuse.rclone',source='wsm-test',readonly=True)],
                 processes,'Device or resource busy')
@@ -192,6 +210,12 @@ with patch.object(m,'copy_label',return_value='1 GiB'), patch.object(m,'backup_i
  w.pick.set_selected(1)
  w.selection()
  assert w.delete_button.get_sensitive()
+ assert w.copyinfo.get_tooltip_text()==str(fake[1])
+ with patch.object(w,'copy_location') as copy_path, patch.object(w,'openpath') as open_path:
+  w.copy_path_button.emit('clicked')
+  w.copy_folder_button.emit('clicked')
+  copy_path.assert_called_once_with(fake[1])
+  open_path.assert_called_once_with(fake[1])
  confirmations=[]
  with patch.object(w,'confirm',side_effect=lambda *a: confirmations.append(a)), patch.object(w,'task',side_effect=lambda title,fn:fn()):
   w.delete_button.emit('clicked')

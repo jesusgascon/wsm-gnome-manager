@@ -695,5 +695,8 @@
   "Ver en GitHub": "View on GitHub",
   "Copiando QCOW2 · Espacio asignado en destino: ": "Copying QCOW2 · Allocated at destination: ",
   "Seleccionar 1080p": "Select 1080p",
-  "Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.": "If all windows stay blank, note the current resolution. You can select 1080p in WSM and review settings before saving. Changes apply at next boot. To revert, select the previous resolution and save again."
+  "Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.": "If all windows stay blank, note the current resolution. You can select 1080p in WSM and review settings before saving. Changes apply at next boot. To revert, select the previous resolution and save again.",
+  "Copiar ruta": "Copy path",
+  "Ruta copiada": "Path copied",
+  "Copia seleccionada": "Selected backup"
 }

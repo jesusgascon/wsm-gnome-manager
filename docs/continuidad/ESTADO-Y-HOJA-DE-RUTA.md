@@ -55,3 +55,7 @@ Al cerrar una tarea, escribir fecha, rama/commit, decisión, prueba y resultado 
 El mantenedor confirmó en 2.9.0 restauración y arranque posterior en casa. Compactación sin ahorro con el original conservado. La revisión inicial del PR pasó [CI #35](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52856806946) con 136 pruebas por umask, QCOW2 desechable y GTK. Probar la actualización desde 2.9.0 en casa y oficina.
 
 El [port Linux](https://github.com/kekurttel/WSM/tree/linux-port) documenta zonas ocultas en blanco. Traer la ventana al frente y distinguirlas de un fallo general de recorte. Las incidencias [188](https://github.com/mxhm11cr/WSM/issues/188) y [248](https://github.com/mxhm11cr/WSM/issues/248) del proyecto original no acreditan una solución en Linux. Comparar resolución inicial y alta, escalado GNOME constante y arranque directo de WSM. La selección de 1080p solo prepara el ajuste de WSM. No modifica las preferencias internas de macOS. Pendiente reproducción real.
+
+## 31/12/2026 · fix/active-location-rows
+
+Resumen y Copias usan filas Adw.ActionRow para las tres rutas. Subtítulo de una línea, ruta completa al pasar el puntero y copia al portapapeles. La fila del disco solo copia la ruta. La copia seleccionada tiene su propia fila y acciones. Pendiente comprobar el aspecto en Ubuntu con rutas largas y escalado 4K.

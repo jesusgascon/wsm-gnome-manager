@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.1, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
+**Versión 2.9.2, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -260,3 +260,5 @@ ni se parchea ni recompila WSM desde este gestor.
 Si después de cambiar la resolución dentro de macOS las ventanas individuales aparecen blancas o recortadas, vuelve a la última resolución que funcionaba en el modo escritorio, apaga macOS y el servicio WSM completamente y prueba modo apps. Si es posible, prueba también el comando upstream `scripts/mac.sh apps` desde la instalación detectada para separar nuestro gestor del motor de ventanas. No cambies la configuración automáticamente ni fuerces el apagado. El [window streamer de WSM](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp) combina dimensiones del framebuffer y de NSScreen para recortar las ventanas; una desincronización de geometría es una hipótesis pendiente de reproducir. Anota resolución anterior/nueva, escalado GNOME, revisión del upstream y resultado tras apagado completo.
 
 Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.
+
+En Resumen y Copias puedes copiar las rutas completas. El botón de carpeta de la copia seleccionada abre solo esa copia. El de Directorio de copias abre la carpeta general.
