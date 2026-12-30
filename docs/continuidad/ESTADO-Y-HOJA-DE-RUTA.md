@@ -1,7 +1,13 @@
 # Estado y hoja de ruta
 Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
 
+## 2.9.5 · Panel de progreso
+Tarjeta común de operaciones con fase, porcentaje medido, tiempo transcurrido total y estimación restante de la fase. Animación y Sin estimación cuando no hay datos suficientes. La prueba GTK cubre el ciclo de tarea y las transiciones entre porcentajes y fases indeterminadas. Pendiente comprobar la apariencia en ambos equipos.
+
 ## 2.9.4 · Modo de arranque
+- Código aprobado: 9a18a778f0469d62f4d4e9e3a13dd3a7fc2182bf.
+- CI: https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52861204228. 139 tests por umask, QCOW2 de laboratorio y GTK/launcher correctos. Canal verificado y paquete simulado aceptado por 2.9.3.
+
 Resumen agrupa los tres botones bajo el título Modo de arranque. La traducción existente se mantiene y la prueba GTK comprueba la estructura. Pendiente comprobar la disposición en casa y oficina.
 
 ## 2.9.3 · Directorio de copias

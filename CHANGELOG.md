@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.9.5 · Operation progress
+
+- Present task progress in a native card with separate operation and phase labels, phase percentage, elapsed time and estimated phase time remaining.
+- Keep the animated bar and explicitly show when no estimate is available. Preserve normal status messages outside the panel.
+
 ## 2.9.4 · Boot mode heading
 
 - Add a dedicated Boot mode heading above the three launch buttons in Overview.

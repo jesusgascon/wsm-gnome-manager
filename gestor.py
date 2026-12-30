@@ -94,10 +94,13 @@ class Window(Adw.ApplicationWindow):
         h.pack_end(self.update_button)
         h.pack_end(self.refresh_button)
         allbox.append(h)
-        self.progress = Gtk.ProgressBar(visible=False)
-        allbox.append(self.progress)
+        self.build_progress_panel(allbox)
         self.notice = label('', 'caption')
         self.notice.set_halign(Gtk.Align.CENTER)
+        for side in ('start', 'end', 'top', 'bottom'):
+            getattr(self.notice, 'set_margin_' + side)(8)
+        self.notice.set_visible(False)
+        self.notice.connect('notify::label', lambda widget, _: widget.set_visible(bool(widget.get_label())))
         allbox.append(self.notice)
         body = box(False, 0)
         allbox.append(body)
@@ -1756,6 +1759,88 @@ class Window(Adw.ApplicationWindow):
         elif out:
             self.toast(str(out))
 
+    def build_progress_panel(self, parent):
+        self.progress_panel = box(space=0)
+        self.progress_panel.add_css_class('card')
+        self.progress_panel.set_margin_start(16)
+        self.progress_panel.set_margin_end(16)
+        self.progress_panel.set_margin_top(12)
+        self.progress_panel.set_margin_bottom(12)
+        content = box(space=10)
+        for side in ('start', 'end', 'top', 'bottom'):
+            getattr(content, 'set_margin_' + side)(14)
+        self.progress_panel.append(content)
+
+        header = box(False, 12)
+        content.append(header)
+        icon = Gtk.Image.new_from_icon_name('system-run-symbolic')
+        icon.set_pixel_size(24)
+        icon.set_valign(Gtk.Align.CENTER)
+        header.append(icon)
+        description = box(space=3)
+        description.set_hexpand(True)
+        header.append(description)
+        self.task_heading = label('', 'heading')
+        self.task_phase = label('', 'dim-label')
+        self.task_phase.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        description.append(self.task_heading)
+        description.append(self.task_phase)
+        self.task_percent = label('', 'title-2')
+        self.task_percent.set_halign(Gtk.Align.END)
+        self.task_percent.set_valign(Gtk.Align.CENTER)
+        header.append(self.task_percent)
+
+        self.progress = Gtk.ProgressBar(visible=False, show_text=False)
+        content.append(self.progress)
+        times = box(False, 24)
+        times.set_homogeneous(True)
+        content.append(times)
+        for caption, attr in ((tr('Tiempo transcurrido'), 'task_elapsed'),
+                              (tr('Restante estimado de la fase'), 'task_remaining')):
+            column = box(space=3)
+            column.append(label(caption, 'dim-label'))
+            value = label('', 'heading')
+            value.add_css_class('numeric')
+            column.append(value)
+            setattr(self, attr, value)
+            times.append(column)
+        for widget in (self.task_heading, self.task_phase, self.task_percent,
+                       self.task_elapsed, self.task_remaining):
+            widget.set_selectable(False)
+        self.task_percent.add_css_class('numeric')
+        self.task_percent.add_css_class('accent')
+        self.task_indeterminate = True
+        self.progress_panel.set_visible(False)
+        parent.append(self.progress_panel)
+
+    def paint_task_progress(self, title, message, fraction, elapsed, phase_elapsed):
+        def duration(seconds):
+            seconds = max(0, int(seconds))
+            return f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}'
+
+        self.task_heading.set_label(title)
+        self.task_phase.set_label(message if message != title else '')
+        self.task_phase.set_visible(message != title)
+        self.task_elapsed.set_label(duration(elapsed))
+        remaining = tr('Sin estimación')
+        if fraction is None:
+            if not self.task_indeterminate:
+                self.progress.set_fraction(0)
+            self.task_indeterminate = True
+            self.task_percent.set_label(tr('En curso'))
+            self.task_percent.remove_css_class('accent')
+            self.progress.pulse()
+        else:
+            self.task_indeterminate = False
+            self.progress.set_fraction(fraction)
+            self.task_percent.set_label(tr('Fase: ') + f'{fraction:.0%}')
+            self.task_percent.add_css_class('accent')
+            if fraction == 1:
+                remaining = duration(0)
+            elif fraction >= 0.05 and phase_elapsed >= 2:
+                remaining = duration(phase_elapsed*(1-fraction)/fraction)
+        self.task_remaining.set_label(remaining)
+
     def task(self, title, fn, check=True, finish=None, tracked=False):
         if self.busy or self.rev_auto_busy:
             self.toast(tr('Hay otra operación de archivos en curso.'), 'dialog-information-symbolic')
@@ -1764,35 +1849,21 @@ class Window(Adw.ApplicationWindow):
         token = object()
         self.task_token = token
         self.body.set_sensitive(False)
+        self.notice.set_label('')
         self.progress.set_visible(True)
-        self.progress.set_show_text(False)
+        self.progress.set_fraction(0)
+        self.task_indeterminate = True
+        self.progress_panel.set_visible(True)
         started = time.monotonic()
         phase = [title, None, started]
-        self.notice.set_label(title + '…')
-
-        def duration(seconds):
-            seconds = max(0, int(seconds))
-            return f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}'
+        self.paint_task_progress(title, title, None, 0, 0)
 
         def pulse():
             if self.task_token is not token:
                 return False
             now = time.monotonic()
             message, fraction, phase_start = phase
-            detail = tr('Transcurrido: ') + duration(now-started)
-            if fraction is None:
-                self.progress.set_show_text(False)
-                self.progress.pulse()
-                if tracked:
-                    detail += ' · ' + tr('Tiempo restante desconocido')
-            else:
-                self.progress.set_fraction(fraction)
-                self.progress.set_text(tr('Fase: ') + f'{fraction:.0%}')
-                self.progress.set_show_text(True)
-                if fraction >= 0.05 and now-phase_start >= 2 and fraction < 1:
-                    eta = (now-phase_start)*(1-fraction)/fraction
-                    detail += ' · ' + tr('Restante de esta fase (estimado): ') + duration(eta)
-            self.notice.set_label(message + ' · ' + detail)
+            self.paint_task_progress(title, message, fraction, now-started, now-phase_start)
             return True
 
         def report_progress(message, fraction=None):
@@ -1811,6 +1882,7 @@ class Window(Adw.ApplicationWindow):
             self.busy = False
             self.body.set_sensitive(True)
             self.progress.set_visible(False)
+            self.progress_panel.set_visible(False)
             self.notice.set_label('')
             self.notify_completion(title, err)
             if finish:

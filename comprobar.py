@@ -256,8 +256,32 @@ w.selection()
 # Exercise the common progress lifecycle; obsolete GTK show/hide methods fail CI.
 import warnings
 from unittest.mock import patch
+assert not w.progress_panel.get_visible()
+assert w.progress_panel.has_css_class('card')
+assert w.progress_panel.get_margin_top() > 0
+assert not w.progress.get_show_text()
 def progress_worker(fn, done):
- assert w.busy and w.progress.get_visible()
+ assert w.busy and w.progress.get_visible() and w.progress_panel.get_visible()
+ assert w.task_heading.get_label()=='Test'
+ assert w.task_elapsed.get_label()=='00:00:00'
+ assert w.task_remaining.get_label()==tr('Sin estimación')
+ assert w.task_percent.get_label()==tr('En curso')
+ assert not w.task_phase.get_visible()
+ w.paint_task_progress('Test', 'Hash', .55, 43, 43)
+ assert w.task_phase.get_visible() and w.task_phase.get_label()=='Hash'
+ assert w.task_percent.get_label()==tr('Fase: ')+'55%'
+ assert w.task_elapsed.get_label()=='00:00:43'
+ assert w.task_remaining.get_label()=='00:00:35'
+ assert w.progress.get_fraction()==.55
+ w.paint_task_progress('Test', 'Check', None, 45, 0)
+ assert w.task_percent.get_label()==tr('En curso')
+ assert w.task_remaining.get_label()==tr('Sin estimación')
+ assert w.task_elapsed.get_label()=='00:00:45'
+ w.paint_task_progress('Test', 'Next hash', .03, 46, 1)
+ assert w.task_remaining.get_label()==tr('Sin estimación')
+ w.paint_task_progress('Test', 'Next hash', 1, 50, 5)
+ assert w.task_remaining.get_label()=='00:00:00'
+ assert w.task_elapsed.get_label()=='00:00:50'
  assert not w.body.get_sensitive()
  try:
   result=fn()
@@ -265,7 +289,7 @@ def progress_worker(fn, done):
   done(None,str(exc))
  else:
   done(result,None)
- assert not w.busy and not w.progress.get_visible()
+ assert not w.busy and not w.progress.get_visible() and not w.progress_panel.get_visible()
  assert w.body.get_sensitive()
 def fail_task():
  raise RuntimeError('Test failure')
