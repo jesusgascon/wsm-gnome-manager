@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "2.5.3",
-  "commit": "68dfbe9e4c9b2f027bb853576563c580054648e2",
+  "version": "2.8.0",
+  "commit": "2ad31e957f43f03bae26e741aa78467812bb380e",
   "files": {
-    "CHANGELOG.md": "3add4ef0cfae125fe434f6c7429720df08ba9c0682ed64f91dd801dbb9118a9c",
+    "CHANGELOG.md": "4b39aa89cd5887c915e7363ddf3e78c72504869b18df88a4b750d7abe384675f",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "fd035cc0fa723817c610d3f95aea707a56916a2a0ed0cb9fa3919b6f7cb4e6bf",
+    "GUIA.md": "cfc7287cca1cbfe3235178b0fe5134cd93e28a7ae73a1ce8d9fcb679f852adfb",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "f2bf31a5244c60f325714e5728790437c85621004686ff99dedf387c2a350b4f",
-    "SECURITY.md": "ece98193511943222e81cc5d11589c676a607036913b2915d9197c69721f5b57",
+    "README.md": "a8d9e398c1ca648397ddf4450e25cf3c529c7a1af1c9ed2530ce6d45bdf8e386",
+    "SECURITY.md": "e354ff21b252c67494c6f5593ba860fbaf9fa1ebdeee9dcce317d25da7fc767a",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "51ee051262b062c2389181f0ace24be7dff7d00052b4d7f3e7e0535db5d1ca5b",
+    "actualizaciones.py": "d1fb7261efc65c97cfb6e103567befd4da04451fea9f23cdbcc369d251193af4",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "13df4265d17b34c1c67ea03187586b66a3fd966f01c56957f98b6c5f7403912d",
-    "docs/VALIDATION.md": "242a86dcdf22f1e5f6589ae100b9ad321ef2d4a7bb00fbc84265f43acb19d350",
+    "comprobar.py": "37f741e8a7333b3f042e9daa168744432643ac6b5c98ab0cf14521593b318bc6",
+    "docs/VALIDATION.md": "568e6c2406bd60fb9dc2e6f380822df024597b2c2e270d77586f34a2122e3086",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
@@ -24,17 +24,19 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "cee8a6f722637960f35fbb601ee66297ca117a246cbb566aee5346ce2f03dad2",
+    "en.json": "6c9c8e957adf4e6748f5d2d8a2f71ded6c4406aa8622b6c3089eec9ba9f61edb",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
-    "gestor.py": "26906804bef20ad762d9a616a466170dba7f765e561aec5ff78a5b105c8be27e",
+    "escritorio.py": "47634c8aec242149fe8d93d62abae44a20c529fe92c58dbdafc42ece82150169",
+    "gestor.py": "91bd9e6b7a5b15fc2156b7df1736ac4b00cc8504420462010493a7fd3940de53",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "365e88b5ff03f08e7e54e5561d00eff57565e323032a70c4bf8931892d3d6d9c",
+    "instalar.sh": "c73d4f05e4f8f1192b40b9475652e8cda4cc9b4969b8b7d5f6d3e6c74bddce6e",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
     "motor.py": "06693057fa8e5fe44a36004193ac4de3cc4343ae5a42a62a9cd638408bb22af3",
     "test_actualizaciones.py": "aa538e3981cb711de2d1300be8b26b3a961f6367c32520e4c7769632b06f195c",
     "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
     "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
+    "test_escritorio.py": "c0c4dfb361e00612518490b12240f76122fc68fa103f024a531b851a45572d53",
     "test_manager.py": "9b051323dba543fe3eeb38043cb10dff66ea7ee1c65ed4594b0368de807f48e1"
   },
   "install": [
@@ -58,12 +60,13 @@
     "docs/updates-current.webp",
     "en.json",
     "equipo.py",
+    "escritorio.py",
     "gestor.py",
     "idioma.py",
     "motor.py"
   ],
   "notes": {
-    "es": "Corrige el borrado de copias antiguas completas con config, kernel.txt y version-wsm.txt. Conserva la última copia verificada y ofrece mensajes de error más precisos.",
-    "en": "Fixes deletion of complete legacy backups with config, kernel.txt and version-wsm.txt. Retains the last verified backup and improves error messages."
+    "es": "Favoritas y acceso rápido, perfiles CPU/RAM, notificaciones de GNOME, asistente de carpetas compartidas y adaptación a pantallas grandes.",
+    "en": "Favorites and quick access, CPU/RAM profiles, GNOME notifications, shared folder assistant and larger display layout."
   }
 }
