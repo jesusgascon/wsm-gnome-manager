@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.8.2, proyecto experimental.** Añade comprobaciones automáticas opcionales de versiones, indicador en la cabecera, ventanas de actualización más visuales, filtros Todas/Solo favoritas y pestaña Ayuda con Acerca de y orientación sobre el teclado. Se confirmó la actualización integrada de 2.8.0 a 2.8.1 y la notificación nativa de prueba en Ubuntu 26.04. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
+**Versión 2.9.0, proyecto experimental.** Añade compactación QCOW2 sin conexión con copia verificada, informe de espacio, perfiles de rendimiento persistentes, guardado solo con cambios y filtros de aplicaciones más equilibrados. Se confirmó la actualización integrada de 2.8.0 a 2.8.1 y la notificación nativa de prueba en Ubuntu 26.04. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -65,7 +65,7 @@ Si una versión recién publicada no aparece, compara la instalada con [el manif
 ## Experiencia de escritorio (2.8.x)
 
 - **Favoritas y acceso rápido:** pulsa la estrella de una tarjeta de Aplicaciones. La tarjeta permanece en su sitio y se actualiza la estrella de inmediato. Selecciona **Todas** o **Solo favoritas**; el control marcado indica el filtro activo. También puedes pulsar Ver favoritas desde Resumen. Las favoritas con lanzador activo se pueden abrir desde Resumen. Retirar un lanzador no elimina la favorita; recupera o registra el acceso de forma explícita desde Aplicaciones. Las preferencias se conservan por instalación WSM entre versiones del gestor.
-- **Perfiles de rendimiento:** en Configuración, lee los ajustes de WSM y elige Ahorro, Equilibrado o Máximo. Se calculan CPU y RAM según la afinidad de CPU, la memoria total del equipo y los límites que informa WSM. Se procura reservar al menos 4 GiB o una cuarta parte de la memoria total, lo que sea mayor. Comprueba la memoria libre en Resumen antes de guardar. La resolución se conserva. Pulsa Guardar cambios y confirma; se aplican en el siguiente arranque de macOS. No modifican el modo de energía de Ubuntu ni la GPU.
+- **Perfiles de rendimiento:** en Configuración, lee los ajustes de WSM y elige Ahorro, Equilibrado o Máximo. Se calculan CPU y RAM según la afinidad de CPU, la memoria total del equipo y los límites que informa WSM. Se procura reservar al menos 4 GiB o una cuarta parte de la memoria total, lo que sea mayor. Comprueba la memoria libre en Resumen antes de guardar. La resolución se conserva. El perfil elegido se recuerda mientras coincidan CPU y RAM; una modificación manual pasa a Personalizado. Guardar cambios solo se activa si cambian los valores o el perfil. Leer ajustes guardados solicita confirmación si hay cambios pendientes. Pulsa Guardar cambios y confirma; se aplican en el siguiente arranque de macOS. No modifican el modo de energía de Ubuntu ni la GPU.
 - **Notificaciones nativas de GNOME:** el interruptor de Configuración permite activar o desactivar los avisos genéricos de copias, restauraciones, borrados, conexiones manuales y actualización/reversión del gestor. No incluyen nombres de archivos, rutas ni diagnósticos privados. Requieren el servicio de notificaciones de la sesión gráfica y, si falta, `sudo apt install libnotify-bin`. Los avisos internos del gestor siguen funcionando.
 - **Asistente de archivos compartidos:** abre Configuración → Experiencia de escritorio → Abrir asistente. Comprueba WSM, dependencias, identidad SSH, conexión autenticada, la carpeta local y el montaje. Ofrece acciones según el resultado: copiar el comando de dependencias, ir al catálogo para registrar identidad, conectar en solo lectura, comprobar carpetas o desconectar de forma segura. No activa permisos de macOS, no instala paquetes, no sustituye claves ni elimina archivos. La compartición Ubuntu → macOS mantiene su confirmación independiente.
 - **Pantallas amplias y 4K:** el catálogo se amplía hasta nueve columnas según el espacio disponible. Los demás apartados conservan un ancho de lectura moderado. GNOME decide el escalado HiDPI; el gestor no modifica el escalado del escritorio.
@@ -100,7 +100,7 @@ Instala las dependencias opcionales si aún no las tienes:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 o 2.3.0 al instalar 2.8.2.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.8.2, 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 o 2.3.0 al instalar 2.9.0.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Activa el interruptor **Archivos de macOS** y pulsa **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.
@@ -206,3 +206,49 @@ Para consultar sin modificar el montaje: `findmnt --mountpoint "$HOME/Mac"`. No 
 Utiliza la reversión visual de la sección Actualizaciones. Si no arranca el gestor tras la instalación manual inicial, desconecta los archivos de macOS gestionados por esta versión, cierra el gestor y ejecuta `bash instalar.sh revertir` desde el ZIP de instalación. Este comando de recuperación restaura el lanzador previo a esa instalación y archiva su carpeta. La máquina y sus datos no se revierten.
 
 Evita publicar registros completos, perfiles, rutas personales o capturas de otras ventanas. Consulta [Seguridad](SECURITY.md).
+
+
+### Compactación del disco QCOW2
+
+1. Desconecta `~/Mac` y apaga macOS y el servicio WSM desde Resumen. No abras WSM ni otras aplicaciones de Mac durante el proceso.
+2. En **Copias**, crea una copia completa reciente y selecciona esa copia.
+3. En **Mantenimiento del disco**, pulsa **Analizar disco**. Consulta la capacidad virtual, espacio físico asignado al archivo, espacio libre y margen temporal recomendado.
+4. Si hay espacio suficiente, pulsa **Compactar…** y confirma. Se verifica la copia de seguridad, se comprueba el disco, se convierte a una imagen temporal dispersa y se compara su contenido con el original. Solo se intercambia de forma atómica si el nuevo disco es válido y ocupa menos. No se modifican las instantáneas ni el tamaño virtual.
+5. Comprueba el resultado e inicia macOS normalmente. Si hay una interrupción o aviso de recuperación, no borres la carpeta oculta `.compactando-*` ni arranques macOS hasta revisar el disco activo y el disco conservado.
+
+Se exige un sistema de archivos Linux local compatible, sin montajes internos,
+sin enlaces y con espacio temporal más 2 GiB. Se comprueba que macOS y WSM están
+detenidos y que ningún proceso visible tiene abierto el disco. No se usa sudo.
+Se utiliza el qemu-img de WSM o el del sistema, y fuser (psmisc). El gestor
+bloquea sus operaciones simultáneas de copia, restauración y borrado. No
+inicies la VM desde otra herramienta mientras se compacta.
+
+No todos los bloques borrados en APFS contienen ceros; por tanto no se
+garantiza una reducción concreta. La cifra recuperada es la diferencia en
+bloques asignados al archivo; en sistemas CoW con instantáneas puede no
+corresponder exactamente al espacio libre del volumen. No se limpia ni
+se rellena con ceros el invitado.
+
+### Ampliar o reducir capacidad virtual (pendiente)
+
+La compactación no cambia la capacidad disponible en macOS. Ampliar requiere
+redimensionar el QCOW2 apagado y después identificar y ampliar con seguridad
+la partición GPT y el contenedor APFS. Reducir exige primero reducir APFS y
+la partición, comprobar los límites y solo después reducir la imagen. Se
+preparará un asistente independiente tras validar estos pasos en un disco
+de pruebas; no se ofrece aún un botón que ejecute el redimensionamiento.
+
+### Fondo de escritorio al cambiar de modo
+
+El código de WSM original, en
+[src/wsm-runtime/src/window_streamer.cpp](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp),
+genera `~/Library/Application Support/WSM/backdrop.png` y lo aplica como fondo
+liso para hacer transparentes las esquinas de las ventanas individuales.
+El reportero de ventanas puede reiniciarse también en modo escritorio,
+volviendo a aplicar ese fondo. Desde macOS se puede volver a elegir el
+fondo en Ajustes del Sistema después de entrar en ventana/pantalla completa,
+pero WSM podría cambiarlo otra vez. La corrección duradera debe hacerse en
+WSM original: guardar la selección al pasar a modo apps, usar el fondo liso
+solo en ese modo y restaurar el fondo al volver al escritorio, teniendo en
+cuenta fondos dinámicos y Spaces. No se modifica la base de datos de fondos
+ni se parchea ni recompila WSM desde este gestor.

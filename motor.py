@@ -390,6 +390,183 @@ def _restore_locked(d):
         raise RuntimeError(tr('VM restaurada. La anterior está en ') + str(other))
     return tr('VM restaurada. La anterior se conserva en ') + str(old)
 
+# Compact only the primary, independent image, with the VM fully stopped.
+COMPACT_MARGIN = 2 * 2**30
+
+def compact_image_tool():
+    bundled = root/'runtime/reims-ctl/qemu/current/bin/qemu-img'
+    return str(bundled) if bundled.is_file() else shutil.which('qemu-img') or 'qemu-img'
+
+def compact_identity(path):
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+        raise ValueError(tr('El disco debe ser un archivo regular propio, sin enlaces.'))
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_blocks)
+
+def compact_guard(stage=None):
+    offline()
+    if vm.resolve(strict=True) != vm.absolute():
+        raise ValueError(tr('La ruta de la máquina no es segura.'))
+    mounts = equipo.mounts()
+    parents = [p for p in mounts if equipo.is_under(vm, p)]
+    # Only known local Linux filesystems; no FAT, NTFS, network or FUSE.
+    fs = mounts[max(parents, key=lambda p: len(p.parts))] if parents else None
+    if (fs not in {'ext4','xfs','btrfs','f2fs','bcachefs','zfs'} or
+            any(equipo.is_under(p, vm) for p in mounts)):
+        raise ValueError(tr('La compactación requiere un volumen local sin montajes dentro de la máquina.'))
+    if (vm/'qemu.pid').is_symlink():
+        raise ValueError(tr('La ruta de la máquina no es segura.'))
+    snapshots = vm/'snapshots'
+    if snapshots.is_symlink() or (snapshots.exists() and
+            (not snapshots.is_dir() or any(snapshots.iterdir()))):
+        raise RuntimeError(tr('Hay instantáneas de WSM. No se compactará el disco.'))
+    for p in vm.iterdir():
+        if p == stage:
+            continue
+        if p.name.startswith('.compactando-') or (p.suffix == '.qcow2' and p.name not in files[:2]):
+            raise RuntimeError(tr('Hay imágenes adicionales o una compactación anterior pendiente. Revisa la carpeta de la máquina.'))
+    disk = vm/'disk.qcow2'
+    identity = compact_identity(disk)
+    if identity[0] != vm.stat().st_dev:
+        raise ValueError(tr('La compactación requiere un volumen local sin montajes dentro de la máquina.'))
+    # Check same-user open file references as well as the WSM service and PID file.
+    # Do not stop or kill any process, and never bypass QEMU's image locks.
+    fuser = shutil.which('fuser')
+    if not fuser:
+        raise RuntimeError(tr('Instala psmisc para comprobar si el disco está en uso.'))
+    p = sp.run([fuser, str(disk)], capture_output=True, timeout=10)
+    if p.returncode != 1 or p.stdout.strip() or p.stderr.strip():
+        raise RuntimeError(tr('El disco está en uso o no se pudo comprobar. No se compactará.'))
+    return identity
+
+def compact_info(img, path):
+    info = json.loads(run(img, 'info', '--output=json', path))
+    specific = info.get('format-specific', {}).get('data', {})
+    if (info.get('format') != 'qcow2' or any(info.get(k) for k in (
+            'backing-filename', 'full-backing-filename', 'data-file', 'encrypted', 'snapshots',
+            'dirty-flag')) or any(specific.get(k) for k in (
+            'data-file', 'encrypt', 'corrupt', 'bitmaps', 'snapshots'))):
+        raise RuntimeError(tr('Imagen dependiente, cifrada, con instantáneas o características no admitidas.'))
+    size = info.get('virtual-size')
+    if type(size) is not int or size <= 0:
+        raise ValueError(tr('No se pudo determinar la capacidad del disco.'))
+    return size
+
+def compact_analysis():
+    identity = compact_guard()
+    img = compact_image_tool()
+    disk = vm/'disk.qcow2'
+    virtual = compact_info(img, disk)
+    compact_identity(vm/'opencore.qcow2')
+    compact_info(img, vm/'opencore.qcow2')
+    measure = json.loads(run(img, 'measure', '--output=json', '-f', 'qcow2',
+                             '-O', 'qcow2', disk, timeout=1800))
+    required = measure.get('required')
+    if type(required) is not int or required <= 0:
+        raise ValueError(tr('No se pudo calcular el espacio temporal.'))
+    if compact_guard() != identity:
+        raise RuntimeError(tr('El disco ha cambiado. Vuelve a analizarlo.'))
+    allocated = identity[-1]*512
+    return dict(identity=identity, virtual=virtual, allocated=allocated,
+                required=max(required, allocated)+COMPACT_MARGIN,
+                free=shutil.disk_usage(vm).free)
+
+def compact_fsync(path, directory=False):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory else 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def compact_exchange(disk, new):
+    # Atomic exchange keeps the original in staging until durability is confirmed.
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(disk), -100, os.fsencode(new), 2):
+        raise OSError(ctypes.get_errno(), tr('No se pudo intercambiar el disco. Se conserva el original.'))
+
+def compact_disk(expected, backup_folder, progress=lambda _: None):
+    """No guest commands, no repair, no resize; publish only a verified exact copy."""
+    if back.is_symlink() or equipo.device(back) != perfil['uuid']:
+        raise ValueError(tr('El volumen de copias no coincide con el volumen WSM registrado.'))
+    with backup_lock() as fd:
+        analysis = compact_analysis()
+        if analysis['identity'] != expected:
+            raise RuntimeError(tr('El disco ha cambiado. Vuelve a analizarlo.'))
+        if analysis['free'] < analysis['required']:
+            raise RuntimeError(tr('Espacio insuficiente para compactar con el margen de 2 GiB.'))
+        candidate = P(backup_folder)
+        original_backup = backup_inventory(candidate)
+        progress(tr('Verificando la copia de seguridad'))
+        verify(candidate)
+        if backup_inventory(candidate) != original_backup:
+            raise RuntimeError(tr('La copia de seguridad ha cambiado.'))
+        if compact_guard() != expected:
+            raise RuntimeError(tr('El disco ha cambiado. Vuelve a analizarlo.'))
+        img, disk = compact_image_tool(), vm/'disk.qcow2'
+        progress(tr('Comprobando el disco original'))
+        run(img, 'check', '-f', 'qcow2', disk, timeout=7200)
+        if compact_guard() != expected:
+            raise RuntimeError(tr('El disco ha cambiado. Vuelve a analizarlo.'))
+        if shutil.disk_usage(vm).free < analysis['required']:
+            raise RuntimeError(tr('Espacio insuficiente para compactar con el margen de 2 GiB.'))
+        stage = P(tempfile.mkdtemp(prefix='.compactando-', dir=vm))
+        new = stage/'disk.qcow2'
+        swapped = False
+        # If interrupted by power loss, the hidden staging directory remains for
+        # inspection. Never resume or delete such a directory automatically.
+        try:
+            progress(tr('Compactando el disco QCOW2'))
+            run(img, 'convert', '-f', 'qcow2', '-O', 'qcow2', '-S', '4096',
+                disk, new, timeout=14400)
+            progress(tr('Verificando la imagen compactada'))
+            if compact_info(img, new) != analysis['virtual']:
+                raise RuntimeError(tr('La capacidad virtual ha cambiado.'))
+            run(img, 'check', '-f', 'qcow2', new, timeout=7200)
+            run(img, 'compare', '-f', 'qcow2', '-F', 'qcow2', disk, new, timeout=14400)
+            new_identity = compact_identity(new)
+            recovered = analysis['allocated'] - new_identity[-1]*512
+            if recovered <= 0:
+                return dict(before=analysis['allocated'], after=analysis['allocated'],
+                            virtual=analysis['virtual'], recovered=0, changed=False)
+            src = disk.stat()
+            if new.stat().st_gid != src.st_gid:
+                os.chown(new, -1, src.st_gid)
+            os.chmod(new, stat.S_IMODE(src.st_mode))
+            compact_fsync(new)
+            compact_fsync(stage, True)
+            compact_fsync(vm, True)
+            progress(tr('Sustituyendo el disco comprobado'))
+            new_identity = compact_identity(new)
+            if (compact_guard(stage) != expected or backup_inventory(candidate) != original_backup
+                    or equipo.device(back) != perfil['uuid']
+                    or (os.fstat(fd).st_dev, os.fstat(fd).st_ino) !=
+                       (back.stat().st_dev, back.stat().st_ino)):
+                raise RuntimeError(tr('La máquina o la copia han cambiado. Se conserva el disco original.'))
+            compact_exchange(disk, new)
+            swapped = True
+            if (compact_identity(disk)[:2] != new_identity[:2] or
+                    compact_identity(new)[:2] != expected[:2]):
+                raise RuntimeError(tr('No se pudo confirmar el intercambio del disco.'))
+            compact_fsync(vm, True)
+            compact_fsync(stage, True)
+            # Original remains available if any durability check fails.
+            new.unlink()
+            return dict(before=analysis['allocated'], after=new_identity[-1]*512,
+                        virtual=analysis['virtual'], recovered=recovered, changed=True)
+        except Exception as exc:
+            if swapped:
+                raise RuntimeError(tr('La sustitución requiere revisión. No borres la carpeta: ') +
+                                   str(stage) + '\n' + str(exc)) from exc
+            raise
+        finally:
+            if not swapped:
+                # The staging directory was created here, never a pre-existing path.
+                new.unlink(missing_ok=True)
+            if not new.exists() and not new.is_symlink():
+                stage.rmdir()
+
+
 def compare_code(path,local,remote):
     if local==remote:return 'same'
     for a,b,state in [(local,remote,'ahead'),(remote,local,'local')]:

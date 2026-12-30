@@ -36,7 +36,11 @@ def normalize(data):
     interval = data.get('update_interval', DEFAULT_UPDATE_INTERVAL)
     if type(interval) is not int or interval not in UPDATE_INTERVALS:
         interval = DEFAULT_UPDATE_INTERVAL
-    return dict(favorites=favorites, notifications=data.get('notifications', True) is True, update_interval=interval)
+    selected = data.get('performance_profile')
+    if selected not in ('custom', *PROFILES):
+        selected = None
+    return dict(favorites=favorites, notifications=data.get('notifications', True) is True,
+                update_interval=interval, performance_profile=selected)
 
 class DesktopPreferences:
     """Profile-specific, version-independent preferences; no executable commands."""
@@ -105,6 +109,19 @@ def resource_profiles(max_cpus, max_mib, host_cpus, host_mib):
     return {'eco':limits(min(4,host_cpus//4), total//4),
             'balanced':limits(min(8,host_cpus//2), total*2//5),
             'maximum':limits(cpu_cap, total*7//10)}
+
+def saved_resource_profile(options, cpu, memory_mib, preference=None):
+    """Match actual saved settings, preserving an explicit choice on ties."""
+    matching = [name for name in PROFILES if name in options and
+                (options[name][0], options[name][1]*1024) == (cpu, memory_mib)]
+    if preference == 'custom':
+        return 'custom'
+    if preference in matching:
+        return preference
+    # Older installs have no recorded choice: infer only an unambiguous match.
+    if preference is None and len(matching) == 1:
+        return matching[0]
+    return 'custom'
 
 def host_capacity():
     try:

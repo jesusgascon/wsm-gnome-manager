@@ -462,3 +462,200 @@ class BackupDeletion(unittest.TestCase):
         self.assertIn(str(hidden[0]),str(err.exception))
         self.assertTrue((hidden[0]/self.old.name).is_dir())
         self.assertTrue(self.new.is_dir())
+
+class DiskCompaction(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.vm = self.root/'vm'
+        self.back = self.root/'backups'
+        self.vm.mkdir()
+        self.back.mkdir()
+        self.disk = self.vm/'disk.qcow2'
+        self.copy = self.back/'Tahoe-20261230-180000'
+        (self.copy/'wsm-default').mkdir(parents=True)
+        for name in self.m.files:
+            (self.vm/name).write_bytes(b'original')
+            (self.copy/'wsm-default'/name).write_bytes(b'backup')
+        self.disk.write_bytes(b'\x11' * (4*2**20))
+        self.sums()
+        self.failure = None
+        self.commands = []
+        self.free = 20*2**30
+        for obj,name,kwargs in [
+            (self.m,'root',dict(new=self.root)), (self.m,'back',dict(new=self.back)),
+            (self.m,'vm',dict(new=self.vm)), (self.m,'perfil',dict(new={'uuid':'mock'})),
+            (self.m,'offline',{}), (self.m,'check',{}),
+            (equipo,'device',dict(return_value='mock')),
+            (equipo,'mounts',dict(return_value={self.root: 'ext4'})),
+            (self.m.shutil,'disk_usage',dict(side_effect=lambda _: type('Usage',(),{'free':self.free})())),
+            (self.m,'run',dict(side_effect=self.fake)),
+            (self.m.sp,'run',dict(return_value=__import__('subprocess').CompletedProcess([],1,b'',b''))),
+        ]:
+            p=patch.object(obj,name,**kwargs)
+            started=p.start()
+            self.addCleanup(p.stop)
+            if name == 'run' and obj is self.m:
+                self.command_mock = started
+            if name == 'run' and obj is self.m.sp:
+                self.fuser_mock = started
+
+    def sums(self):
+        (self.copy/'SHA256SUMS').write_text(''.join(
+            self.m.sha(self.copy/'wsm-default'/n)+'  '+n+'\n' for n in self.m.files))
+
+    def fake(self,*args,**kwargs):
+        self.commands.append(args)
+        cmd=args[1]
+        if cmd == 'info':
+            data={'format':'qcow2','virtual-size':64*2**20}
+            if self.failure in ('backing','snapshot','bitmap','encrypted'):
+                data.update({'backing':{'backing-filename':'base'},
+                             'snapshot':{'snapshots':[{'id':'1'}]},
+                             'bitmap':{'format-specific':{'data':{'bitmaps':[{}]}}},
+                             'encrypted':{'encrypted':True}}[self.failure])
+            return __import__('json').dumps(data)
+        if cmd == 'measure':
+            return '{"required": 1048576}'
+        if cmd == 'check':
+            if self.failure == 'check':
+                raise RuntimeError('check failed')
+            return ''
+        if cmd == 'convert':
+            if self.failure == 'convert':
+                Path(args[-1]).write_bytes(b'partial')
+                raise RuntimeError('convert failed')
+            if self.failure == 'no_saving':
+                Path(args[-1]).write_bytes(self.disk.read_bytes())
+            else:
+                Path(args[-1]).write_bytes(b'compact')
+            return ''
+        if cmd == 'compare':
+            if self.failure == 'compare':
+                raise RuntimeError('compare failed')
+            if self.failure == 'changed':
+                with self.disk.open('ab') as f: f.write(b'changed')
+            return ''
+        raise AssertionError(args)
+
+    def perform(self):
+        return self.m.compact_disk(self.m.compact_analysis()['identity'],self.copy)
+
+    def test_analysis_is_read_only(self):
+        before=self.disk.read_bytes()
+        result=self.m.compact_analysis()
+        self.assertEqual(result['virtual'],64*2**20)
+        self.assertEqual(result['allocated'],self.disk.stat().st_blocks*512)
+        self.assertGreaterEqual(result['required'],self.m.COMPACT_MARGIN)
+        self.assertEqual(self.disk.read_bytes(),before)
+        self.assertTrue(all(c[1] in ('info','measure') for c in self.commands))
+        self.assertFalse(list(self.vm.glob('.compactando-*')))
+
+    def test_success_and_atomic_exchange(self):
+        result=self.perform()
+        self.assertTrue(result['changed'])
+        self.assertGreater(result['recovered'],0)
+        self.assertEqual(self.disk.read_bytes(),b'compact')
+        self.assertEqual((self.copy/'wsm-default/disk.qcow2').read_bytes(),b'backup')
+        self.assertEqual((self.vm/'opencore.qcow2').read_bytes(),b'original')
+        self.assertFalse(list(self.vm.glob('.compactando-*')))
+        self.assertIn('compare',[c[1] for c in self.commands])
+
+    def test_failures_preserve_source(self):
+        original=self.disk.read_bytes()
+        for failure in ('backing','snapshot','bitmap','encrypted','check','convert','compare'):
+            self.failure=failure
+            with self.subTest(failure=failure), self.assertRaises((ValueError,RuntimeError)):
+                self.perform()
+            self.assertEqual(self.disk.read_bytes(),original)
+            self.assertFalse(list(self.vm.glob('.compactando-*')))
+
+    def test_no_saving_keeps_original(self):
+        inode=self.disk.stat().st_ino
+        self.failure='no_saving'
+        self.assertFalse(self.perform()['changed'])
+        self.assertEqual(self.disk.stat().st_ino,inode)
+
+    def test_space_changed_and_bad_backup(self):
+        expected=self.m.compact_analysis()['identity']
+        self.free=1
+        with self.assertRaises(RuntimeError):
+            self.m.compact_disk(expected,self.copy)
+        self.free=20*2**30
+        with self.disk.open('ab') as f: f.write(b'changed')
+        with self.assertRaises(RuntimeError):
+            self.m.compact_disk(expected,self.copy)
+        (self.copy/'wsm-default/disk.qcow2').write_bytes(b'damaged')
+        with self.assertRaises(ValueError):
+            self.perform()
+        self.assertNotIn('convert',[c[1] for c in self.commands])
+
+    def test_busy_disk_external_snapshot_symlink_and_stage(self):
+        with patch.object(self.m,'offline',side_effect=RuntimeError('running')):
+            with self.assertRaises(RuntimeError): self.m.compact_analysis()
+        self.fuser_mock.return_value=__import__('subprocess').CompletedProcess([],0,b'123',b'')
+        with self.assertRaises(RuntimeError): self.m.compact_analysis()
+        self.fuser_mock.return_value=__import__('subprocess').CompletedProcess([],1,b'',b'')
+        for path in ('snapshots','disk.new.qcow2','.compactando-interrupted'):
+            p=self.vm/path
+            p.mkdir() if path=='snapshots' else p.touch()
+            if path=='snapshots': (p/'point').touch()
+            with self.assertRaises(RuntimeError): self.m.compact_analysis()
+            if p.is_dir(): (p/'point').unlink(); p.rmdir()
+            else: p.unlink()
+        self.disk.unlink()
+        self.disk.symlink_to(self.copy/'wsm-default/disk.qcow2')
+        with self.assertRaises(ValueError): self.m.compact_analysis()
+
+    def test_change_during_comparison_and_exchange_error(self):
+        self.failure='changed'
+        with self.assertRaises(RuntimeError): self.perform()
+        changed=self.disk.read_bytes()
+        self.failure=None
+        with patch.object(self.m,'compact_exchange',side_effect=OSError('unsupported')):
+            with self.assertRaises(OSError): self.perform()
+        self.assertEqual(self.disk.read_bytes(),changed)
+        self.assertFalse(list(self.vm.glob('.compactando-*')))
+
+    def test_original_retained_after_exchange_failure(self):
+        original=self.disk.read_bytes()
+        fsync=self.m.compact_fsync
+        def fail_after(path,directory=False):
+            if path == self.vm and self.disk.read_bytes()==b'compact':
+                raise OSError('fsync failed')
+            return fsync(path,directory)
+        with patch.object(self.m,'compact_fsync',side_effect=fail_after):
+            with self.assertRaises(RuntimeError): self.perform()
+        stage=list(self.vm.glob('.compactando-*'))
+        self.assertEqual(len(stage),1)
+        self.assertEqual((stage[0]/'disk.qcow2').read_bytes(),original)
+        with self.assertRaises(RuntimeError): self.m.compact_analysis()
+
+    def test_real_qcow2(self):
+        import shutil, subprocess
+        img=shutil.which('qemu-img')
+        io=shutil.which('qemu-io')
+        if not img or not io:
+            self.skipTest('qemu-utils unavailable')
+        # Run real QEMU against disposable images. Simulated offline state and
+        # storage headroom avoid any host/VM dependence.
+        # Use Popen directly, which is not patched by the fuser fixture.
+        def qemu(*args,timeout=60,**kwargs):
+            with subprocess.Popen([str(x) for x in args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as p:
+                out,_=p.communicate(timeout=timeout)
+                if p.returncode: raise RuntimeError(out)
+                return out.strip()
+        for name in self.m.files[:2]:
+            target=self.vm/name
+            target.unlink()
+            qemu(img,'create','-f','qcow2','-o','preallocation=full',target,'64M')
+        qemu(io,'-f','qcow2','-c','write -P 0x11 0 16M','-c','write -P 0x00 0 16M',
+             '-c','write -P 0x33 32M 4M',self.disk)
+        for name in self.m.files[:2]:
+            shutil.copyfile(self.vm/name,self.copy/'wsm-default'/name)
+        self.sums()
+        with patch.object(self.m,'run',side_effect=qemu):
+            result=self.perform()
+        self.assertTrue(result['changed'])
+        self.assertGreater(result['recovered'],8*2**20)
+        qemu(img,'compare','-f','qcow2','-F','qcow2',self.disk,self.copy/'wsm-default/disk.qcow2')
+        qemu(img,'check','-f','qcow2',self.disk)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.0 · Disk maintenance and desktop refinements
+
+- Offline QCOW2 analysis and compaction with verified backup, checks for snapshots
+  and open disk references, sparse conversion, integrity check and data comparison,
+  atomic exchange and recovery staging. No resize and no automatic guest cleanup.
+- Performance preset follows verified saved CPU/RAM, is remembered per installation,
+  and returns to Custom for manual changes.
+- Save is disabled without pending changes. Reading settings asks before discarding
+  edits; incidental refreshes preserve them.
+- Application filter controls wrap together with the adjacent system-services switch.
+- Documented upstream backdrop behavior and the safe two-stage approach to virtual disk resizing.
+
 ## 2.8.2 · Updates, help and visible filters
 
 - Check the stable channel in the background at a configurable interval; highlight a newer version without opening a dialog or installing it. Distinguish network errors from successful checks.

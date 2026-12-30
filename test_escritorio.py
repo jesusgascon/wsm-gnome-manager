@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
-from escritorio import (DesktopPreferences, resource_profiles, normalize,
+from escritorio import (DesktopPreferences, resource_profiles, saved_resource_profile, normalize,
                         notification_command, sharing_check, MAX_FAVORITES)
 
 class Desktop(unittest.TestCase):
@@ -89,6 +89,26 @@ class Desktop(unittest.TestCase):
             self.assertLessEqual(result[1],5)
         with self.assertRaises(ValueError):
             resource_profiles('8',8192,8,16384)
+
+    def test_saved_profile_matches_actual_and_keeps_choice(self):
+        options={'eco':(2,4),'balanced':(4,6),'maximum':(6,9)}
+        self.assertEqual(saved_resource_profile(options,6,9*1024),'maximum')
+        self.assertEqual(saved_resource_profile(options,6,9*1024,'maximum'),'maximum')
+        self.assertEqual(saved_resource_profile(options,4,6*1024,'maximum'),'custom')
+        self.assertEqual(saved_resource_profile(options,6,9*1024,'custom'),'custom')
+        self.assertEqual(saved_resource_profile(options,6,9*1024+256),'custom')
+        options['balanced']=options['maximum']
+        self.assertEqual(saved_resource_profile(options,6,9*1024),'custom')
+        self.assertEqual(saved_resource_profile(options,6,9*1024,'balanced'),'balanced')
+
+    def test_profile_preference_persistence_and_isolation(self):
+        self.prefs.save(dict(performance_profile='maximum',notifications=False))
+        self.assertEqual(self.prefs.toggle('finder')['performance_profile'],'maximum')
+        self.assertEqual(DesktopPreferences(self.profile,self.directory).load()['performance_profile'],'maximum')
+        other=DesktopPreferences(dict(self.profile,vm_uuid='other'),self.directory)
+        self.assertIsNone(other.load()['performance_profile'])
+        self.assertIsNone(normalize({'performance_profile':['maximum']})['performance_profile'])
+        self.assertEqual(normalize({'performance_profile':'custom'})['performance_profile'],'custom')
 
     def test_notification_arguments_and_missing_dependency(self):
         with patch('escritorio.shutil.which',return_value='/usr/bin/notify-send'):

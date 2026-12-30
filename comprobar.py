@@ -265,15 +265,50 @@ with TemporaryDirectory() as temp:
  w.listapps()
 with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'configure') as configure:
  w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'1920x1080')
- assert w.profile_choice.get_sensitive() and w.save.get_sensitive()
+ assert w.profile_choice.get_sensitive() and not w.save.get_sensitive()
  assert w.cpu.get_sensitive() and not w.resource_service.get_sensitive()
  assert tr('macOS detenido · Puedes guardar los ajustes antes de arrancar.') in w.resource_state.get_subtitle()
  w.profile_choice.set_selected(2)
  assert (w.cpu.get_value_as_int(),w.ram.get_value_as_int())==(8,5)
+ assert w.save.get_sensitive()
  assert w.res.get_selected()==0
  configure.assert_not_called()
  w.cpu.set_value(4)
  assert w.profile_choice.get_selected()==0
+ # Saving a preset must remember it after confirmed WSM readback.
+ from unittest.mock import Mock
+ old_settings=w.desktop_settings
+ old_prefs=w.desktop_prefs
+ fake_prefs=Mock()
+ fake_prefs.save.side_effect=lambda settings: settings
+ w.desktop_prefs=fake_prefs
+ w.profile_choice.set_selected(3)
+ with patch.object(w,'confirm',side_effect=lambda title,msg,fn:fn()), patch.object(w,'task',side_effect=lambda title,fn,**kw:kw['finish'](fn(),None)), patch.object(w,'result'):
+  w.savecfg()
+ assert w.desktop_settings['performance_profile']=='maximum'
+ assert not w.save.get_sensitive()
+ fake_prefs.save.assert_called_once()
+ maximum=w.profile_options['maximum']
+ w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=maximum[0],memory_mib=maximum[1]*1024,running=True),'1920x1080')
+ assert w.profile_choice.get_selected()==3
+ assert tr('Perfil guardado: ') in w.profile_row.get_subtitle()
+ assert not w.save.get_sensitive()
+ w.cpu.set_value(maximum[0]-1)
+ assert w.save.get_sensitive()
+ w.cpu.set_value(maximum[0])
+ assert w.profile_choice.get_selected()==3 and not w.save.get_sensitive()
+ w.res.set_selected(1)
+ assert w.save.get_sensitive()
+ w.res.set_selected(0)
+ assert not w.save.get_sensitive()
+ w.cpu.set_value(maximum[0]-1)
+ assert w.profile_choice.get_selected()==0
+ # Failed resource save must not overwrite the remembered profile.
+ with patch.object(w,'confirm',side_effect=lambda title,msg,fn:fn()), patch.object(w,'task',side_effect=lambda title,fn,**kw:kw['finish'](None,'failed')), patch.object(w,'result'):
+  w.savecfg()
+ fake_prefs.save.assert_called_once()
+ w.desktop_prefs,w.desktop_settings=old_prefs,old_settings
+
  w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'unsupported')
  assert not w.profile_choice.get_sensitive() and not w.save.get_sensitive()
  assert not w.cpu.get_sensitive()
@@ -287,7 +322,17 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
   done((dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'1920x1080'),None)
  with patch('gestor.worker',online_worker):
   Window.readcfg(w)
-  assert w.save.get_sensitive() and not w.resource_service.get_sensitive()
+  assert not w.save.get_sensitive() and not w.resource_service.get_sensitive()
+# Compact dialog shows measured capacity, requires backup and headroom.
+disk_data=dict(identity=(1,2), virtual=64*2**30, allocated=20*2**30, required=22*2**30, free=30*2**30)
+for backup, free, enabled in ((None,30*2**30,False),(m.back/'mock',1,False),(m.back/'mock',30*2**30,True)):
+ dialog=w.compact_dialog(dict(disk_data,free=free),backup)
+ b=next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Compactar…'))
+ assert b.get_sensitive() == enabled
+ dialog.destroy()
+dialog=w.compact_dialog(dict(virtual=64*2**30,before=20*2**30,after=15*2**30,recovered=5*2**30,changed=True),result=True)
+assert any(isinstance(v,Adw.ActionRow) and v.get_title()==tr('Espacio recuperado') for v in descendants(dialog.get_content()))
+dialog.destroy()
 # Restart dialog confirms a chosen mode; no real VM shutdown or launch.
 with patch.object(w,'restart_in_mode') as restart:
  w.last_mode='apps'
@@ -331,6 +376,13 @@ import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()
 assert not w.services.get_active()
+# The switch is adjacent to its label in a compact non-expanding group.
+services_group=w.services.get_parent()
+assert isinstance(services_group,Gtk.Box)
+assert isinstance(w.services.get_next_sibling(),Gtk.Label)
+assert not services_group.get_hexpand()
+assert isinstance(services_group.get_parent().get_parent(),Gtk.FlowBox)
+assert w.all_filter.get_parent()==w.favorites_filter.get_parent()
 w.services.set_active(True)
 w.services.set_active(False)
 for key in list(w.cards)[:1]:

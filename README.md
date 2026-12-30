@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.8.2 (experimental project).** Adds optional automatic version checks with a clear header indicator, improved update dialogs, explicit All/Favorites only filters, and a Help page with About and keyboard guidance. The integrated update from 2.8.0 to 2.8.1 and GNOME test notification were confirmed on Ubuntu 26.04. See [validation and limitations](docs/VALIDATION.md).
+**Version 2.9.0 (experimental project).** Adds offline QCOW2 compaction with a verified backup, a measured space report, persistent resource profiles and change-aware saving, and rearranged application filters. The integrated update from 2.8.0 to 2.8.1 and GNOME test notification were confirmed on Ubuntu 26.04. See [validation and limitations](docs/VALIDATION.md).
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -27,7 +27,7 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 | Overview | Open favorite registered apps, check guest state, host memory, disk space and QEMU usage. Switch between a windowed desktop, full screen and individual apps. |
 | Applications | Browse a responsive cached catalog, star and filter favorites, search subfolders, optionally show system services and restore removed launchers. |
 | Settings | Choose the UI language, resource profiles and notifications; configure guest CPU, memory and resolution, and use the file sharing assistant in both directions. |
-| Backups | Copy an offline VM, check five hashes and two QCOW2 images, restore a trusted local copy or delete a selected backup after verifying another. |
+| Backups | Copy an offline VM, check five hashes and two QCOW2 images, restore a trusted local copy, delete a selected backup after verifying another, or safely compact the primary QCOW2 image. |
 | Tools | Check and install manager updates, roll back, read diagnostics, open logs and compare upstream source revisions. |
 | Help | Open the installed guide, keyboard and permissions help, sharing assistant, changelog, diagnostics, GitHub Issues and About. |
 
@@ -74,7 +74,7 @@ If a newly announced release is not displayed immediately, compare the installed
 ## Desktop experience (2.8.x)
 
 - **Favorites:** star a card in Applications (the card stays in place and the star updates immediately), select **All** or **Favorites only** using the mutually exclusive filters, or launch favorites that already have a GNOME launcher from Overview. Removing a launcher does not delete the favorite; restore or register it explicitly from Applications. Favorites, notification and update-check preferences are stored per detected WSM installation, independently of the manager version.
-- **Performance profiles:** open Settings, read the resource limits from WSM, and choose Economy, Balanced or Maximum. These are CPU/RAM suggestions based on host CPU affinity, total RAM and WSM's reported limits. They reserve at least 4 GiB or a quarter of host RAM, whichever is greater, when possible. Available RAM changes with other workloads; check Overview before saving. Profiles leave resolution unchanged and require explicit **Save changes**. Saved VM settings apply on the next boot. These are not CPU power-management modes or GPU acceleration modes.
+- **Performance profiles:** open Settings, read the resource limits from WSM, and choose Economy, Balanced or Maximum. These are CPU/RAM suggestions based on host CPU affinity, total RAM and WSM's reported limits. They reserve at least 4 GiB or a quarter of host RAM, whichever is greater, when possible. Available RAM changes with other workloads; check Overview before saving. Profiles leave resolution unchanged. The saved profile is remembered per WSM installation if CPU and RAM still match; manual edits use Custom. **Save changes** is only available when something changes, including the selected profile. Reloading saved settings asks before discarding edits. Saved VM settings apply on the next boot. These are not CPU power-management modes or GPU acceleration modes.
 - **GNOME notifications:** enable or disable in Settings. Explicit backups, restores, deletions, manual file connections/disconnections and manager installation/rollback generate generic completion/failure notifications without paths, filenames or private diagnostics. They require a running graphical notification service and optional `libnotify-bin`; in-app feedback remains available.
 - **File sharing assistant:** open Settings → Desktop experience → Open assistant. It checks WSM, dependencies, mount ownership, the local folder, SSH trust and the authenticated connection when possible. It offers context-specific actions (copy the installation command, register identity via the catalog, connect read-only, inspect folders and safely disconnect). It does not install dependencies, bypass SSH verification, grant macOS permissions, delete files or force unmounts. Ubuntu-to-macOS sharing still requires its separate explicit confirmation.
 - **Large screens:** the application catalog uses up to nine columns as space permits, with a wider responsive content area. Other pages use a moderate width to keep controls readable. GNOME controls logical size and HiDPI scaling; no forced desktop scaling is applied.
@@ -109,7 +109,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.8.2, 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Turn on the **macOS files** switch, then click **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -183,3 +183,44 @@ The offline tests use temporary directories and mocks. For a graphical smoke tes
 ## License and scope
 
 [MIT](LICENSE) covers this manager, its documentation and original SVG icon. This project is independent and unaffiliated with Apple, GNOME, WSM or Reims. No guest images, firmware, standalone Apple icons, WSM or Reims binaries are distributed. Screenshots illustrate the interface. Third-party software and marks remain subject to their own terms. Use only software and environments you are authorized to use.
+
+
+### Disk maintenance (2.9.0)
+
+**Backups → Disk maintenance → Analyze disk** reports the virtual capacity, actual
+allocated blocks and free host space. Shut down macOS and the original WSM
+service, disconnect `~/Mac`, and do not start WSM or apps during the procedure.
+Choose a current complete backup (creating a fresh one first is recommended).
+The operation checks the backup's hashes and both QCOW2 images, rejects busy
+or dependent images, snapshots, unexpected extra QCOW2 images and unsafe paths,
+and requires a supported local Linux filesystem and temporary headroom plus 2 GiB.
+It uses the bundled QEMU tools or the local `qemu-img`, and requires `fuser`
+from psmisc. It converts the original to a temporary sparse image, checks it
+and compares every guest-visible sector before an atomic exchange. The original
+is kept until the exchange is confirmed and synced. If no reduction is possible,
+it is kept unchanged. An interrupted or uncertain exchange leaves a hidden
+`.compactando-*` directory for inspection; do not delete it or start macOS
+until its contents and the active image are understood. No snapshots are removed.
+Actual host free space can differ from the change in allocated image blocks,
+for example on a CoW filesystem with snapshots.
+
+This is not a virtual-capacity resize. Deleted APFS files may still contain
+nonzero sectors. The manager does not write zeros to the guest or run guest TRIM.
+To increase capacity, a future guided operation must enlarge the QCOW2 image
+while offline, then safely extend the guest GPT/APFS container after boot
+and verify the result. Shrinking is more dangerous: APFS and the partition table
+must be safely reduced first, with a verified recovery copy. Not implemented.
+
+### Wallpaper when switching desktop modes
+
+The upstream WSM window reporter in
+[src/wsm-runtime/src/window_streamer.cpp](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp)
+sets a dark `~/Library/Application Support/WSM/backdrop.png` before reporting windows
+so it can remove the background around individual apps. The reporter may
+restart periodically even during desktop mode. This can override a selected
+wallpaper. It is not a preference of this GNOME manager. Temporarily select the
+wallpaper in macOS System Settings after entering desktop mode; upstream may
+replace it again. A durable fix belongs in WSM's reporter: save the original
+wallpaper before entering apps mode, apply the flat backdrop only in apps mode
+and restore it on return, respecting dynamic and per-space wallpaper settings.
+This manager does not patch or rebuild WSM or edit its wallpaper database.

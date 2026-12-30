@@ -15,7 +15,7 @@ except (ValueError, ImportError):
 import motor as m
 from archivos import MacFiles, FOLDERS, MountBusy
 from actualizaciones import ManagerUpdate, UpdateMonitor, REPO, VERSION, check_channel, version_key
-from escritorio import DesktopPreferences, PROFILES, resource_profiles, host_capacity, notification_command, sharing_check, UPDATE_INTERVALS
+from escritorio import DesktopPreferences, PROFILES, resource_profiles, saved_resource_profile, host_capacity, notification_command, sharing_check, UPDATE_INTERVALS
 P = m.P
 
 def box(vertical=True, space=12):
@@ -79,6 +79,7 @@ class Window(Adw.ApplicationWindow):
         self.ready_window = None
         self.profile_options = {}
         self.profile_sync = False
+        self.resource_baseline = None
         self.cfg_generation = 0
         self.last_mode = 'window'
         self.connect('close-request', self.close_check)
@@ -148,11 +149,16 @@ class Window(Adw.ApplicationWindow):
         self.scanning = False
         self.nextscan = 0
         self.services = Gtk.Switch(active=False, valign=Gtk.Align.CENTER)
-        controls = box(False, 10)
+        controls = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=False,
+                               min_children_per_line=1, max_children_per_line=2,
+                               column_spacing=24, row_spacing=8, halign=Gtk.Align.START)
+        services_controls = box(False, 8)
         caption = label(tr('Mostrar servicios del sistema'))
-        caption.set_hexpand(True)
-        controls.append(caption)
-        controls.append(self.services)
+        self.services.set_tooltip_text(tr('Mostrar servicios del sistema'))
+        caption.set_mnemonic_widget(self.services)
+        services_controls.append(self.services)
+        services_controls.append(caption)
+        controls.append(services_controls)
         apps.append(controls)
         self.services.connect('notify::active', lambda *_: self.listapps())
         self.explore = button(tr('Actualizar catálogo'), self.scan_apps)
@@ -168,7 +174,7 @@ class Window(Adw.ApplicationWindow):
         self.favorites_filter.set_tooltip_text(tr('Mostrar únicamente las aplicaciones marcadas como favoritas.'))
         filters.append(self.all_filter)
         filters.append(self.favorites_filter)
-        controls.prepend(filters)
+        controls.insert(filters, 0)
         self.applist = box()
         apps.append(self.applist)
         self.favorites_filter.connect('toggled', lambda *_: self.listapps())
@@ -217,7 +223,7 @@ class Window(Adw.ApplicationWindow):
         self.profile_choice.set_sensitive(False)
         self.profile_row = row(g, tr('Perfil de rendimiento'), tr('Lee los ajustes de WSM para calcular recomendaciones.'), self.profile_choice)
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
-        self.ram = Gtk.SpinButton.new_with_range(4, 30, 1)
+        self.ram = Gtk.SpinButton.new_with_range(4, 30, 0.25)
         self.sizes = ['1920x1080', '2560x1440', '3200x1800', '3840x2160']
         self.res = Gtk.DropDown.new_from_strings(self.sizes)
         for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
@@ -227,9 +233,10 @@ class Window(Adw.ApplicationWindow):
         self.cpu.connect('value-changed', self.custom_profile)
         self.ram.connect('value-changed', self.custom_profile)
         self.save = button(tr('Guardar cambios'), self.savecfg, 'suggested-action')
+        self.res.connect('notify::selected', self.update_resource_save)
         prefs.append(label(tr('Los perfiles se calculan con la memoria total, no la libre. Cierra aplicaciones si falta memoria.'), 'dim-label'))
         prefs.append(self.save)
-        prefs.append(button(tr('Leer ajustes guardados'), self.readcfg))
+        prefs.append(button(tr('Leer ajustes guardados'), self.reload_resources))
         prefs.append(label(tr('No es necesario arrancar macOS para guardar los recursos. El servicio WSM debe estar disponible.'), 'dim-label'))
         self.disable_resources()
         b = self.page(tr('Copias'))
@@ -258,6 +265,12 @@ class Window(Adw.ApplicationWindow):
         bar.append(button(tr('Abrir carpeta'), lambda: self.openpath(m.back)))
         bar.append(self.delete_button)
         b.append(label(tr('Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.'), 'dim-label'))
+        storage = group(b, tr('Mantenimiento del disco'))
+        self.compact_button = button(tr('Analizar disco'), self.analyze_disk)
+        row(storage, tr('Compactar disco QCOW2'),
+            tr('Recupera espacio físico sin reducir la capacidad de macOS. Requiere una copia verificada y WSM cerrado.'),
+            self.compact_button)
+        b.append(label(tr('Selecciona una copia de seguridad reciente antes de compactar. El análisis no modifica archivos.'), 'dim-label'))
 
         def selected(*_):
             i = self.pick.get_selected()
@@ -307,6 +320,9 @@ class Window(Adw.ApplicationWindow):
             button(tr('Ayuda de permisos'),self.reverse_help))
         row(g,tr('Teclado y atajos'),tr('Qué significa el aviso de GNOME y cómo recuperar los atajos de Ubuntu.'),
             button(tr('Ver atajos'),self.keyboard_help))
+        row(g,tr('Fondo de escritorio en modo apps'),
+            tr('WSM utiliza un fondo liso para integrar las ventanas. Consulta por qué cambia y qué limitaciones tiene.'),
+            button(tr('Abrir guía'),lambda:self.open_help_document('GUIA.md' if idioma.active=='es' else 'README.md')))
         g=group(help_page,tr('Resolución de problemas'))
         row(g,tr('Diagnóstico de WSM'),tr('Ejecuta la comprobación del entorno virtual.'),
             button(tr('Abrir'),lambda:self.task(tr('Diagnosticando'),lambda:m.run(m.binario,'doctor',ok=(0,1)))))
@@ -1649,7 +1665,8 @@ class Window(Adw.ApplicationWindow):
         except Exception as e:
             self.notice.set_label(str(e))
             return
-        self.readcfg()
+        if not self.resources_dirty():
+            self.readcfg()
 
     def copyaction(self, restore):
         n = self.pick.get_selected()
@@ -1676,6 +1693,86 @@ class Window(Adw.ApplicationWindow):
                      tr('Se comprobará otra copia completa antes de eliminar toda la carpeta seleccionada, incluidos sus archivos auxiliares. No se puede deshacer. Mantén macOS y WSM cerrados.'),
                      lambda: self.task(tr('Verificando y eliminando copia'),
                                        lambda: m.delete_backup(p, expected)), True)
+
+    def analyze_disk(self):
+        if self.launches or self.scanning or self.update_restart_required:
+            return self.toast(tr('Espera a que terminen las operaciones en curso.'))
+        i = self.pick.get_selected()
+        backup = self.copies[i] if i < len(self.copies) else None
+        def done(data, err):
+            if err:
+                return self.report('Error', err)
+            self.compact_dialog(data, backup)
+        self.task(tr('Analizando disco QCOW2'), m.compact_analysis, finish=done)
+
+    def compact_dialog(self, data, backup=None, result=False):
+        title = tr('Resultado de la compactación') if result else tr('Compactar disco QCOW2')
+        w = Adw.Window(transient_for=self, modal=True, default_width=620, title=title)
+        outer = box(space=0)
+        w.set_content(outer)
+        h = Adw.HeaderBar()
+        h.set_title_widget(Adw.WindowTitle(title=title))
+        outer.append(h)
+        content = box(space=18)
+        for edge in ('start','end','top','bottom'):
+            getattr(content,'set_margin_'+edge)(20)
+        outer.append(content)
+        def size(n):
+            return f'{n/2**30:.2f} GiB'
+        g = group(content, tr('Espacio del disco'))
+        row(g, tr('Capacidad virtual'), size(data['virtual']))
+        row(g, tr('Espacio físico antes') if result else tr('Espacio físico actual'),
+            size(data['before'] if result else data['allocated']))
+        if result:
+            row(g, tr('Espacio físico después'), size(data['after']))
+            row(g, tr('Espacio recuperado'), size(data['recovered']))
+            content.append(label(tr('Disco comprobado y compactado. Capacidad virtual y contenido conservados.') if data['changed']
+                                 else tr('No se obtuvo una reducción. Se conserva el disco original.')))
+        else:
+            row(g, tr('Espacio libre en Ubuntu'), size(data['free']))
+            row(g, tr('Espacio temporal recomendado'), size(data['required']))
+            g = group(content, tr('Copia de seguridad'))
+            row(g, backup.name if backup else tr('No hay copia seleccionada'),
+                tr('Se comprobarán sus SHA-256 y discos antes de compactar.'))
+            content.append(label(tr('No se puede garantizar cuánto espacio se recuperará. Solo se recuperan bloques que puedan omitirse; la capacidad virtual no cambia.')))
+            if not backup:
+                content.append(label(tr('Crea o selecciona una copia completa antes de continuar.'), 'dim-label'))
+            elif data['free'] < data['required']:
+                content.append(label(tr('Espacio insuficiente para compactar con el margen de 2 GiB.'), 'dim-label'))
+        buttons = box(False, 10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.append(button(tr('Cerrar'), w.close, 'suggested-action' if result else ''))
+        if not result:
+            def proceed():
+                w.close()
+                self.confirm(tr('¿Compactar el disco de macOS?'),
+                             tr('Comprueba que la copia seleccionada es reciente. Mantén macOS, el servicio WSM y las demás aplicaciones de Mac cerrados hasta finalizar. Desconecta ~/Mac. El proceso puede tardar varios minutos.'),
+                             lambda: self.start_compaction(data['identity'], backup))
+            start = button(tr('Compactar…'), proceed, 'suggested-action')
+            start.set_sensitive(backup is not None and data['free'] >= data['required'])
+            buttons.append(start)
+        content.append(buttons)
+        w.present()
+        return w
+
+    def start_compaction(self, expected, backup):
+        if self.launches or self.scanning or self.update_restart_required:
+            return self.toast(tr('Espera a que terminen las operaciones en curso.'))
+        def phase(message):
+            def display():
+                if self.busy:
+                    self.notice.set_label(message + '…')
+                return False
+            GLib.idle_add(display)
+        def operation():
+            if self.reverse.status()['kind'] != 'off':
+                raise RuntimeError(tr('Desconecta los archivos de macOS antes de compactar.'))
+            return m.compact_disk(expected, backup, phase)
+        def done(data, err):
+            if err:
+                return self.report('Error', err)
+            self.compact_dialog(data, result=True)
+        self.task(tr('Compactando disco QCOW2'), operation, finish=done)
 
     def change_notifications(self, switch, enabled):
         if self.notification_sync:
@@ -1712,7 +1809,7 @@ class Window(Adw.ApplicationWindow):
             return
         important = {tr('Restauración'), tr('Copiando y verificando'), tr('Verificando y eliminando copia'),
                      tr('Conectando archivos'), tr('Desconectando archivos'),
-                     tr('Descargando, verificando e instalando'), tr('Restaurando versión del gestor'), tr('Reiniciando macOS')}
+                     tr('Descargando, verificando e instalando'), tr('Restaurando versión del gestor'), tr('Reiniciando macOS'), tr('Compactando disco QCOW2')}
         if title not in important:
             return
         message = tr('Operación no completada. Consulta el gestor.') if error else tr('Operación completada.')
@@ -1726,18 +1823,52 @@ class Window(Adw.ApplicationWindow):
                     pass
             threading.Thread(target=send, daemon=True).start()
 
+    def current_resources(self):
+        index = self.res.get_selected()
+        if index >= len(self.sizes):
+            return None
+        n = self.profile_choice.get_selected()
+        selected = PROFILES[n-1] if 1 <= n <= len(PROFILES) else 'custom'
+        cpu = self.cpu.get_value_as_int()
+        memory = round(self.ram.get_value()*1024)
+        if selected in PROFILES and self.profile_options.get(selected) != (cpu,memory/1024):
+            selected = 'custom'
+        return cpu, memory, self.sizes[index], selected
+
+    def resources_dirty(self):
+        return self.resource_baseline is not None and self.current_resources() != self.resource_baseline
+
+    def update_resource_save(self, *_):
+        if self.profile_sync or not hasattr(self,'save'):
+            return
+        dirty = self.resources_dirty()
+        self.save.set_sensitive(dirty)
+        self.save.set_label(tr('Guardar cambios') if dirty or self.resource_baseline is None else tr('Sin cambios pendientes'))
+
     def custom_profile(self, *_):
         if not self.profile_sync:
             self.profile_sync = True
             try:
-                self.profile_choice.set_selected(0)
-                self.profile_row.set_subtitle(tr('Configuración personalizada.'))
+                cpu, memory = self.cpu.get_value_as_int(), round(self.ram.get_value()*1024)
+                selected = (self.resource_baseline[3] if self.resource_baseline
+                            and (cpu,memory) == self.resource_baseline[:2] else 'custom')
+                self.profile_choice.set_selected(PROFILES.index(selected)+1 if selected in PROFILES else 0)
+                self.profile_row.set_subtitle(
+                    tr('Perfil guardado: ') + f'{cpu} CPU · {memory/1024:g} GiB.'
+                    if selected in PROFILES else tr('Configuración personalizada.'))
             finally:
                 self.profile_sync = False
+            self.update_resource_save()
 
     def apply_profile(self, *_):
         n = self.profile_choice.get_selected()
-        if self.profile_sync or not 1 <= n <= len(PROFILES):
+        if self.profile_sync:
+            return
+        if n == 0:
+            self.profile_row.set_subtitle(tr('Configuración personalizada.'))
+            self.update_resource_save()
+            return
+        if not 1 <= n <= len(PROFILES):
             return
         values = self.profile_options.get(PROFILES[n-1])
         if values is None:
@@ -1750,11 +1881,22 @@ class Window(Adw.ApplicationWindow):
             self.profile_sync = False
         self.profile_row.set_subtitle(tr('Propuesta: ') + f'{values[0]} CPU · {values[1]} GiB. ' +
                                       tr('Guarda para aplicar en el siguiente arranque.'))
+        self.update_resource_save()
 
     def disable_resources(self):
+        self.resource_baseline = None
         self.profile_options = {}
         for widget in (self.profile_choice, self.cpu, self.ram, self.res, self.save):
             widget.set_sensitive(False)
+        self.save.set_label(tr('Guardar cambios'))
+
+    def reload_resources(self):
+        if self.resources_dirty():
+            self.confirm(tr('¿Descartar cambios pendientes?'),
+                         tr('Se volverán a leer los ajustes guardados de WSM.'),
+                         self.readcfg)
+        else:
+            self.readcfg()
 
     def open_resource_service(self):
         self.confirm(tr('Abrir servicio WSM'),
@@ -1780,20 +1922,35 @@ class Window(Adw.ApplicationWindow):
         self.profile_sync = True
         try:
             self.cpu.set_range(2, caps[0])
-            self.ram.set_range(4, caps[1]//1024)
+            self.ram.set_range(4, (caps[1]//256)*0.25)
             self.cpu.set_value(caps[2])
             self.ram.set_value(caps[3]/1024)
-            self.profile_choice.set_selected(0)
+            selected = saved_resource_profile(self.profile_options, caps[2], caps[3],
+                                              self.desktop_settings.get('performance_profile'))
+            self.profile_choice.set_selected(PROFILES.index(selected)+1 if selected in PROFILES else 0)
         finally:
             self.profile_sync = False
         self.profile_choice.set_sensitive(bool(self.profile_options) and d in self.sizes)
         for widget in (self.cpu, self.ram, self.res):
             widget.set_sensitive(d in self.sizes)
-        self.profile_row.set_subtitle(tr('Elige una propuesta de CPU y RAM; la resolución no cambia.') if self.profile_options
-                                     else tr('No hay margen seguro para sugerir un perfil.'))
+        self.profile_row.set_subtitle(
+            tr('Perfil guardado: ') + f'{caps[2]} CPU · {caps[3]/1024:g} GiB.'
+            if selected in PROFILES else
+            tr('Elige una propuesta de CPU y RAM; la resolución no cambia.') if self.profile_options
+            else tr('No hay margen seguro para sugerir un perfil.'))
         if d in self.sizes:
-            self.res.set_selected(self.sizes.index(d))
-            self.save.set_sensitive(True)
+            self.profile_sync = True
+            try:
+                self.res.set_selected(self.sizes.index(d))
+            finally:
+                self.profile_sync = False
+            self.resource_baseline = (caps[2], caps[3], d, selected)
+            # If the original configuration cannot be represented losslessly,
+            # refuse edits here rather than changing it implicitly.
+            if caps[3] % 256 or self.current_resources() != self.resource_baseline:
+                self.disable_resources()
+                self.resource_state.set_subtitle(tr('Recursos no compatibles con los controles. Usa los ajustes originales.'))
+            self.update_resource_save()
         else:
             self.notice.set_label(tr('Resolución no incluida. Usa los ajustes originales.'))
 
@@ -1815,10 +1972,23 @@ class Window(Adw.ApplicationWindow):
         worker(m.resource_settings, done)
 
     def savecfg(self):
-        c = self.cpu.get_value_as_int()
-        r = self.ram.get_value_as_int()
-        d = self.sizes[self.res.get_selected()]
-        self.confirm(tr('Guardar configuración'), f'{c} CPU · {r} GiB · {d}', lambda: self.task(tr('Configuración'), lambda: m.configure(c, r * 1024, d)))
+        if not self.resources_dirty():
+            return
+        c, memory, d, selected = self.current_resources()
+        def saved(out, err):
+            if not err:
+                try:
+                    self.desktop_settings = self.desktop_prefs.save(dict(
+                        self.desktop_settings, performance_profile=selected))
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self.resource_baseline = None
+                    self.report('Error', tr('Los recursos se guardaron, pero no se pudo recordar el perfil.') + '\n' + str(exc))
+                    return
+                self.resource_baseline = (c, memory, d, selected)
+                self.update_resource_save()
+            self.result(tr('Configuración'), out, err)
+        self.confirm(tr('Guardar configuración'), f'{c} CPU · {memory/1024:g} GiB · {d}',
+                     lambda: self.task(tr('Configuración'), lambda: m.configure(c, memory, d), finish=saved))
 
     def paint_launch(self, key):
         if key not in self.cards:

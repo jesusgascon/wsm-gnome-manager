@@ -4,6 +4,8 @@
 
 ## English
 
+**2.9.0:** Offline regression fixtures exercise profile matching and persistence, compaction preflight, backup integrity, busy disks, snapshots, space checks, unchanged and failing conversions, atomic exchange and original retention on errors. A disposable real-QCOW2 test runs when QEMU utilities are present. GTK checks cover pending resource edits, profile reload and compaction dialog states. These tests do not operate on a real macOS VM. Actual host compaction, resource persistence and startup after compaction require validation on the user's hardware. Wallpaper preservation and virtual capacity resize are not implemented.
+
 **2.8.2:** Offline fixtures cover update intervals, manual/background check coalescing, failures, version indication and preference validation. GTK checks exercise both filter states, update dialogs and restart action, Help, About and keyboard guidance. No actual VM or GNOME shortcut permission is modified in these tests. Real-host validation of 2.8.2 remains pending.
 
 **2.8.1:** Regression fixtures cover in-place favorites, confirmed switch transitions, offline/online resource settings, notification test and restart sequencing. The restart tests simulate shutdown and new boot, including failures; they never start a real VM. The maintainer confirmed the integrated 2.8.0 → 2.8.1 update, native GNOME test notification and both favorites filter views. Real VM restart and resource changes remain to be verified.
@@ -39,6 +41,8 @@ This remains an experimental manager for an existing authorized WSM installation
 - Test backup verification and restoration only with a stopped VM, a trusted copy and sufficient disk space.
 
 ## Español
+
+**2.9.0:** Pruebas sin conexión de perfiles, preanálisis, copia, disco ocupado, instantáneas, espacio, fallos, intercambio atómico y conservación del original. Se prueba una imagen QCOW2 desechable si están disponibles las herramientas QEMU. Las comprobaciones GTK cubren cambios pendientes, recarga del perfil y ventanas de compactación. No se modifica una VM real durante las pruebas. Pendiente comprobar compactación y arranque en el equipo real. El fondo y la capacidad virtual se documentan; no se modifican.
 
 **2.8.2:** Las pruebas sin conexión cubren intervalos, consultas concurrentes manuales/automáticas, fallos, indicador y preferencias. Las pruebas GTK ejercitan las dos vistas del catálogo, ventanas de actualización, reinicio del gestor, Ayuda, Acerca de y atajos. No se modifica una VM ni el permiso de atajos de GNOME durante las pruebas. Pendiente verificación real de 2.8.2.
 
