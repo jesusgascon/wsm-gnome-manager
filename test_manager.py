@@ -72,6 +72,148 @@ class Manager(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.verify(self.root/'missing')
 
+class Resources(unittest.TestCase):
+    setUp = Manager.setUp
+
+    def state(self, running=False, cpu=6, ram=5120):
+        return dict(running=running, cpus=cpu, memory_mib=ram, max_cpus=8, max_mib=12288)
+
+    def test_save_while_guest_off_or_on(self):
+        for running in (False, True):
+            with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+                self.state(running), {'resolution':'1920x1080'}, {'ok':True}, {'ok':True},
+                self.state(running,4,8192), {'resolution':'2560x1440'}
+            ]) as api:
+                self.m.configure(4,8192,'2560x1440')
+                self.assertEqual(api.call_args_list, [
+                    (('settings/resources',),), (('settings/display',),),
+                    (('settings/resources','4 8192'),), (('settings/display','2560x1440'),),
+                    (('settings/resources',),), (('settings/display',),)])
+
+    def test_unchanged_never_posts(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+            self.state(), {'resolution':'1920x1080'}, self.state(), {'resolution':'1920x1080'}
+        ]) as api:
+            self.m.configure(6,5120,'1920x1080')
+            self.assertTrue(all(len(c.args)==1 for c in api.call_args_list))
+
+    def test_offline_never_posts(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=OSError('offline')) as api:
+            with self.assertRaises(OSError):
+                self.m.configure(4,8192,'1920x1080')
+            api.assert_called_once_with('settings/resources')
+
+    def test_resources_rejected_never_write_display(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+            self.state(), {'resolution':'1920x1080'}, {'ok':False}
+        ]) as api:
+            with self.assertRaises(RuntimeError):
+                self.m.configure(4,8192,'2560x1440')
+            self.assertEqual(api.call_count,3)
+
+    def test_display_rejected_rolls_back_resources(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+            self.state(), {'resolution':'1920x1080'}, {'ok':True}, {'ok':False}, {'ok':True}
+        ]) as api:
+            with self.assertRaises(RuntimeError):
+                self.m.configure(4,8192,'2560x1440')
+            api.assert_called_with('settings/resources','6 5120')
+
+    def test_confirm_readback(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+            self.state(), {'resolution':'1920x1080'}, {'ok':True},
+            self.state(), {'resolution':'1920x1080'}
+        ]):
+            with self.assertRaises(RuntimeError):
+                self.m.configure(4,8192,'1920x1080')
+
+    def test_bad_running_value_not_accepted(self):
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+            dict(self.state(),running='false'), {'resolution':'1920x1080'}
+        ]):
+            with self.assertRaises(RuntimeError):
+                self.m.resource_settings()
+
+class RestartVM(unittest.TestCase):
+    setUp = Manager.setUp
+
+    def scenario(self, mode='window', fault=None):
+        from unittest.mock import Mock
+        vm = self.root/'vm'
+        vm.mkdir(exist_ok=True)
+        pidfile = vm/'qemu.pid'
+        cfg = self.root/'runtime/config'
+        cfg.mkdir(parents=True,exist_ok=True)
+        pidfile.write_text('123')
+        order = []
+        def api(path):
+            if path == 'settings/desktop-mode':
+                return {'gpu_desktop':mode != 'apps' if fault != 'mode' else mode == 'apps'}
+            self.assertEqual(path,'vm/status')
+            if fault == 'offline_after_stop' and 'stop' in order:
+                raise OSError('offline')
+            if fault == 'wrong_pid' and not order:
+                return {'pid':999}
+            if fault == 'off' and not order:
+                return {'pid':0}
+            return {'pid':int(pidfile.read_text()) if pidfile.exists() else 0}
+        def command(*args, **kw):
+            if args[1] == 'stop':
+                self.assertEqual(args, (self.root/'wsm','stop'))
+                order.append('stop')
+                if fault == 'stop_failed':
+                    raise RuntimeError('stop failed')
+                if fault != 'still_running':
+                    pidfile.unlink()
+            else:
+                self.assertEqual(args,(self.root/'scripts/mac.sh',mode))
+                self.assertFalse(pidfile.exists())
+                order.append('boot')
+                if fault != 'boot_missing':
+                    pidfile.write_text('456')
+                if mode == 'window':
+                    (cfg/'gpu-desktop-window').touch()
+        def unmount():
+            order.append('unmount')
+            if fault == 'busy':
+                raise RuntimeError('busy')
+        disconnect = Mock(side_effect=unmount)
+        with patch.object(self.m,'check'), patch.object(self.m,'root',self.root), patch.object(self.m,'vm',vm), patch.object(self.m,'binario',self.root/'wsm'), patch.object(self.m,'api',side_effect=api), patch.object(self.m,'run',side_effect=command), patch.object(self.m.time,'monotonic',side_effect=[0,31]):
+            if fault:
+                with self.assertRaises((RuntimeError,OSError)):
+                    self.m.restart_vm(mode,disconnect)
+            else:
+                self.m.restart_vm(mode,disconnect)
+        return order
+
+    def test_restart_each_mode(self):
+        for mode in ('window','start','apps'):
+            with self.subTest(mode=mode):
+                marker=self.root/'runtime/config/gpu-desktop-window'
+                marker.unlink(missing_ok=True)
+                self.assertEqual(self.scenario(mode),['unmount','stop','boot'])
+
+    def test_unknown_mode_never_commands(self):
+        with patch.object(self.m,'run') as command:
+            with self.assertRaises(ValueError):
+                self.m.restart_vm('other',lambda:None)
+            command.assert_not_called()
+
+    def test_wrong_pid_and_stopped_guest_never_commands(self):
+        for fault in ('wrong_pid','off'):
+            self.assertEqual(self.scenario(fault=fault),[])
+
+    def test_busy_mount_never_stops(self):
+        self.assertEqual(self.scenario(fault='busy'),['unmount'])
+
+    def test_failed_or_unconfirmed_stop_never_starts(self):
+        for fault in ('stop_failed','still_running','offline_after_stop'):
+            self.assertEqual(self.scenario(fault=fault),['unmount','stop'])
+
+    def test_failed_boot_or_wrong_mode_not_success(self):
+        for fault in ('boot_missing','mode'):
+            self.assertEqual(self.scenario(fault=fault),['unmount','stop','boot'])
+
 class Sharing(unittest.TestCase):
     setUp = Manager.setUp
 

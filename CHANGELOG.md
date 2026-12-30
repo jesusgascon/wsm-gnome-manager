@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.8.1 · Desktop refinements and VM restart
+
+- Update favorite stars and Overview shortcuts in place; only rebuild the filtered list after removing a favorite.
+- Replace the manual Mac-files action with a switch that reflects the confirmed mount state, retaining write confirmations and safe unmount safeguards.
+- Distinguish an offline WSM service from a stopped VM, offer access to the original library and verify saved resources through WSM itself.
+- Add a VM restart dialog with window, fullscreen and individual apps modes; disconnect safely and require verified shutdown before starting.
+- Add an explicit native notification test and separate the optional backup name field from the create row.
+- Extend offline and GTK regression coverage; preserve the stable updater and per-installation preferences.
+
 ## 2.8.0 · Desktop experience
 
 - Star applications, filter favorites and launch registered favorites from Overview. Persist favorites and notification settings per WSM installation.

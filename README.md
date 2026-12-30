@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.8.0 (experimental project).** Adds persistent favorites, desktop-friendly resource profiles, GNOME notifications, a safe file sharing assistant and a wider application catalog. The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
+**Version 2.8.1 (experimental project).** Refines the 2.8.0 desktop features, fixes favorite cards, adds a confirmed file-sharing switch, clarifies resource availability and introduces a VM restart with a selectable boot mode. The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -68,13 +68,21 @@ The installer requires a mounted filesystem with a readable UUID, an executable 
 
 If a newly announced release is not displayed immediately, compare the installed version with [the published manifest](https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/update.json), wait briefly and choose **Check again**. A network failure is different from being up to date. Do not bypass validation or manually edit the version number. Documentation-only commits on `main` do not create an app update: the approved package and hashes remain unchanged.
 
-## Desktop experience (2.8.0)
+## Desktop experience (2.8.x)
 
-- **Favorites:** star a card in Applications, use the Favorites only filter, or launch favorites that already have a GNOME launcher from Overview. Removing a launcher does not delete the favorite; restore or register it explicitly from Applications. Favorites and notification preferences are stored per detected WSM installation, independently of the manager version.
+- **Favorites:** star a card in Applications (the card stays in place and the star updates immediately), use the Favorites only filter, or launch favorites that already have a GNOME launcher from Overview. Removing a launcher does not delete the favorite; restore or register it explicitly from Applications. Favorites and notification preferences are stored per detected WSM installation, independently of the manager version.
 - **Performance profiles:** open Settings, read the resource limits from WSM, and choose Economy, Balanced or Maximum. These are CPU/RAM suggestions based on host CPU affinity, total RAM and WSM's reported limits. They reserve at least 4 GiB or a quarter of host RAM, whichever is greater, when possible. Available RAM changes with other workloads; check Overview before saving. Profiles leave resolution unchanged and require explicit **Save changes**. Saved VM settings apply on the next boot. These are not CPU power-management modes or GPU acceleration modes.
 - **GNOME notifications:** enable or disable in Settings. Explicit backups, restores, deletions, manual file connections/disconnections and manager installation/rollback generate generic completion/failure notifications without paths, filenames or private diagnostics. They require a running graphical notification service and optional `libnotify-bin`; in-app feedback remains available.
 - **File sharing assistant:** open Settings → Desktop experience → Open assistant. It checks WSM, dependencies, mount ownership, the local folder, SSH trust and the authenticated connection when possible. It offers context-specific actions (copy the installation command, register identity via the catalog, connect read-only, inspect folders and safely disconnect). It does not install dependencies, bypass SSH verification, grant macOS permissions, delete files or force unmounts. Ubuntu-to-macOS sharing still requires its separate explicit confirmation.
 - **Large screens:** the application catalog uses up to nine columns as space permits, with a wider responsive content area. Other pages use a moderate width to keep controls readable. GNOME controls logical size and HiDPI scaling; no forced desktop scaling is applied.
+
+### Resource changes and VM restart
+
+The WSM service must respond to read and save resources, but macOS itself does not have to be running. When the service is offline, use **Open WSM service** in Settings. It opens the original library and respects WSM’s existing automatic-start setting. Save changes while the VM is stopped, or save them while running and shut down/start again. CPU and RAM are not hot-plugged by this manager.
+
+In Overview, **Restart…** opens a boot-mode selector (window, fullscreen or apps). Save work and close shared files first. The manager disconnects its own Mac mount without forcing it, asks WSM to shut down the guest normally (keeping the service running), verifies the old VM has stopped and starts the chosen mode. It checks the new VM PID and WSM mode; guest applications may still be loading. If shutdown cannot be verified or the mount is busy, the new boot is not requested. Automatic read-only file connection, if enabled, may reconnect after boot.
+
+**Test GNOME notifications:** enable the switch and click **Send test** in Settings → Desktop experience. This sends a harmless notification, without touching the VM or backups. Check GNOME’s notification center and Do Not Disturb.
 
 ## Bidirectional file sharing
 
@@ -92,9 +100,9 @@ sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 
 1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
-3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
+3. Turn on the **macOS files** switch, then click **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
-5. Optional automatic connection retries in read-only mode while this manager is open and macOS is already running. It never starts macOS. An existing mount remains available if you close the manager. Disconnect explicitly before stopping the guest outside this manager. An explicit Disconnect disables automatic connection.
+5. Optional automatic connection retries in read-only mode while this manager is open and macOS is already running. It never starts macOS. An existing mount remains available if you close the manager. Disconnect explicitly before stopping the guest outside this manager. Turning the switch off explicitly also disables automatic connection. The switch reflects the confirmed mount, not merely the requested state.
 
 Open **Permission help** for the current mount status, stored SSH identity, dependency checks and guided steps for macOS permissions. The help does not grant permissions. Since 2.4.2, a launcher timeout does not report failure when the exact expected mount and access mode are confirmed by Linux. If the mount is missing, check the private log at `${XDG_STATE_HOME:-$HOME/.local/state}/wsm-mantenimiento/mac-files/mount.log`.
 

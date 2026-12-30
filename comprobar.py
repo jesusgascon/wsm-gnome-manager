@@ -22,14 +22,37 @@ w.show_share(None,"offline")
 assert not w.share_switch.get_sensitive() and not w.finder.get_sensitive()
 # Exercise visible states without SSH or mounting a filesystem.
 w.paint_reverse(dict(kind='off',readonly=None,folders=[],available=True,trusted=True))
+assert isinstance(w.rev_connect,Gtk.Switch)
 assert w.rev_connect.get_sensitive() and not w.rev_open.get_sensitive()
+assert not w.rev_connect.get_active() and not w.rev_connect.get_state()
 assert w.rev_mode.get_sensitive()
 w.paint_reverse(dict(kind='owned',readonly=True,folders=['Desktop'],available=True,trusted=True))
 assert w.rev_open.get_sensitive() and w.rev_diag.get_sensitive()
+assert w.rev_connect.get_active() and w.rev_connect.get_state()
 assert w.rev_checks['Desktop'].get_active() and not w.rev_checks['Music'].get_active()
 assert not w.rev_mode.get_sensitive()
 w.paint_reverse(dict(kind='foreign',readonly=None,folders=[],available=True,trusted=True))
 assert not w.rev_connect.get_sensitive() and not w.rev_open.get_sensitive()
+assert not w.rev_connect.get_active()
+# A requested switch transition must not claim success before the mount exists.
+from unittest.mock import patch
+off=dict(kind='off',readonly=None,folders=[],available=True,trusted=True)
+on=dict(kind='owned',readonly=True,folders=['Desktop'],available=True,trusted=True)
+w.paint_reverse(off)
+with patch.object(w,'reverse_toggle') as toggle:
+ w.rev_connect.set_active(True)
+ toggle.assert_called_once_with(True)
+ assert not w.rev_connect.get_active() and not w.rev_connect.get_state()
+ w.paint_reverse(on)
+ toggle.assert_called_once_with(True)
+ assert w.rev_connect.get_active()
+ toggle.reset_mock()
+ w.rev_connect.set_active(False)
+ toggle.assert_called_once_with(False)
+ assert w.rev_connect.get_active() and w.rev_connect.get_state()
+ w.paint_reverse(off)
+ toggle.assert_called_once_with(False)
+ assert not w.rev_connect.get_active()
 # The help is a native window and displays both connected and offline states.
 original_status=w.reverse.status
 for kind in ('owned','off','foreign'):
@@ -151,27 +174,84 @@ with TemporaryDirectory() as temp:
           ('com.example.Other','Other','/Applications/Other.app')]
  with patch.object(GLib,'get_user_data_dir',return_value=str(base)):
   w.listapps()
-  w.favorite_buttons['com.example.favorite'].emit('clicked')
+  star=w.favorite_buttons['com.example.favorite']
+  container=star.get_parent()
+  before=set(w.favorite_buttons)
+  with patch.object(w,'launchapp') as launch:
+   star.emit('clicked')
+   launch.assert_not_called()
+  assert star is w.favorite_buttons['com.example.favorite']
+  assert star.get_parent() is container and star.get_visible()
+  assert star.get_icon_name()=='starred-symbolic'
+  assert set(w.favorite_buttons)==before
   assert 'com.example.favorite' in w.desktop_prefs.load()['favorites']
   assert 'com.example.favorite' in w.quick_buttons
   w.favorites_filter.set_active(True)
   assert 'com.example.other' not in w.favorite_buttons
   w.favorite_buttons['com.example.favorite'].emit('clicked')
   assert not w.quick_buttons
+  # The unstarred card is removed when the signal has returned.
+  for _ in range(100):
+   if 'com.example.favorite' not in w.favorite_buttons:
+    break
+   GLib.MainContext.default().iteration(False)
+  assert 'com.example.favorite' not in w.favorite_buttons
   w.favorites_filter.set_active(False)
+  assert set(w.favorite_buttons)==before
+  assert w.favorite_buttons['com.example.favorite'].get_icon_name()=='non-starred-symbolic'
  w.desktop_prefs,w.desktop_settings,w.found=old_prefs,old_settings,old_found
  w.listapps()
 with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'configure') as configure:
- w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120),'1920x1080')
- assert w.profile_choice.get_sensitive()
+ w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'1920x1080')
+ assert w.profile_choice.get_sensitive() and w.save.get_sensitive()
+ assert w.cpu.get_sensitive() and not w.resource_service.get_sensitive()
+ assert tr('macOS detenido · Puedes guardar los ajustes antes de arrancar.') in w.resource_state.get_subtitle()
  w.profile_choice.set_selected(2)
  assert (w.cpu.get_value_as_int(),w.ram.get_value_as_int())==(8,5)
  assert w.res.get_selected()==0
  configure.assert_not_called()
  w.cpu.set_value(4)
  assert w.profile_choice.get_selected()==0
- w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120),'unsupported')
+ w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'unsupported')
  assert not w.profile_choice.get_sensitive() and not w.save.get_sensitive()
+ assert not w.cpu.get_sensitive()
+ # Simulate the daemon going offline and becoming available with the guest stopped.
+ def read_worker(fn, done): done(None,'offline')
+ with patch('gestor.worker',read_worker):
+  Window.readcfg(w)
+  assert not w.save.get_sensitive() and not w.ram.get_sensitive()
+  assert w.resource_service.get_sensitive()
+ def online_worker(fn,done):
+  done((dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'1920x1080'),None)
+ with patch('gestor.worker',online_worker):
+  Window.readcfg(w)
+  assert w.save.get_sensitive() and not w.resource_service.get_sensitive()
+# Restart dialog confirms a chosen mode; no real VM shutdown or launch.
+with patch.object(w,'restart_in_mode') as restart:
+ w.last_mode='apps'
+ dialog=w.restart_dialog()
+ mode=next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.DropDown))
+ assert mode.get_selected()==2
+ buttons={v.get_label():v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.Button)}
+ buttons[tr('Cancelar')].emit('clicked')
+ restart.assert_not_called()
+ for index,key in enumerate(('window','start','apps')):
+  dialog=w.restart_dialog()
+  mode=next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.DropDown))
+  mode.set_selected(index)
+  next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Reiniciar')).emit('clicked')
+  restart.assert_called_with(key)
+ assert restart.call_count==3
+# Backup entry is separate from the Adw row list, with an explicit label.
+assert isinstance(w.copyname.get_parent(),Gtk.Box)
+assert w.copyname.get_parent().get_first_child() is not w.copyname
+# Explicit notification test performs no VM operation.
+with patch('gestor.notification_command',return_value=['notify-send','test']), patch('gestor.subprocess.run') as send, patch.object(w,'task',side_effect=lambda title,fn,check:fn()):
+ old=w.desktop_settings
+ w.desktop_settings=dict(old,notifications=True)
+ w.test_notification()
+ send.assert_called_once()
+ w.desktop_settings=old
 # Check actionable assistant states without accessing a real guest.
 for target,kind,ssh,expected in [('ready','off','verified',True),('foreign','foreign','unchecked',False),
                                 ('mounted','owned','verified',False),('occupied','off','verified',False)]:

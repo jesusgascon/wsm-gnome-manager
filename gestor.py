@@ -74,6 +74,7 @@ class Window(Adw.ApplicationWindow):
         self.profile_options = {}
         self.profile_sync = False
         self.cfg_generation = 0
+        self.last_mode = 'window'
         self.connect('close-request', self.close_check)
         allbox = box(space=0)
         self.overlay = Adw.ToastOverlay()
@@ -113,6 +114,9 @@ class Window(Adw.ApplicationWindow):
         home.append(actions)
         for t, key, style in [(tr('En ventana'), 'window', 'suggested-action'), (tr('Pantalla completa'), 'start', ''), (tr('Modo apps'), 'apps', ''), (tr('Apagar'), 'stop', 'destructive-action')]:
             actions.append(button(t, lambda k=key: self.action(k), style))
+        self.restart_button = button(tr('Reiniciar…'), self.restart_dialog)
+        self.restart_button.set_sensitive(False)
+        actions.insert_child_after(self.restart_button, actions.get_last_child().get_prev_sibling())
         self.quick = box(space=8)
         home.append(self.quick)
         g = group(home, tr('Máquina virtual'))
@@ -177,12 +181,16 @@ class Window(Adw.ApplicationWindow):
         row(desktop, tr('Notificaciones de GNOME'), notifications_detail, self.notification_switch)
         self.notification_sync = False
         self.notification_switch.connect('state-set', self.change_notifications)
+        row(desktop, tr('Notificación de prueba'), tr('Comprueba los avisos sin crear copias ni cambiar archivos.'),
+            button(tr('Enviar prueba'), self.test_notification))
         row(desktop, tr('Asistente de archivos compartidos'), tr('Comprueba la conexión y propone acciones seguras.'),
             button(tr('Abrir asistente'), self.open_assistant))
         self.share_controls(prefs)
         self.reverse_controls(prefs)
         prefs.append(label(tr('Recursos de macOS'), 'title-1'))
         g = group(prefs, tr('Se aplican en el siguiente arranque'))
+        self.resource_service = button(tr('Abrir servicio WSM'), self.open_resource_service)
+        self.resource_state = row(g, tr('Estado de los recursos'), tr('Consultando WSM…'), self.resource_service)
         self.profile_choice = Gtk.DropDown.new_from_strings([tr('Personalizado'), tr('Ahorro'), tr('Equilibrado'), tr('Máximo')])
         self.profile_choice.set_valign(Gtk.Align.CENTER)
         self.profile_choice.set_sensitive(False)
@@ -201,14 +209,17 @@ class Window(Adw.ApplicationWindow):
         prefs.append(label(tr('Los perfiles se calculan con la memoria total, no la libre. Cierra aplicaciones si falta memoria.'), 'dim-label'))
         prefs.append(self.save)
         prefs.append(button(tr('Leer ajustes guardados'), self.readcfg))
-        prefs.append(label(tr('Si el servicio está apagado, abre Biblioteca y ajustes desde Herramientas y vuelve a leer los ajustes.'), 'dim-label'))
-        self.save.set_sensitive(False)
+        prefs.append(label(tr('No es necesario arrancar macOS para guardar los recursos. El servicio WSM debe estar disponible.'), 'dim-label'))
+        self.disable_resources()
         b = self.page(tr('Copias'))
         b.append(label(tr('Copias de seguridad'), 'title-1'))
         b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias quedan en la carpeta de WSM y contienen la máquina, sin la configuración global de WSM.')))
         g = group(b, tr('Máquina completa'))
         self.copyname = Gtk.Entry(placeholder_text=tr('Nombre opcional, por ejemplo, Antes de actualizar'), max_length=40)
-        g.add(self.copyname)
+        namebox = box(space=6)
+        namebox.append(label(tr('Nombre de la copia (opcional)'), 'heading'))
+        namebox.append(self.copyname)
+        b.append(namebox)
         row(g, tr('Crear copia verificada'), tr('Conserva el disco disperso, firmware y configuración de la VM.'), button(tr('Crear'), self.newcopy))
         self.pick = Gtk.DropDown()
         b.append(self.pick)
@@ -462,7 +473,8 @@ class Window(Adw.ApplicationWindow):
         self.rev_kind = None
         self.rev_results = {}
         g = group(prefs, tr('Archivos compartidos · macOS → Ubuntu'))
-        self.rev_connect = button(tr('Conectar'), self.reverse_toggle, 'suggested-action')
+        self.rev_connect = Gtk.Switch(valign=Gtk.Align.CENTER, sensitive=False)
+        self.rev_connect.connect('state-set', self.request_reverse)
         self.rev_status = row(g, tr('Archivos de macOS'), tr('Sin conexión'), self.rev_connect)
         self.rev_icon = Gtk.Image.new_from_icon_name('network-offline-symbolic')
         self.rev_status.add_prefix(self.rev_icon)
@@ -862,8 +874,31 @@ class Window(Adw.ApplicationWindow):
         win.present()
         return win
 
-    def reverse_toggle(self):
-        info = self.reverse.status()
+    def request_reverse(self, switch, desired):
+        if self.rev_sync:
+            return False
+        # Keep the actual state until the backend confirms a mount/unmount.
+        self.rev_sync = True
+        try:
+            switch.set_active(switch.get_state())
+        finally:
+            self.rev_sync = False
+        self.reverse_toggle(desired)
+        return True
+
+    def reverse_toggle(self, desired=None):
+        if self.busy or self.rev_auto_busy or self.update_restart_required:
+            return
+        try:
+            info = self.reverse.status()
+        except Exception as e:
+            self.report('Error', e)
+            self.reverse_refresh()
+            return
+        if desired is not None and (info['kind'] not in ('off','owned') or
+                                    desired == (info['kind'] == 'owned')):
+            self.paint_reverse(info)
+            return
         if info['kind'] == 'owned':
             def stop():
                 # Explicit disconnect disables auto reconnect until enabled again.
@@ -939,10 +974,6 @@ class Window(Adw.ApplicationWindow):
             status = tr('Conectando automáticamente…')
         self.rev_status.set_subtitle(GLib.markup_escape_text(status))
         self.rev_status.set_tooltip_text(None)
-        self.rev_connect.set_label(tr('Desconectar') if owned else tr('Conectar'))
-        self.rev_connect.remove_css_class('suggested-action')
-        if off:
-            self.rev_connect.add_css_class('suggested-action')
         self.rev_connect.set_sensitive(not self.rev_auto_busy and (owned or
             (off and info['available'] and info['trusted'])))
         self.rev_open.set_sensitive(owned and not self.rev_auto_busy)
@@ -952,6 +983,8 @@ class Window(Adw.ApplicationWindow):
         settings = self.reverse.preferences()
         self.rev_sync = True
         try:
+            self.rev_connect.set_active(owned)
+            self.rev_connect.set_state(owned)
             self.rev_auto.set_active(settings['auto'])
             if owned:
                 self.rev_mode.set_selected(0 if info['readonly'] else 1)
@@ -1215,9 +1248,62 @@ class Window(Adw.ApplicationWindow):
             return fn()
         worker(checked, done)
 
+    def restart_dialog(self):
+        if self.busy or self.rev_auto_busy or self.update_restart_required:
+            return
+        if self.launches:
+            self.toast(tr('Espera a que terminen las aperturas de aplicaciones.'))
+            return
+        modes = ('window','start','apps')
+        names = [tr('En ventana'), tr('Pantalla completa'), tr('Modo apps')]
+        win = Adw.Window(transient_for=self, modal=True, default_width=460, title=tr('Reiniciar macOS'))
+        outer = box(space=0)
+        win.set_content(outer)
+        bar = Adw.HeaderBar()
+        bar.set_title_widget(Adw.WindowTitle(title=tr('Reiniciar macOS')))
+        outer.append(bar)
+        content = box(space=16)
+        for edge in ('start','end','top','bottom'):
+            getattr(content,'set_margin_'+edge)(20)
+        outer.append(content)
+        content.append(label(tr('Guarda tu trabajo y cierra los archivos compartidos. Se apagará macOS y volverá a arrancar con los recursos guardados. Las aplicaciones abiertas se cerrarán.')))
+        g = group(content,tr('Modo de arranque'))
+        choice = Gtk.DropDown.new_from_strings(names)
+        choice.set_valign(Gtk.Align.CENTER)
+        choice.set_selected(modes.index(self.last_mode))
+        row(g,tr('Arrancar después del apagado'),'',choice)
+        buttons = box(False,8)
+        buttons.set_halign(Gtk.Align.END)
+        content.append(buttons)
+        buttons.append(button(tr('Cancelar'),win.destroy))
+        def execute():
+            mode = modes[choice.get_selected()]
+            win.destroy()
+            self.restart_in_mode(mode)
+        buttons.append(button(tr('Reiniciar'),execute,'suggested-action'))
+        win.present()
+        return win
+
+    def restart_in_mode(self, mode):
+        if self.busy or self.rev_auto_busy or self.update_restart_required or self.launches:
+            self.toast(tr('Espera a que termine la operación antes de continuar.'))
+            return
+        self.rev_wait_off = False
+        self.rev_next_auto = time.monotonic() + 30
+        def launch():
+            return m.restart_vm(mode, self.reverse.disconnect)
+        def done(out, err):
+            self.rev_next_auto = time.monotonic() + 30
+            if not err:
+                self.last_mode = mode
+            self.result(tr('Reiniciando macOS'),out,err)
+        self.task(tr('Reiniciando macOS'),launch,finish=done)
+
     def action(self, k):
 
         def execute():
+            if k in ('window','start','apps'):
+                self.last_mode = k
             if k != 'ui':
                 self.rev_wait_off = k == 'stop'
                 self.rev_next_auto = time.monotonic() + 30
@@ -1302,12 +1388,27 @@ class Window(Adw.ApplicationWindow):
             return True
         return False
 
+    def test_notification(self):
+        if not self.desktop_settings['notifications']:
+            self.toast(tr('Activa las notificaciones de GNOME para realizar la prueba.'))
+            return
+        args = notification_command(tr('Notificación de prueba'), tr('WSM GNOME Manager: notificaciones activas.'),
+                                    P(__file__).with_name('docs')/'gestor.png')
+        if not args:
+            self.toast(tr('Para recibir avisos del sistema instala libnotify-bin.'), 'dialog-warning-symbolic')
+            return
+        def send():
+            subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, timeout=5, check=True)
+            return tr('Notificación enviada al servicio de GNOME. Comprueba el centro de notificaciones.')
+        self.task(tr('Notificación de prueba'), send, check=False)
+
     def notify_completion(self, title, error):
         if getattr(self, 'testing', False) or not self.desktop_settings['notifications']:
             return
         important = {tr('Restauración'), tr('Copiando y verificando'), tr('Verificando y eliminando copia'),
                      tr('Conectando archivos'), tr('Desconectando archivos'),
-                     tr('Descargando, verificando e instalando'), tr('Restaurando versión del gestor')}
+                     tr('Descargando, verificando e instalando'), tr('Restaurando versión del gestor'), tr('Reiniciando macOS')}
         if title not in important:
             return
         message = tr('Operación no completada. Consulta el gestor.') if error else tr('Operación completada.')
@@ -1346,10 +1447,23 @@ class Window(Adw.ApplicationWindow):
         self.profile_row.set_subtitle(tr('Propuesta: ') + f'{values[0]} CPU · {values[1]} GiB. ' +
                                       tr('Guarda para aplicar en el siguiente arranque.'))
 
-    def load_resources(self, r, d):
+    def disable_resources(self):
         self.profile_options = {}
-        self.profile_choice.set_sensitive(False)
-        self.save.set_sensitive(False)
+        for widget in (self.profile_choice, self.cpu, self.ram, self.res, self.save):
+            widget.set_sensitive(False)
+
+    def open_resource_service(self):
+        self.confirm(tr('Abrir servicio WSM'),
+                     tr('Se abrirá la biblioteca original. WSM respeta su ajuste de inicio automático de macOS. No se cambiarán recursos ni preferencias.'),
+                     lambda: self.action('ui'))
+
+    def load_resources(self, r, d):
+        self.disable_resources()
+        self.resource_service.set_sensitive(False)
+        running = r.get('running') if isinstance(r, dict) else None
+        self.resource_state.set_subtitle(tr('macOS en marcha · Los cambios requieren apagar y volver a arrancar la VM.') if running is True else
+                                         tr('macOS detenido · Puedes guardar los ajustes antes de arrancar.') if running is False else
+                                         tr('No se pudo determinar el estado de macOS.'))
         try:
             caps = [r[k] for k in ('max_cpus','max_mib','cpus','memory_mib')]
             if any(type(x) is not int or x <= 0 for x in caps) or caps[0] < 2 or caps[1] < 4096:
@@ -1369,6 +1483,8 @@ class Window(Adw.ApplicationWindow):
         finally:
             self.profile_sync = False
         self.profile_choice.set_sensitive(bool(self.profile_options) and d in self.sizes)
+        for widget in (self.cpu, self.ram, self.res):
+            widget.set_sensitive(d in self.sizes)
         self.profile_row.set_subtitle(tr('Elige una propuesta de CPU y RAM; la resolución no cambia.') if self.profile_options
                                      else tr('No hay margen seguro para sugerir un perfil.'))
         if d in self.sizes:
@@ -1378,9 +1494,9 @@ class Window(Adw.ApplicationWindow):
             self.notice.set_label(tr('Resolución no incluida. Usa los ajustes originales.'))
 
     def readcfg(self):
-        self.save.set_sensitive(False)
-        self.profile_choice.set_sensitive(False)
-        self.profile_options = {}
+        self.disable_resources()
+        self.resource_service.set_sensitive(False)
+        self.resource_state.set_subtitle(tr('Consultando WSM…'))
         self.cfg_generation += 1
         generation = self.cfg_generation
         def done(data, err):
@@ -1389,8 +1505,10 @@ class Window(Adw.ApplicationWindow):
             if not err and data:
                 self.load_resources(*data)
             else:
+                self.resource_state.set_subtitle(tr('Servicio sin conexión · Abre WSM para leer y guardar los recursos.'))
+                self.resource_service.set_sensitive(True)
                 self.profile_row.set_subtitle(tr('No se pudieron obtener los límites de recursos.'))
-        worker(lambda: (m.api('settings/resources'), m.api('settings/display')['resolution']), done)
+        worker(m.resource_settings, done)
 
     def savecfg(self):
         c = self.cpu.get_value_as_int()
@@ -1521,7 +1639,27 @@ class Window(Adw.ApplicationWindow):
         except (OSError, RuntimeError, ValueError) as e:
             self.report('Error', e)
             return
-        self.listapps()
+        key = ident.lower()
+        star = self.favorite_buttons.get(key)
+        if star:
+            self.paint_favorite(star, key in self.desktop_settings['favorites'])
+        self.quick_access(self.quick_available)
+        if self.favorites_filter.get_active():
+            # Do not destroy the button while its clicked signal is being dispatched.
+            GLib.idle_add(self.refresh_favorite_filter)
+
+    def refresh_favorite_filter(self):
+        if self.favorites_filter.get_active():
+            self.listapps()
+        return False
+
+    def paint_favorite(self, star, active):
+        star.set_icon_name('starred-symbolic' if active else 'non-starred-symbolic')
+        star.set_tooltip_text(tr('Quitar de favoritas') if active else tr('Marcar como favorita'))
+        if active:
+            star.add_css_class('accent')
+        else:
+            star.remove_css_class('accent')
 
     def quick_access(self, available):
         while self.quick.get_first_child():
@@ -1594,6 +1732,7 @@ class Window(Adw.ApplicationWindow):
         hidden = {i.lower() for i, n, p in catalog if m.service(p) and (not self.services.get_active())}
         catalog = [x for x in catalog if x[0].lower() not in hidden]
         available = {k: v for k, v in available.items() if k not in hidden}
+        self.quick_available = available
         self.quick_access(available)
         favorites = set(self.desktop_settings['favorites'])
         only_favorites = self.favorites_filter.get_active()
@@ -1603,7 +1742,6 @@ class Window(Adw.ApplicationWindow):
             matches = [i for i in items if q in (i[0] + ' ' + i[1] + ' ' + i[2] + ' ' + folder(i[2])).casefold()]
             if only_favorites:
                 matches = [i for i in matches if i[0].lower() in favorites]
-            matches.sort(key=lambda i: i[0].lower() not in favorites)
             if not matches:
                 return
             v.append(label(f'{title} · {len(matches)}', 'heading'))
@@ -1643,13 +1781,10 @@ class Window(Adw.ApplicationWindow):
                 overlay = Gtk.Overlay()
                 overlay.set_child(card)
                 is_favorite = ident.lower() in favorites
-                star = Gtk.Button(icon_name='starred-symbolic' if is_favorite else 'non-starred-symbolic',
-                                  halign=Gtk.Align.START, valign=Gtk.Align.START,
-                                  tooltip_text=tr('Quitar de favoritas') if is_favorite else tr('Marcar como favorita'))
+                star = Gtk.Button(halign=Gtk.Align.START, valign=Gtk.Align.START)
                 star.add_css_class('flat')
                 star.add_css_class('circular')
-                if is_favorite:
-                    star.add_css_class('accent')
+                self.paint_favorite(star, is_favorite)
                 star.connect('clicked', lambda _, i=ident: self.toggle_favorite(i))
                 self.favorite_buttons[ident.lower()] = star
                 overlay.add_overlay(star)
@@ -1752,16 +1887,27 @@ class Window(Adw.ApplicationWindow):
                 pass
             fs = m.shutil.disk_usage(m.base)
             active = r.get('running')
+            mode = None
+            if active is True:
+                try:
+                    mode_info = m.api('settings/desktop-mode')
+                    if mode_info.get('gpu_desktop') is False:
+                        mode = 'apps'
+                    elif mode_info.get('gpu_desktop') is True:
+                        mode = 'window' if (m.root/'runtime/config/gpu-desktop-window').exists() else 'start'
+                except Exception:
+                    pass  # Keep the last selection when the mode is unavailable.
             state = tr('macOS en marcha') + elapsed if active else tr('macOS detenido') if r else tr('Servicio sin conexión')
             gpu = g.get('gpu', cfg.get('graphics', '')) + '  ' + d
             if g.get('vram_mb'):
                 gpu += f" · {g['vram_mb']} MiB VRAM"
             vals = [f"{cfg['cpus']} CPU · {cfg['memory_mib'] / 1024:g}{tr(' GiB configurados')}", gpu, usage, f"{lines['MemAvailable'] / 1048576:.1f}{tr(' GiB libres de ')}{lines['MemTotal'] / 1048576:.1f} GiB", f"{fs.free / 2 ** 30:.1f}{tr(' GiB libres · macOS ocupa ')}{disk.stat().st_blocks / 2 ** 21:.1f} GiB"]
-            return (state, '#26a269' if active else '#e5a50a', vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total])
+            return (state, '#26a269' if active else '#e5a50a', vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], active is True, mode)
 
         def done(data, err):
             self.polling = False
             if err:
+                self.restart_button.set_sensitive(False)
                 self.status_text(tr('Comprueba el disco o WSM'), '#e01b24')
                 for bar in self.bars:
                     bar.set_fraction(0)
@@ -1769,6 +1915,9 @@ class Window(Adw.ApplicationWindow):
                     r.set_subtitle(tr('Sin datos'))
                 self.state.set_tooltip_text(err)
                 return
+            self.restart_button.set_sensitive(data[4])
+            if data[5] is not None:
+                self.last_mode = data[5]
             self.state.set_tooltip_text(None)
             self.status_text(data[0], data[1])
             for bar, f in zip(self.bars, data[3]):

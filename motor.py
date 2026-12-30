@@ -39,20 +39,102 @@ def running():
     except OSError:
         return {}
 
-def configure(cpu, ram, display):
+def resource_settings():
+    # The daemon can read and write settings even when the VM is stopped.
     check()
-    old = running()
-    if not old:
-        raise RuntimeError(tr('Abre la biblioteca WSM y vuelve a intentarlo.'))
-    if cpu > old['max_cpus'] or ram > old['max_mib']:
+    resources = api('settings/resources')
+    display = api('settings/display')
+    if (not isinstance(resources, dict) or type(resources.get('running')) is not bool
+            or not isinstance(display, dict) or not isinstance(display.get('resolution'), str)
+            or any(type(resources.get(k)) is not int or resources[k] <= 0
+                   for k in ('cpus','memory_mib','max_cpus','max_mib'))):
+        raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+    return resources, display['resolution']
+
+def configure(cpu, ram, display):
+    old, old_display = resource_settings()
+    if (type(cpu) is not int or type(ram) is not int or not isinstance(display,str)
+            or not 2 <= cpu <= old['max_cpus'] or not 4096 <= ram <= old['max_mib']
+            or ram % 256):
         raise ValueError(tr('Supera el límite de este equipo.'))
-    api('settings/resources', f'{cpu} {ram}')
+    def post(path, value):
+        response = api(path,value)
+        if not isinstance(response,dict) or response.get('ok') is not True:
+            raise RuntimeError(tr('WSM no confirmó el cambio.'))
+    changed_resources = (cpu,ram) != (old['cpus'],old['memory_mib'])
+    changed_display = display != old_display
+    if changed_resources:
+        post('settings/resources',f'{cpu} {ram}')
     try:
-        api('settings/display', display)
-    except Exception:
-        api('settings/resources', f"{old['cpus']} {old['memory_mib']}")
+        if changed_display:
+            post('settings/display',display)
+    except Exception as original:
+        # Keep the existing rollback behavior, but report an unconfirmed rollback.
+        if changed_resources:
+            try:
+                post('settings/resources',f"{old['cpus']} {old['memory_mib']}")
+            except Exception:
+                raise RuntimeError(tr('No se pudo confirmar la reversión de los recursos. Lee los ajustes guardados.')) from original
         raise
+    saved, saved_display = resource_settings()
+    if (saved['cpus'],saved['memory_mib'],saved_display) != (cpu,ram,display):
+        raise RuntimeError(tr('No se pudo confirmar la configuración guardada. Lee los ajustes de nuevo.'))
+    if saved['running']:
+        return tr('Ajustes guardados. Apaga y vuelve a arrancar macOS para aplicar los recursos.')
     return tr('Ajustes guardados. Se aplicarán al próximo arranque de macOS.')
+
+def restart_vm(mode, disconnect):
+    """Use WSM's normal guest shutdown, retaining the daemon for the selected boot."""
+    if mode not in ('window', 'start', 'apps'):
+        raise ValueError(tr('Modo de arranque desconocido.'))
+    check()
+    pidfile = vm/'qemu.pid'
+    status = api('vm/status')
+    pid = status.get('pid') if isinstance(status, dict) else None
+    if type(pid) is not int or pid <= 0:
+        raise RuntimeError(tr('macOS no está en marcha. Utiliza el botón de arranque.'))
+    # Reject an endpoint referring to a different installation.
+    try:
+        local_pid = int(pidfile.read_text())
+    except (OSError, ValueError):
+        local_pid = None
+    if pid != local_pid:
+        raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
+    disconnect()
+    check()
+    current = api('vm/status')
+    if not isinstance(current,dict) or current.get('pid') != pid:
+        raise RuntimeError(tr('El estado de macOS ha cambiado. Vuelve a intentarlo.'))
+    run(binario, 'stop', timeout=650)
+    # The CLI can exit without a running service. Require positive evidence that
+    # the original guest has stopped; an unavailable API is not proof.
+    deadline = time.monotonic() + 30
+    while True:
+        check()
+        stopped = api('vm/status')
+        if not isinstance(stopped,dict) or type(stopped.get('pid')) is not int:
+            raise RuntimeError(tr('No se pudo confirmar el apagado. No se iniciará otra máquina.'))
+        if stopped['pid'] == 0 and not pidfile.exists():
+            break
+        if stopped['pid'] not in (0,pid) or time.monotonic() >= deadline:
+            raise RuntimeError(tr('No se pudo confirmar el apagado. No se iniciará otra máquina.'))
+        time.sleep(0.5)
+    check()
+    run(root/'scripts/mac.sh', mode, timeout=600)
+    final = api('vm/status')
+    if not isinstance(final,dict) or type(final.get('pid')) is not int or final['pid'] <= 0 or final['pid'] == pid:
+        raise RuntimeError(tr('No se pudo confirmar el nuevo arranque. Comprueba el estado de macOS.'))
+    try:
+        local_pid = int(pidfile.read_text())
+    except (OSError, ValueError):
+        local_pid = None
+    if final['pid'] != local_pid:
+        raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
+    display = api('settings/desktop-mode')
+    if (not isinstance(display,dict) or display.get('gpu_desktop') is not (mode != 'apps')
+            or (mode != 'apps' and (root/'runtime/config/gpu-desktop-window').exists() != (mode == 'window'))):
+        raise RuntimeError(tr('macOS ha arrancado, pero no se pudo confirmar el modo solicitado.'))
+    return tr('Nuevo arranque confirmado. macOS puede tardar unos segundos en estar listo.')
 
 def catalog():
     src = (root / 'src/wsm-manager/app.js').read_text().split('const SYSTEM_APPS = [', 1)[1].split('];', 1)[0]

@@ -4,7 +4,9 @@
 
 ## English
 
-**2.8.0:** New desktop features have offline fixtures and GTK smoke checks. Notification delivery, actual resource changes, file sharing assistant connectivity and 4K appearance require real-host validation. The 2.5.3 installation was confirmed on two Ubuntu computers; deletion of a legacy backup was confirmed on the home computer.
+**2.8.1:** Regression fixtures cover in-place favorites, confirmed switch transitions, offline/online resource settings, notification test and restart sequencing. The restart tests simulate shutdown and new boot, including failures; they never start a real VM. Real-host confirmation of the patch remains pending.
+
+**2.8.0:** The maintainer confirmed the catalog at 4K, favorites in Overview and access to all six mounted macOS folders. A favorite card could disappear until the filter was toggled. Notification delivery, actual resource changes after reboot and the assistant require real-host validation. The 2.5.3 installation was confirmed on two Ubuntu computers; deletion of a legacy backup was confirmed on the home computer.
 
 **2.5.3:** A real host reported that a complete legacy backup with additional configuration and version files was incorrectly rejected by 2.5.2. Regression fixtures reproduce the two VM backups and a separate GNOME backup, checking safe deletion in the temporary test directory only. Real-host deletion of the legacy backup was subsequently confirmed on the home computer.
 
@@ -36,7 +38,9 @@ This remains an experimental manager for an existing authorized WSM installation
 
 ## Español
 
-**2.8.0:** Las funciones de escritorio tienen pruebas sin conexión y comprobaciones GTK. Queda validar los avisos nativos, cambios reales de recursos, conexión del asistente y aspecto en 4K en un equipo real. Se confirmó la instalación 2.5.3 en dos equipos Ubuntu y el borrado de una copia antigua en el equipo de casa.
+**2.8.1:** Las pruebas reproducen las estrellas sin reconstruir las tarjetas, los estados confirmados del interruptor, recursos con el servicio conectado/desconectado, notificación de prueba y la secuencia de reinicio con sus fallos. El reinicio se simula; no se arranca una VM real durante las pruebas. Pendiente confirmar la corrección en el equipo real.
+
+**2.8.0:** El mantenedor confirmó el catálogo en 4K, las favoritas en Resumen y el acceso a las seis carpetas montadas de macOS. Una tarjeta podía desaparecer al marcar la estrella hasta alternar el filtro. Queda validar los avisos nativos, cambios reales de recursos tras reiniciar y asistente. Se confirmó la instalación 2.5.3 en dos equipos Ubuntu y el borrado de una copia antigua en el equipo de casa.
 
 **2.5.3:** En un equipo real, la 2.5.2 rechazó una copia completa antigua por contener también configuración y archivos de versión. Las pruebas reproducen las dos copias de VM y una copia independiente de GNOME; el borrado de prueba se realiza únicamente en un directorio temporal. Posteriormente se confirmó el borrado de la copia antigua en el equipo de casa.
 
@@ -57,6 +61,14 @@ Código aprobado: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/c
 | Capturas | Vistas reales de 2.5.1 aportadas por el mantenedor; la captura anterior a la actualización muestra 2.5.0. Se han recortado y ocultado datos para publicar. El ejemplo de Finder pertenece a 2.3.0. |
 
 El gestor sigue siendo experimental y requiere una instalación WSM existente cuyo uso esté autorizado. CI utiliza simulaciones locales y una prueba gráfica; no ejecuta una máquina macOS. Las capturas son ejemplos, no garantizan la compatibilidad de cada aplicación, el rendimiento ni una restauración integral. Los cambios de documentación en la rama principal no sustituyen el paquete aprobado de la 2.5.1.
+
+### Comprobaciones manuales de la experiencia de escritorio
+
+- Marcar y desmarcar una favorita en el catálogo, comprobar que no desaparece de la lista general, activar Solo favoritas y comprobar Resumen. Cerrar y abrir el gestor para verificar persistencia.
+- Encender macOS, activar el interruptor de Archivos de macOS en solo lectura, comprobar carpetas desde el asistente y desactivar el interruptor tras cerrar los archivos.
+- Enviar una notificación de prueba y comprobar el centro de avisos de GNOME.
+- Con macOS apagado y WSM disponible, leer y guardar un perfil; si macOS está en marcha, guardar un ajuste razonable, cerrar los archivos y usar Reiniciar… con el modo deseado. Confirmar CPU/RAM y el modo real después del nuevo arranque. Evitar el perfil Máximo si Ubuntu necesita memoria.
+- Reducir y maximizar la ventana; comprobar que el catálogo adapta sus columnas y el campo de nombre de copia tiene separación.
 
 ### Comprobaciones manuales para futuras versiones
 
