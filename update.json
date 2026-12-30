@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "2.8.1",
-  "commit": "bd14db66f50aad7557cd32a9a86eff037c4b37d5",
+  "version": "2.8.2",
+  "commit": "337d55ce41308c345d29ee3b31a8776d97fa61d6",
   "files": {
-    "CHANGELOG.md": "ddaafe9284a910971143451bf2f90c6742d181e548891d1d1c7f5c8f8982ad35",
+    "CHANGELOG.md": "b4bc10502d9b9a5daf0075793e8022f806fea7811b7ccbc10628396ae710102c",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "49bcf843c5ac2f6f8b6ec043ea353b743976d700faf7022f02a28bf78fbef418",
+    "GUIA.md": "45b47a197e2e672d3fb91e0014932a18df310c96fefb2e6a6d6fbe16aef33165",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "3da3426532ac22d6afe86743ed53dc47f7c25f1ab25d9bd4ec09ff070df8ebcf",
+    "README.md": "2aee0e94aa7dd6c1ed48fec03660e94f217b18acf5f003f3131d831f82c6b398",
     "SECURITY.md": "e354ff21b252c67494c6f5593ba860fbaf9fa1ebdeee9dcce317d25da7fc767a",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "d714889e2379f438067c3908e27fbeddc21d8a25d838e465efa7345405bb00ab",
+    "actualizaciones.py": "2e2b8b3001126d8c8ab5fd5421eb1dd2b8a03c027537f73b7fccfd8c092d7f7a",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "b79b088101818edf6d25f4f999bea4385629110b03d6ac22b2b899bb4feb2559",
-    "docs/VALIDATION.md": "efb29c9e8ab8b46b5eb4ddb2ed7f49eda1c2aa15139db196576b9314749b710e",
+    "comprobar.py": "a652b32802478d0fc11a6f0914cbf9bad924d50d2ff65fa2527dd7cb88e9025d",
+    "docs/VALIDATION.md": "7a4152d58567e5d2b556ed831615e36592468f5784cfdd10407ae4d4a650d40f",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
@@ -24,19 +24,19 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "3b7253eb8465b430103a89c0608bf94916a6833e201b8d8e0006c3339e7063fe",
+    "en.json": "4c7cd316432dc197834daa40fa48a1f8788c2717ccbf07e81e8b6bc0ba001b5f",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
-    "escritorio.py": "47634c8aec242149fe8d93d62abae44a20c529fe92c58dbdafc42ece82150169",
-    "gestor.py": "9792289135f339cafb19a740fc40c6a0db652f73aefb8fcba074e7faa05f1512",
+    "escritorio.py": "1f2178a75fa904beb359e53461d9bff72310b468a7b46456e14b1c41c7b2b528",
+    "gestor.py": "06d5e7addb0c92c5c0181c0ac25ed29a4e379599322db19bad21982e0a1c59cb",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "9135f42ef901bd328dcf7d32e94820bf3604fa4e697d22188a9cdc734f33d36d",
+    "instalar.sh": "7905dc0c2398bc4dc1bc9388e5b148712056c1f1b7dc7693b02a830f30296e8b",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
     "motor.py": "fc39452755b74d78e4ecafeda85e4702be4f8c4f38d6690fdc89ed46e3631562",
-    "test_actualizaciones.py": "aa538e3981cb711de2d1300be8b26b3a961f6367c32520e4c7769632b06f195c",
+    "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
     "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
     "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
-    "test_escritorio.py": "c0c4dfb361e00612518490b12240f76122fc68fa103f024a531b851a45572d53",
+    "test_escritorio.py": "fa5071c77c5634d34b240ee01b390225703de9ba822a79bb587c778fba043402",
     "test_manager.py": "72b83e0e2af03e2cfe8216fae875abcd1a0ed6514c8b47b2aaf62290f2d1f204"
   },
   "install": [
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Corrige la desaparición de favoritas, añade interruptor de archivos de macOS, mejora la configuración con macOS detenido y añade reinicio en ventana, pantalla completa o modo apps. Nueva prueba de notificaciones y separación del nombre de copia.",
-    "en": "Fixes disappearing favorites, adds a confirmed Mac files switch, clarifies settings with macOS stopped and adds restart in window, fullscreen or apps mode. Adds a notification test and improves backup name spacing."
+    "es": "Comprobación automática opcional de versiones con indicador en cabecera, ventanas de actualización más amplias, filtros Todas/Solo favoritas visibles y nueva pestaña Ayuda con Acerca de y atajos de teclado de GNOME.",
+    "en": "Optional automatic version checks and header indicator, larger update dialogs, visible All/Favorites only filters and a new Help page with About and GNOME keyboard shortcuts."
   }
 }
