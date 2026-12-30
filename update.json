@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "2.8.2",
-  "commit": "337d55ce41308c345d29ee3b31a8776d97fa61d6",
+  "version": "2.9.0",
+  "commit": "9775beec6c79159760ddfc67deb5d17101384d92",
   "files": {
-    "CHANGELOG.md": "b4bc10502d9b9a5daf0075793e8022f806fea7811b7ccbc10628396ae710102c",
+    "CHANGELOG.md": "de0d6d47cff1c529d22c474c63587647ecbf69fcf48e1e82d55e3796ac22c730",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "45b47a197e2e672d3fb91e0014932a18df310c96fefb2e6a6d6fbe16aef33165",
+    "GUIA.md": "af4587dc4726e2e64d620f5902f36b23241f774e04ac746fe59fc6ba99e67309",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "2aee0e94aa7dd6c1ed48fec03660e94f217b18acf5f003f3131d831f82c6b398",
-    "SECURITY.md": "e354ff21b252c67494c6f5593ba860fbaf9fa1ebdeee9dcce317d25da7fc767a",
+    "README.md": "13c28e34778212d4d9a79ba4012dfe9997f28f6c8b6aee863bbf9cc5c66d386b",
+    "SECURITY.md": "08ba25ca90c8a44674d25f09a0be58d6284ad792b138f9dc79fd8cecd7665363",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "2e2b8b3001126d8c8ab5fd5421eb1dd2b8a03c027537f73b7fccfd8c092d7f7a",
+    "actualizaciones.py": "6e7406ab24c5dce1be722928e3a8abc17b2afade7e39b03b7558ca2cb842cd49",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "a652b32802478d0fc11a6f0914cbf9bad924d50d2ff65fa2527dd7cb88e9025d",
-    "docs/VALIDATION.md": "7a4152d58567e5d2b556ed831615e36592468f5784cfdd10407ae4d4a650d40f",
+    "comprobar.py": "54eadfd7204b724bba2da6d52cd233d141f3e6f8435541bbb7255cfdfa2c1492",
+    "docs/VALIDATION.md": "b09ad3a5dde2a6eb11ca019c18f57c51abfb94de5fcddd9352bc39885300b406",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
@@ -24,20 +24,20 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "4c7cd316432dc197834daa40fa48a1f8788c2717ccbf07e81e8b6bc0ba001b5f",
+    "en.json": "3364fc7fd81b68c5e24f96edf4c44ee448f76e4cbf09d7d63ec865e9ec5ee4df",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
-    "escritorio.py": "1f2178a75fa904beb359e53461d9bff72310b468a7b46456e14b1c41c7b2b528",
-    "gestor.py": "06d5e7addb0c92c5c0181c0ac25ed29a4e379599322db19bad21982e0a1c59cb",
+    "escritorio.py": "7903bb5e3d9d64a3a8e11dbaed71ac9d20f185d644d9bb8c3dc001a9a14e1c98",
+    "gestor.py": "3e884d3d6c570fd0cd59ad11415ff032c1b49531fd6b2a261c4fdcb1ee12c3cc",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "7905dc0c2398bc4dc1bc9388e5b148712056c1f1b7dc7693b02a830f30296e8b",
+    "instalar.sh": "a63005e946705bd3cc6b000cae96d723e6d24a0af4f48cab4ab24027cd7b41d4",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
-    "motor.py": "fc39452755b74d78e4ecafeda85e4702be4f8c4f38d6690fdc89ed46e3631562",
+    "motor.py": "3ac457c9bbed4e71fd823dd23d4ef118fb003e4c4b8441abe7e8bfd68076c287",
     "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
     "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
     "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
-    "test_escritorio.py": "fa5071c77c5634d34b240ee01b390225703de9ba822a79bb587c778fba043402",
-    "test_manager.py": "72b83e0e2af03e2cfe8216fae875abcd1a0ed6514c8b47b2aaf62290f2d1f204"
+    "test_escritorio.py": "16c4cea9e7c160400b5b0cd96bd25d00195a966848c29402a70fbd83ae9e83b7",
+    "test_manager.py": "f9a3c28d0d5b268d99dd836178d55c260c7da49806a9c414652c3c5d2606d6c9"
   },
   "install": [
     "CHANGELOG.md",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Comprobación automática opcional de versiones con indicador en cabecera, ventanas de actualización más amplias, filtros Todas/Solo favoritas visibles y nueva pestaña Ayuda con Acerca de y atajos de teclado de GNOME.",
-    "en": "Optional automatic version checks and header indicator, larger update dialogs, visible All/Favorites only filters and a new Help page with About and GNOME keyboard shortcuts."
+    "es": "Compactación segura QCOW2 sin conexión con copia verificada y análisis de espacio. Conserva el perfil de rendimiento, evita guardar sin cambios y agrupa los filtros de aplicaciones.",
+    "en": "Offline QCOW2 compaction with verified backup and space analysis. Remembers resource profiles, avoids saving unchanged settings, and groups application filters."
   }
 }
