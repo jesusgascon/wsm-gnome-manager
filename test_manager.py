@@ -359,6 +359,54 @@ class BackupDeletion(unittest.TestCase):
         p=p or self.old
         return self.m.delete_backup(p,self.m.backup_identity(p))
 
+    def test_move_roundtrip(self):
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            parent = self.root.parent/(self.root.name+'-other')
+            parent.mkdir(mode=0o700)
+            self.addCleanup(parent.rmdir)
+            (self.back/'legacy.desktop').write_text('legacy')
+            before = self.back.stat().st_ino
+            self.m.move_backups(parent)
+            self.assertEqual(self.m.stored_location(), parent/'backups')
+            self.assertEqual(self.m.back.stat().st_ino, before)
+            self.assertFalse(self.back.exists())
+            self.m.verify(self.m.back/self.old.name)
+            self.m.move_backups(self.root)
+            self.assertEqual(self.m.stored_location(), self.back)
+            self.assertEqual((self.back/'legacy.desktop').read_text(), 'legacy')
+
+    def test_move_interrupted(self):
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            target = self.root/'other'/'backups'
+            self.m.location_settings().write_json(dict(source=str(self.back),
+                target=str(target), inode=self.back.stat().st_ino))
+            self.assertEqual(self.m.stored_location(), self.back)
+            self.back.rename(self.root/'missing')
+            with self.assertRaises(ValueError):
+                self.m.backup()
+            self.assertFalse(self.back.exists())
+
+    def test_move_refusals(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            parent = Path(temp)
+            alias = self.root/'link'
+            alias.symlink_to(parent)
+            for path in (self.vm, self.back, self.root, alias):
+                with self.assertRaises(ValueError):
+                    self.m.move_backups(path)
+            (parent/'backups').mkdir()
+            with self.assertRaises(ValueError):
+                self.m.move_backups(parent)
+            (parent/'backups').rmdir()
+            with patch.object(equipo,'device',return_value='different'), self.assertRaises(ValueError):
+                self.m.move_backups(parent)
+            with self.m.backup_lock(), self.assertRaises(RuntimeError):
+                self.m.move_backups(parent)
+            with patch.object(self.m,'verify',side_effect=ValueError), self.assertRaises(ValueError):
+                self.m.move_backups(parent)
+            self.assertTrue(self.old.exists())
+            self.assertIsNone(self.m.stored_location())
+
     def test_delete_selected_preserves_verified_and_live(self):
         before=(self.vm/'disk.qcow2').read_bytes()
         result=self.delete()

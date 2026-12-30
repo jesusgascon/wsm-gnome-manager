@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.3 · Backup directory
+
+- Separate restart and shutdown in the VM header.
+- Highlight the requested launch mode while starting, then mark the detected mode instead of always highlighting Window.
+
+- Move backups within the same volume from Overview or Backups. Keep the active VM and disk paths read-only in Overview.
+
 ## 2.9.2 · Storage locations
 
 - Group paths in native rows on Overview and Backups. Copy full paths or open the active folder, backup directory or selected backup directly.

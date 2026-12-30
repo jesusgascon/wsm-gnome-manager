@@ -72,16 +72,35 @@ def descendants(widget):
  while child is not None:
   yield from descendants(child)
   child=child.get_next_sibling()
+assert w.restart_button.get_parent() == w.stop_button.get_parent()
+assert w.stop_button.has_css_class('destructive-action')
+assert w.restart_button.has_css_class('flat')
+assert all(btn.get_parent() != w.stop_button.get_parent() for btn, _ in w.mode_buttons.values())
+for mode in ('apps', 'start', 'window', None):
+ for pending in (True, False):
+  w.mark_mode(mode, pending)
+  for key, (control, title) in w.mode_buttons.items():
+   assert control.has_css_class('suggested-action') == (key == mode)
+   assert control.get_label() == (title if key != mode else title+'…' if pending else '✓ '+title)
 # Both pages must group paths as native rows. Exercise actions without opening files.
 for page in ('Resumen', 'Copias'):
  for title, target, folder in (('Carpeta activa de WSM',m.vm,True),
                                ('Disco virtual activo',m.vm/'disk.qcow2',False),
                                ('Directorio de copias',m.back,True)):
-  location, = [v for v in descendants(w.stack.get_child_by_name(tr(page)))
+  rows = [v for v in descendants(w.stack.get_child_by_name(tr(page)))
                if isinstance(v,Adw.ActionRow) and v.get_title()==tr(title)]
+  if page == 'Copias' and target != m.back:
+   assert not rows
+   continue
+  location, = rows
   assert location.get_subtitle_lines()==1 and location.get_tooltip_text()==str(target)
   with patch.object(w,'copy_location') as copy_path, patch.object(w,'openpath') as open_path:
    actions={b.get_icon_name():b for b in descendants(location) if isinstance(b,Gtk.Button)}
+   assert ('document-edit-symbolic' in actions) == (target == m.back)
+   if target == m.back:
+    with patch.object(w,'edit_location') as edit:
+     actions['document-edit-symbolic'].emit('clicked')
+     edit.assert_called_once()
    actions['edit-copy-symbolic'].emit('clicked')
    copy_path.assert_called_once_with(target)
    if folder:

@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.2 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
+**Version 2.9.3 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -227,7 +227,11 @@ This manager does not patch or rebuild WSM or edit its wallpaper database.
 
 ### 2.9.2: backup feedback and app-mode resolution
 
-Overview and Backups distinguish the detected active machine (`runtime/reims-ctl/vms/wsm-default`), its `disk.qcow2` and the separate backup directory. Restore retains the selected backup and keeps the previous active VM in an `Anterior-date-time` recovery folder; verify it before relying on it. Elapsed time is shown throughout; only SHA-256, conversion and comparison expose measured phase progress/estimated remaining time. Sparse copy and checks remain indeterminate; the observed destination QCOW2 allocation is shown during copying. A zero-saving compaction is valid and retains the original; the result also shows the temporary image allocation.
+Restart and Shut Down are separate from launch modes in the header. Overview shows an ellipsis for a pending launch and ✓ for the mode detected from WSM. A stopped VM or an unknown mode leaves all launch buttons unmarked.
+
+**Move backup directory.** Shut down macOS and WSM and disconnect macOS files. Click the pencil in Overview or Backups. Select a parent you own without shared write access outside WSM on the same volume. The manager verifies the latest backup and moves the entire `backups` directory, including auxiliary files, without merging. The path is saved per profile. To undo, select the WSM root before downgrading. If the directory is missing, check the mount and restart the manager. The VM and disk stay in place.
+
+Overview distinguishes the detected active machine (`runtime/reims-ctl/vms/wsm-default`), its `disk.qcow2` and the separate backup directory. Restore retains the selected backup and keeps the previous active VM in an `Anterior-date-time` recovery folder; verify it before relying on it. Elapsed time is shown throughout; only SHA-256, conversion and comparison expose measured phase progress/estimated remaining time. Sparse copy and checks remain indeterminate; the observed destination QCOW2 allocation is shown during copying. A zero-saving compaction is valid and retains the original; the result also shows the temporary image allocation.
 
 If integrated app windows become blank or clipped after changing resolution within macOS, return to the last working desktop resolution, shut down macOS and WSM fully, then retry app mode. Record the guest resolution, GNOME scale and WSM revision. The [upstream window streamer](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp) crops frames using reported screen geometry; the suspected mismatch still requires reproduction. No automatic guest changes or upstream patch are included.
 

@@ -127,11 +127,25 @@ class Window(Adw.ApplicationWindow):
         title.append(self.state)
         actions = box(False, 8)
         home.append(actions)
-        for t, key, style in [(tr('En ventana'), 'window', 'suggested-action'), (tr('Pantalla completa'), 'start', ''), (tr('Modo apps'), 'apps', ''), (tr('Apagar'), 'stop', 'destructive-action')]:
-            actions.append(button(t, lambda k=key: self.action(k), style))
-        self.restart_button = button(tr('Reiniciar…'), self.restart_dialog)
+        self.mode_buttons = {}
+        self.mode_epoch = 0
+        for t, key in [(tr('En ventana'), 'window'), (tr('Pantalla completa'), 'start'), (tr('Modo apps'), 'apps')]:
+            control = button(t, lambda k=key: self.action(k))
+            actions.append(control)
+            self.mode_buttons[key] = (control, t)
+
+        power = box(False, 8)
+        power.set_hexpand(True)
+        power.set_halign(Gtk.Align.END)
+        head.append(power)
+        self.restart_button = button(tr('Reiniciar…'), self.restart_dialog, 'flat')
         self.restart_button.set_sensitive(False)
-        actions.insert_child_after(self.restart_button, actions.get_last_child().get_prev_sibling())
+        self.stop_button = button(tr('Apagar'), lambda: self.action('stop'), 'destructive-action')
+        for control, icon in ((self.restart_button, 'view-refresh-symbolic'),
+                              (self.stop_button, 'system-shutdown-symbolic')):
+            content = Adw.ButtonContent(icon_name=icon, label=control.get_label())
+            control.set_child(content)
+            power.append(control)
         self.quick = box(space=8)
         home.append(self.quick)
         g = group(home, tr('Máquina virtual'))
@@ -147,6 +161,7 @@ class Window(Adw.ApplicationWindow):
             bar = Gtk.ProgressBar(width_request=112, valign=Gtk.Align.CENTER)
             item.add_suffix(bar)
             self.bars.append(bar)
+        self.back_rows = []
         self.active_location(home)
         apps = self.page(tr('Aplicaciones'), wide=True, icon='view-app-grid-symbolic')
         apps.append(label(tr('Aplicaciones de Mac'), 'title-1'))
@@ -255,8 +270,8 @@ class Window(Adw.ApplicationWindow):
         self.disable_resources()
         b = self.page(tr('Copias'), icon='document-save-symbolic')
         b.append(label(tr('Copias de seguridad'), 'title-1'))
-        b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias quedan en la carpeta de WSM y contienen la máquina, sin la configuración global de WSM.')))
-        self.active_location(b)
+        b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias contienen la máquina, sin la configuración global de WSM.')))
+        self.active_location(b, backups=True)
         g = group(b, tr('Máquina completa'))
         b.append(label(tr('Al restaurar se conserva la máquina sustituida en una copia Anterior. La copia elegida no se elimina y la ubicación activa no cambia.'), 'dim-label'))
         self.copyname = Gtk.Entry(placeholder_text=tr('Nombre opcional, por ejemplo, Antes de actualizar'), max_length=40)
@@ -1486,25 +1501,65 @@ class Window(Adw.ApplicationWindow):
         if item is not None and self.nav.get_selected_row() != item:
             self.nav.select_row(item)
 
-    def active_location(self, parent):
-        g = group(parent, tr('Ubicación de la máquina activa'))
-        for title, path, folder in (
+    def edit_location(self):
+        picker = Gtk.FileChooserNative(title=tr('Elegir la carpeta que contendrá backups'),
+            transient_for=self, modal=True, action=Gtk.FileChooserAction.SELECT_FOLDER,
+            accept_label=tr('Continuar'), cancel_label=tr('Cancelar'))
+        picker.set_current_folder(Gio.File.new_for_path(str(m.back.parent)))
+        def selected(dialog, response):
+            file = dialog.get_file() if response == Gtk.ResponseType.ACCEPT else None
+            dialog.destroy()
+            if not file:
+                return
+            parent = file.get_path()
+            if not parent:
+                return self.report('Error', tr('Se requiere el mismo volumen'))
+            title = tr('Mover directorio de copias')
+            def move(report):
+                if self.reverse.status()['kind'] != 'off':
+                    raise RuntimeError(tr('Desconecta los archivos de macOS antes de mover las copias.'))
+                return m.move_backups(parent, report)
+            def done(out, err):
+                for item in self.back_rows:
+                    item.set_subtitle(GLib.markup_escape_text(str(m.back)))
+                    item.set_tooltip_text(str(m.back))
+                self.copies = []
+                self.pick.set_model(Gtk.StringList.new([]))
+                self.result(title, out, err)
+            message = tr('Con macOS y WSM apagados, se moverá todo el directorio, incluidos archivos de GNOME. La máquina y su disco seguirán donde están. Elige el mismo volumen y un destino sin backups.')
+            self.confirm(title, message + '\n\n' + str(m.back) + '\n→ ' + os.path.join(parent, 'backups'),
+                         lambda: self.task(title, move, finish=done, tracked=True))
+        picker.connect('response', selected)
+        picker.show()
+
+    def active_location(self, parent, backups=False):
+        g = group(parent, tr('Destino') if backups else tr('Ubicación de la máquina activa'))
+        locations = (
             (tr('Carpeta activa de WSM'), m.vm, m.vm),
             (tr('Disco virtual activo'), m.vm/'disk.qcow2', None),
-            (tr('Directorio de copias'), m.back, m.back)):
+            (tr('Directorio de copias'), m.back, m.back))
+        for title, path, folder in (locations[-1:] if backups else locations):
+            editable = path == m.back
             item = row(g, title, str(path))
             item.set_subtitle_lines(1)
             item.set_tooltip_text(str(path))
             copy = Gtk.Button(icon_name='edit-copy-symbolic', valign=Gtk.Align.CENTER)
             copy.add_css_class('flat')
             copy.set_tooltip_text(tr('Copiar ruta') + ' · ' + title)
-            copy.connect('clicked', lambda _, target=path: self.copy_location(target))
+            copy.connect('clicked', lambda _, target=path, live=editable: self.copy_location(m.back if live else target))
             item.add_suffix(copy)
+            if editable:
+                self.back_rows.append(item)
+                edit = Gtk.Button(icon_name='document-edit-symbolic', valign=Gtk.Align.CENTER)
+                edit.add_css_class('flat')
+                edit.set_tooltip_text(tr('Mover directorio de copias'))
+                edit.connect('clicked', lambda _: self.edit_location())
+                item.add_suffix(edit)
             if folder is not None:
                 open_folder = Gtk.Button(icon_name='folder-open-symbolic', valign=Gtk.Align.CENTER)
                 open_folder.add_css_class('flat')
                 open_folder.set_tooltip_text(tr('Abrir carpeta') + ' · ' + title)
-                open_folder.connect('clicked', lambda _, target=folder: self.openpath(target))
+                open_folder.connect('clicked', lambda _, target=folder, live=editable: self.openpath(m.back if live else target))
                 item.add_suffix(open_folder)
                 item.set_activatable_widget(open_folder)
             else:
@@ -1803,6 +1858,15 @@ class Window(Adw.ApplicationWindow):
         win.present()
         return win
 
+    def mark_mode(self, mode, pending=False):
+        for key, (control, title) in self.mode_buttons.items():
+            if key == mode:
+                control.add_css_class('suggested-action')
+                control.set_label(title + '…' if pending else '✓ ' + title)
+            else:
+                control.remove_css_class('suggested-action')
+                control.set_label(title)
+
     def restart_in_mode(self, mode):
         if self.busy or self.rev_auto_busy or self.update_restart_required or self.launches:
             self.toast(tr('Espera a que termine la operación antes de continuar.'))
@@ -1815,15 +1879,20 @@ class Window(Adw.ApplicationWindow):
             self.rev_next_auto = time.monotonic() + 30
             if not err:
                 self.last_mode = mode
+            self.mark_mode(None if err else mode)
             self.result(tr('Reiniciando macOS'),out,err)
+        self.mode_epoch += 1
+        self.mark_mode(mode, pending=True)
         self.task(tr('Reiniciando macOS'),launch,finish=done)
 
     def action(self, k):
 
         def execute():
-            if k in ('window','start','apps'):
-                self.last_mode = k
+            if self.busy or self.rev_auto_busy:
+                return self.toast(tr('Hay otra operación de archivos en curso.'))
             if k != 'ui':
+                self.mode_epoch += 1
+                self.mark_mode(k, pending=True)
                 self.rev_wait_off = k == 'stop'
                 self.rev_next_auto = time.monotonic() + 30
 
@@ -1835,7 +1904,12 @@ class Window(Adw.ApplicationWindow):
                 else:
                     m.run(m.root / 'scripts/mac.sh', k, timeout=600)
                 return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
-            self.task({'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k], launch)
+            def done(out, err):
+                if k != 'ui':
+                    self.mark_mode(None)
+                self.result(title, out, err)
+            title = {'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k]
+            self.task(title, launch, finish=done)
         if k != 'ui' and (m.vm / 'qemu.pid').exists():
             self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque. Se desconectarán los archivos de macOS gestionados por esta aplicación.'), execute)
         else:
@@ -1857,6 +1931,7 @@ class Window(Adw.ApplicationWindow):
         try:
             m.check()
             self.listapps()
+            m.check_location()
             self.copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and not p.is_symlink() and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
             self.copies.sort(key=lambda p: p.stat().st_mtime, reverse=True)
             self.pick.set_model(Gtk.StringList.new([p.name for p in self.copies]))
@@ -2530,6 +2605,7 @@ class Window(Adw.ApplicationWindow):
         if self.polling or self.busy:
             return True
         self.polling = True
+        epoch = self.mode_epoch
 
         def read():
             m.check()
@@ -2580,6 +2656,10 @@ class Window(Adw.ApplicationWindow):
 
         def done(data, err):
             self.polling = False
+            if epoch != self.mode_epoch:
+                self.poll()
+                return
+            self.mark_mode(None if err else data[5])
             if err:
                 self.restart_button.set_sensitive(False)
                 self.status_text(tr('Comprueba el disco o WSM'), '#e01b24')
@@ -2593,7 +2673,8 @@ class Window(Adw.ApplicationWindow):
             if data[5] is not None:
                 self.last_mode = data[5]
             self.state.set_tooltip_text(None)
-            self.status_text(data[0], data[1])
+            suffix = ' · ' + self.mode_buttons[data[5]][1] if data[5] else ''
+            self.status_text(data[0] + suffix, data[1])
             for bar, f in zip(self.bars, data[3]):
                 bar.set_fraction(min(1, max(0, f)))
                 bar.set_tooltip_text(f"{f:.1%}{tr(' en uso')}")

@@ -56,7 +56,7 @@
   "Leer ajustes guardados": "Reload saved settings",
   "Si el servicio está apagado, abre Biblioteca y ajustes desde Herramientas y vuelve a leer los ajustes.": "If the service is off, open Library and settings in Tools, then reload your settings.",
   "Copias de seguridad": "Backups",
-  "Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias quedan en la carpeta de WSM y contienen la máquina, sin la configuración global de WSM.": "Close WSM before backing up or restoring. Do not open Mac apps during the operation. Backups in the WSM folder include the VM but exclude global WSM settings.",
+  "Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias contienen la máquina, sin la configuración global de WSM.": "Close WSM before backing up or restoring. Do not open Mac apps during the operation. Backups include the VM but exclude global WSM settings.",
   "Nombre opcional, por ejemplo, Antes de actualizar": "Optional name, e.g. Before update",
   "Crear": "Create",
   "Verificar": "Verify",
@@ -698,5 +698,17 @@
   "Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.": "If all windows stay blank, note the current resolution. You can select 1080p in WSM and review settings before saving. Changes apply at next boot. To revert, select the previous resolution and save again.",
   "Copiar ruta": "Copy path",
   "Ruta copiada": "Path copied",
-  "Copia seleccionada": "Selected backup"
+  "Copia seleccionada": "Selected backup",
+  "No se encuentra la carpeta de copias configurada. Comprueba el montaje y reinicia el gestor.": "Configured backup folder not found. Check the mount and restart the manager.",
+  "La ubicación ha cambiado. Reinicia el gestor.": "The location has changed. Restart the manager.",
+  "Elige una carpeta propia sin enlaces ni escritura compartida, fuera de WSM o su raíz original.": "Choose a folder you own without links or shared write access, outside WSM or at its original root.",
+  "Ya existe una carpeta backups en el destino. Elige otra carpeta.": "The destination already contains a backups folder. Choose another folder.",
+  "No se pudo mover la carpeta de copias.": "Could not move the backup directory.",
+  "Crea primero una copia verificada.": "Create a verified backup first.",
+  "Mover directorio de copias": "Move backup directory",
+  "Con macOS y WSM apagados, se moverá todo el directorio, incluidos archivos de GNOME. La máquina y su disco seguirán donde están. Elige el mismo volumen y un destino sin backups.": "With macOS and WSM shut down, the entire directory will move, including GNOME files. The VM and its disk will stay in place. Choose a destination on the same volume without a backups folder.",
+  "Espera a que termine la operación antes de continuar.": "Wait for the operation to finish before continuing.",
+  "Elegir la carpeta que contendrá backups": "Choose the parent folder for backups",
+  "Destino": "Destination",
+  "Desconecta los archivos de macOS antes de mover las copias.": "Disconnect macOS files before moving backups."
 }

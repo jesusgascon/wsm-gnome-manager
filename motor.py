@@ -3,6 +3,7 @@ from idioma import tr
 import os, re, json, shutil, subprocess as sp, hashlib, time, urllib.request as web, urllib.error, tempfile, stat, fcntl, contextlib, secrets
 from pathlib import Path as P
 import equipo
+from escritorio import DesktopPreferences
 perfil=equipo.profile()
 root=P(perfil['root'])
 vm = root / 'runtime/reims-ctl/vms/wsm-default'
@@ -225,6 +226,7 @@ def hash_files(folder, progress, phase):
         yield name, sha(folder/name, lambda value: progress(message, value))
 
 def verify(folder, progress=no_progress):
+    check_location()
     if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
     check()
     folder = P(folder)
@@ -256,6 +258,102 @@ def backup_identity(folder):
     if not stat.S_ISDIR(st.st_mode):
         raise ValueError(tr('La copia no es una carpeta real.'))
     return (st.st_dev, st.st_ino, st.st_ctime_ns)
+
+
+
+def location_settings():
+    prefs = DesktopPreferences(perfil)
+    prefs.path = prefs.path.with_name('copias-' + prefs.path.name)
+    return prefs
+
+
+def stored_location():
+    prefs = location_settings()
+    try:
+        prefs.check_file()
+    except FileNotFoundError:
+        return None
+    data = json.loads(prefs.path.read_text())
+    if not isinstance(data, dict) or not isinstance(data.get('inode'), int):
+        raise ValueError(tr('Ubicación incorrecta'))
+    # One inode survives an atomic rename, even if the manager was interrupted.
+    for key in ('target', 'source'):
+        if not isinstance(data.get(key), str):
+            raise ValueError(tr('Ubicación incorrecta'))
+        path = P(data[key])
+        if path.name != 'backups' or not path.is_absolute() or path.resolve() != path:
+            continue
+        try:
+            if backup_identity(path)[1] == data['inode']:
+                return path
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    raise ValueError(tr('No se encuentra la carpeta de copias configurada. Comprueba el montaje y reinicia el gestor.'))
+
+
+def check_location():
+    saved = stored_location()
+    if back == root/'.unavailable-backup-location' or (saved is not None and (saved != back or equipo.device(back) != perfil['uuid'])):
+        raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+
+
+def move_backups(parent, progress=no_progress):
+    import ctypes
+    global back
+    offline()
+    check_location()
+    parent = P(parent)
+    target = parent/'backups'
+    source = back
+
+    def validate():
+        if (not parent.is_absolute() or parent.resolve(strict=True) != parent
+                or source.resolve(strict=True) != source or equipo.is_under(parent, source)
+                or (parent != root and equipo.is_under(parent, root))
+                or 'backups' in parent.parts or not parent.is_dir()
+                or parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o022
+                or source.stat().st_uid != os.getuid()
+                or not os.access(parent, os.W_OK | os.X_OK)):
+            raise ValueError(tr('Elige una carpeta propia sin enlaces ni escritura compartida, fuera de WSM o su raíz original.'))
+        if target.exists() or target.is_symlink():
+            raise ValueError(tr('Ya existe una carpeta backups en el destino. Elige otra carpeta.'))
+        if (equipo.device(parent) != perfil['uuid'] or equipo.device(source) != perfil['uuid']
+                or len({p.stat().st_dev for p in (parent, source, vm)}) != 1):
+            raise ValueError(tr('Se requiere el mismo volumen'))
+        backup_mounts(source)
+
+    with backup_lock() as fd:
+        validate()
+        identity = backup_identity(source)
+        if identity[:2] != (os.fstat(fd).st_dev, os.fstat(fd).st_ino):
+            raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+        candidates = [p for p in source.iterdir() if not p.is_symlink() and
+                      not p.name.startswith('.') and (p/'SHA256SUMS').is_file()]
+        if candidates:
+            newest = max(candidates, key=lambda p: p.stat().st_mtime_ns)
+            backup_inventory(newest)
+            verify(newest, progress)
+        elif any(source.iterdir()):
+            raise ValueError(tr('Crea primero una copia verificada.'))
+        offline()
+        validate()
+        if backup_identity(source) != identity:
+            raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+        libc = ctypes.CDLL(None, use_errno=True)
+        prefs = location_settings()
+        prefs.write_json(dict(source=str(source), target=str(target), inode=identity[1]))
+        directory = os.open(prefs.directory, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        # RENAME_NOREPLACE prevents overwriting even an empty directory.
+        if libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(target), 1):
+            raise OSError(ctypes.get_errno(), tr('No se pudo mover la carpeta de copias.'))
+        back = target
+        check_location()
+    return tr('Directorio de copias') + '\n' + str(back)
+
 
 def backup_mounts(folder):
     if any(equipo.is_under(p, folder) for p in equipo.mounts()):
@@ -323,6 +421,7 @@ def backup_lock():
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise RuntimeError(tr('Hay otra operación de copias en curso.')) from None
+        check_location()
         yield fd
     finally:
         os.close(fd)
@@ -431,6 +530,7 @@ def backup(name='', progress=no_progress):
     name = re.sub('[^\\w -]', '', name.strip())[:40].strip() or 'Tahoe'
     offline()
     if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
+    check_location()
     back.mkdir(exist_ok=True)
     with backup_lock():
         return _backup_locked(name, progress)
@@ -904,3 +1004,10 @@ def open_finder():
     if api('fs/open', '').get('ok') is not True:
         raise RuntimeError(tr('WSM no pudo abrir Finder.'))
     return tr('Solicitud enviada a Finder.')
+
+
+try:
+    back = stored_location() or back
+except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+    # Keep the rest of the application usable. Fail closed on backup operations.
+    back = root/'.unavailable-backup-location'

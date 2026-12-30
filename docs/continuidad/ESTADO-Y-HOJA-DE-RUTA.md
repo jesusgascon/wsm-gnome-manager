@@ -1,6 +1,11 @@
 # Estado y hoja de ruta
 Corte: 2026-12-30. Revisar update.json y git log antes de utilizar este documento como estado vigente.
 
+## 2.9.3 · Directorio de copias
+Resumen distingue el arranque solicitado del modo detectado. Pendiente comprobar los tres modos en WSM real.
+
+Movimiento con renameat2 sin reemplazo, bloqueo y preferencia por perfil (copias-escritorio-*.json). Se comprueba el inodo para recuperar la ubicación si se interrumpe el traslado. No mover la VM ni su disco. Pendiente en casa y oficina probar el selector, reiniciar, verificar y volver a la raíz antes de una reversión del gestor.
+
 ## Referencia y evidencia
 - Código 2.9.0: 9775beec6c79159760ddfc67deb5d17101384d92.
 - Canal estable: b3abd2c1d249b28e630a9f28b70030bfe4cf79f6.

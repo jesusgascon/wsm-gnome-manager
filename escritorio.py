@@ -65,7 +65,9 @@ class DesktopPreferences:
             return normalize(None)
 
     def save(self, data):
-        data = normalize(data)
+        return self.write_json(normalize(data))
+
+    def write_json(self, data):
         self.directory.mkdir(mode=0o700,parents=True,exist_ok=True)
         st = self.directory.lstat()
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
