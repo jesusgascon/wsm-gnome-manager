@@ -103,11 +103,19 @@ class Window(Adw.ApplicationWindow):
         allbox.append(body)
         self.body = body
         self.stack = Gtk.Stack(hexpand=True, vexpand=True, transition_type=Gtk.StackTransitionType.CROSSFADE)
-        side = Gtk.StackSidebar(stack=self.stack, width_request=175)
+        self.nav_rows = {}
+        self.nav = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, width_request=190)
+        self.nav.add_css_class('navigation-sidebar')
+        self.nav.connect('row-selected', self.nav_selected)
+        self.stack.connect('notify::visible-child-name', self.nav_sync)
+        side = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                  vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
+        side.set_child(self.nav)
         body.append(side)
         body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         body.append(self.stack)
-        home = self.page(tr('Resumen'))
+        self.nav_group(tr('Máquina virtual'))
+        home = self.page(tr('Resumen'), icon='computer-symbolic')
         head = box(False, 18)
         home.append(head)
         head.append(Gtk.Image.new_from_file(str(P(__file__).with_name('docs') / 'gestor.png')))
@@ -139,7 +147,8 @@ class Window(Adw.ApplicationWindow):
             bar = Gtk.ProgressBar(width_request=112, valign=Gtk.Align.CENTER)
             item.add_suffix(bar)
             self.bars.append(bar)
-        apps = self.page(tr('Aplicaciones'), wide=True)
+        self.active_location(home)
+        apps = self.page(tr('Aplicaciones'), wide=True, icon='view-app-grid-symbolic')
         apps.append(label(tr('Aplicaciones de Mac'), 'title-1'))
         self.search = Gtk.SearchEntry(placeholder_text=tr('Buscar por nombre, carpeta o identificador'))
         apps.append(self.search)
@@ -178,7 +187,8 @@ class Window(Adw.ApplicationWindow):
         self.applist = box()
         apps.append(self.applist)
         self.favorites_filter.connect('toggled', lambda *_: self.listapps())
-        prefs = self.page(tr('Configuración'))
+        self.nav_group(tr('Administración'))
+        prefs = self.page(tr('Configuración'), icon='preferences-system-symbolic')
         lang_group=group(prefs,tr('Idioma del gestor'))
         options=[tr('Idioma de Ubuntu')+' ('+{'es':'Español','en':'English'}[idioma.detect(os.environ)]+')','Español','English']
         self.language=Gtk.DropDown.new_from_strings(options)
@@ -234,15 +244,18 @@ class Window(Adw.ApplicationWindow):
         self.ram.connect('value-changed', self.custom_profile)
         self.save = button(tr('Guardar cambios'), self.savecfg, 'suggested-action')
         self.res.connect('notify::selected', self.update_resource_save)
+        prefs.append(label(tr('Si las ventanas de modo apps aparecen blancas o recortadas tras cambiar la resolución dentro de macOS, vuelve a la resolución que funcionaba en el escritorio y apaga completamente antes de probar modo apps. La resolución del escritorio y la integración pueden comportarse de forma distinta.'), 'dim-label'))
         prefs.append(label(tr('Los perfiles se calculan con la memoria total, no la libre. Cierra aplicaciones si falta memoria.'), 'dim-label'))
         prefs.append(self.save)
         prefs.append(button(tr('Leer ajustes guardados'), self.reload_resources))
         prefs.append(label(tr('No es necesario arrancar macOS para guardar los recursos. El servicio WSM debe estar disponible.'), 'dim-label'))
         self.disable_resources()
-        b = self.page(tr('Copias'))
+        b = self.page(tr('Copias'), icon='document-save-symbolic')
         b.append(label(tr('Copias de seguridad'), 'title-1'))
         b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias quedan en la carpeta de WSM y contienen la máquina, sin la configuración global de WSM.')))
+        self.active_location(b)
         g = group(b, tr('Máquina completa'))
+        b.append(label(tr('Al restaurar se conserva la máquina sustituida en una copia Anterior. La copia elegida no se elimina y la ubicación activa no cambia.'), 'dim-label'))
         self.copyname = Gtk.Entry(placeholder_text=tr('Nombre opcional, por ejemplo, Antes de actualizar'), max_length=40)
         namebox = box(space=6)
         namebox.append(label(tr('Nombre de la copia (opcional)'), 'heading'))
@@ -252,6 +265,7 @@ class Window(Adw.ApplicationWindow):
         self.pick = Gtk.DropDown()
         b.append(self.pick)
         self.copyinfo = label('', 'dim-label')
+        self.copyinfo.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         b.append(self.copyinfo)
 
         self.copies = []
@@ -279,14 +293,20 @@ class Window(Adw.ApplicationWindow):
             self.restore_button.set_sensitive(valid)
             self.delete_button.set_sensitive(valid and len(self.copies) > 1)
             try:
-                self.copyinfo.set_label(m.copy_label(self.copies[i]) if valid else tr('Sin copias disponibles'))
+                if valid:
+                    path = self.copies[i]
+                    kind = tr('Recuperación tras restauración') if path.name.startswith('Anterior-') else tr('Copia de la máquina')
+                    self.copyinfo.set_label(kind + ' · ' + m.copy_label(path) + '\n' + str(path))
+                else:
+                    self.copyinfo.set_label(tr('Sin copias disponibles'))
             except OSError:
                 self.copyinfo.set_label(tr('Actualiza las copias'))
                 self.delete_button.set_sensitive(False)
         self.pick.connect('notify::selected', selected)
         self.selection = selected
         selected()
-        t = self.page(tr('Herramientas'))
+        self.nav_group(tr('Soporte'))
+        t = self.page(tr('Herramientas'), icon='applications-system-symbolic')
         t.append(label(tr('Herramientas'), 'title-1'))
         g = group(t, tr('WSM · Gestor local')+' '+VERSION)
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
@@ -295,6 +315,7 @@ class Window(Adw.ApplicationWindow):
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
             row(g, name, desc, button(tr('Abrir'), fn))
         self.build_help()
+        self.nav_sync()
         self.paint_update_status()
         self.refresh()
         GLib.timeout_add_seconds(5, self.poll)
@@ -307,7 +328,7 @@ class Window(Adw.ApplicationWindow):
             GLib.timeout_add_seconds(30, self.auto_update_tick)
 
     def build_help(self):
-        help_page=self.page(tr('Ayuda'))
+        help_page=self.page(tr('Ayuda'), icon='help-browser-symbolic')
         help_page.append(label(tr('Ayuda y documentación'),'title-1'))
         g=group(help_page,tr('Primeros pasos'))
         row(g,tr('Guía de uso'),tr('Instalación, aplicaciones, recursos, copias y actualizaciones.'),
@@ -381,11 +402,67 @@ class Window(Adw.ApplicationWindow):
             return
         try:
             path=P(__file__).resolve().with_name(name)
-            if not path.is_file():
-                raise FileNotFoundError(tr('No se encuentra el documento local.'))
-            Gio.AppInfo.launch_default_for_uri(path.as_uri(),None)
-        except Exception as e:
+            content=path.read_text(encoding='utf-8')
+        except OSError as e:
             self.report('Error',e)
+            return
+        # Render only trusted installed text and known packaged images with GTK.
+        # No HTML, JavaScript, external viewer or automatic remote requests.
+        win=Adw.Window(transient_for=self, modal=True, title=name, **self.dialog_size(860,680))
+        outer=box(space=0)
+        win.set_content(outer)
+        header=Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=name,subtitle=tr('Documentación local')))
+        outer.append(header)
+        online=button(tr('Ver en GitHub'),lambda:Gio.AppInfo.launch_default_for_uri(
+            'https://github.com/'+REPO+'/blob/main/'+name,None))
+        header.pack_end(online)
+        scroll=Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        clamp=Adw.Clamp(maximum_size=820,tightening_threshold=720)
+        scroll.set_child(clamp)
+        body=box(space=12)
+        for edge in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+edge)(20)
+        clamp.set_child(body)
+        body.append(label(tr('Texto local sin HTML activo. Las capturas son ejemplos de versiones anteriores; en GitHub está disponible la visualización completa del documento.'),'dim-label'))
+        allowed={'gestor.png','overview.webp','apps.webp','settings.webp','backups.webp','tools.webp',
+                 'updates-available.webp','updates-current.webp','finder.webp'}
+        fenced=False
+        for line in content.splitlines():
+            if line.startswith(chr(96)*3):
+                fenced=not fenced
+                continue
+            if not line.strip():
+                continue
+            matches = [] if fenced else m.re.findall(r'!\[([^\]]*)\]\(docs/([\w.-]+)\)|<img src="docs/([\w.-]+)"[^>]*>',line)
+            if matches:
+                # The current guide uses image-only rows, including two-image tables.
+                for caption, image, html_image in matches:
+                    image=image or html_image
+                    if image not in allowed:
+                        continue
+                    src=path.parent/'docs'/image
+                    if src.is_file() and not src.is_symlink():
+                        picture=Gtk.Picture.new_for_filename(str(src))
+                        picture.set_can_shrink(True)
+                        if image=='gestor.png':
+                            picture.set_size_request(96,96)
+                            picture.set_halign(Gtk.Align.CENTER)
+                        body.append(picture)
+                        if caption:
+                            body.append(label(caption,'caption'))
+                    else:
+                        body.append(label(tr('Imagen local no disponible: ')+image,'dim-label'))
+                continue
+            if not fenced and m.re.fullmatch(r'[| :\-]+',line):
+                continue
+            heading=not fenced and m.re.match(r'^#{1,6}\s+(.+)$',line)
+            item=label(heading[1] if heading else line,'title-2' if heading else 'monospace' if fenced else 'body')
+            item.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            body.append(item)
+        win.present()
+        return win
 
     def open_help_url(self, section=''):
         if section not in ('','issues','releases'):
@@ -1365,7 +1442,45 @@ class Window(Adw.ApplicationWindow):
         worker(run_auto, done)
         return True
 
-    def page(self, name, wide=False):
+    def nav_group(self, title):
+        heading = Gtk.ListBoxRow(selectable=False, activatable=False, focusable=False)
+        text = label(title, 'heading')
+        text.set_selectable(False)
+        text.set_margin_start(12)
+        text.set_margin_top(14)
+        text.set_margin_bottom(4)
+        heading.set_child(text)
+        self.nav.append(heading)
+
+    def nav_selected(self, _, item):
+        if item is not None and item in self.nav_rows.values():
+            name = next(key for key, value in self.nav_rows.items() if value == item)
+            if self.stack.get_visible_child_name() != name:
+                self.stack.set_visible_child_name(name)
+
+    def nav_sync(self, *_):
+        item = self.nav_rows.get(self.stack.get_visible_child_name())
+        if item is not None and self.nav.get_selected_row() != item:
+            self.nav.select_row(item)
+
+    def active_location(self, parent):
+        g = group(parent, tr('Ubicación de la máquina activa'))
+        for title, path, folder in (
+            (tr('Carpeta activa de WSM'), m.vm, m.vm),
+            (tr('Disco virtual activo'), m.vm/'disk.qcow2', None),
+            (tr('Directorio de copias'), m.back, m.back)):
+            line = box(space=4)
+            line.append(label(title, 'heading'))
+            value = label(str(path), 'caption')
+            value.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            line.append(value)
+            if folder is not None:
+                open_button = button(tr('Abrir carpeta'), lambda target=folder: self.openpath(target))
+                open_button.set_halign(Gtk.Align.START)
+                line.append(open_button)
+            g.add(line)
+
+    def page(self, name, wide=False, icon='folder-symbolic'):
         s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         c = Adw.Clamp(maximum_size=1480 if wide else 940, tightening_threshold=1120 if wide else 760)
         s.set_child(c)
@@ -1374,6 +1489,19 @@ class Window(Adw.ApplicationWindow):
         for edge in ['start', 'end', 'top', 'bottom']:
             getattr(v, 'set_margin_' + edge)(24)
         self.stack.add_titled(s, name, name)
+        item = Gtk.ListBoxRow()
+        line = box(False, 10)
+        line.set_margin_start(8)
+        line.set_margin_end(8)
+        line.set_margin_top(8)
+        line.set_margin_bottom(8)
+        line.append(Gtk.Image.new_from_icon_name(icon))
+        title = label(name)
+        title.set_selectable(False)
+        line.append(title)
+        item.set_child(line)
+        self.nav_rows[name] = item
+        self.nav.append(item)
         return v
 
     def close_check(self, *_):
@@ -1536,21 +1664,58 @@ class Window(Adw.ApplicationWindow):
         elif out:
             self.toast(str(out))
 
-    def task(self, title, fn, check=True, finish=None):
+    def task(self, title, fn, check=True, finish=None, tracked=False):
         if self.busy or self.rev_auto_busy:
             self.toast(tr('Hay otra operación de archivos en curso.'), 'dialog-information-symbolic')
             return
         self.busy = True
+        token = object()
+        self.task_token = token
         self.body.set_sensitive(False)
         self.progress.set_visible(True)
+        self.progress.set_show_text(False)
+        started = time.monotonic()
+        phase = [title, None, started]
         self.notice.set_label(title + '…')
 
+        def duration(seconds):
+            seconds = max(0, int(seconds))
+            return f'{seconds//3600:02}:{seconds//60%60:02}:{seconds%60:02}'
+
         def pulse():
-            self.progress.pulse()
-            return self.busy
+            if self.task_token is not token:
+                return False
+            now = time.monotonic()
+            message, fraction, phase_start = phase
+            detail = tr('Transcurrido: ') + duration(now-started)
+            if fraction is None:
+                self.progress.set_show_text(False)
+                self.progress.pulse()
+                if tracked:
+                    detail += ' · ' + tr('Tiempo restante desconocido')
+            else:
+                self.progress.set_fraction(fraction)
+                self.progress.set_text(tr('Fase: ') + f'{fraction:.0%}')
+                self.progress.set_show_text(True)
+                if fraction >= 0.05 and now-phase_start >= 2 and fraction < 1:
+                    eta = (now-phase_start)*(1-fraction)/fraction
+                    detail += ' · ' + tr('Restante de esta fase (estimado): ') + duration(eta)
+            self.notice.set_label(message + ' · ' + detail)
+            return True
+
+        def report_progress(message, fraction=None):
+            def display():
+                if self.task_token is token:
+                    if message != phase[0] or (fraction is None and phase[1] is not None):
+                        phase[2] = time.monotonic()
+                    phase[0], phase[1] = message, fraction
+                return False
+            GLib.idle_add(display)
+
         GLib.timeout_add(130, pulse)
 
         def done(out, err):
+            self.task_token = None
             self.busy = False
             self.body.set_sensitive(True)
             self.progress.set_visible(False)
@@ -1565,7 +1730,7 @@ class Window(Adw.ApplicationWindow):
         def checked():
             if check:
                 m.check()
-            return fn()
+            return fn(report_progress) if tracked else fn()
         worker(checked, done)
 
     def restart_dialog(self):
@@ -1674,9 +1839,12 @@ class Window(Adw.ApplicationWindow):
             return self.report(tr('Copias'), tr('Selecciona una copia válida.'))
         p = self.copies[n]
         if restore:
-            self.confirm(tr('¿Sustituir la máquina actual?'), p.name + tr('\nSe guardará la anterior en backups. Mantén WSM cerrado.'), lambda: self.task(tr('Restauración'), lambda: self.reverse_before(m.restore, p)))
+            detail = tr('Origen: ') + str(p) + '\n' + tr('Destino activo: ') + str(m.vm)
+            detail += '\n\n' + tr('La copia elegida se conserva. La máquina actual pasará a una carpeta Anterior en backups. Mantén WSM cerrado.')
+            self.confirm(tr('¿Sustituir la máquina actual?'), detail,
+                         lambda: self.task(tr('Restauración'), lambda report: self.reverse_before(m.restore, p, report), tracked=True))
         else:
-            self.task(tr('Verificación'), lambda: m.verify(p))
+            self.task(tr('Verificación'), lambda report: m.verify(p, report), tracked=True)
 
     def delete_copy(self):
         n = self.pick.get_selected()
@@ -1726,8 +1894,12 @@ class Window(Adw.ApplicationWindow):
         if result:
             row(g, tr('Espacio físico después'), size(data['after']))
             row(g, tr('Espacio recuperado'), size(data['recovered']))
+            if not data['changed'] and 'candidate_allocated' in data:
+                row(g, tr('Tamaño de la imagen temporal comprobada'), size(data['candidate_allocated']))
             content.append(label(tr('Disco comprobado y compactado. Capacidad virtual y contenido conservados.') if data['changed']
                                  else tr('No se obtuvo una reducción. Se conserva el disco original.')))
+            if not data['changed']:
+                content.append(label(tr('Es un resultado válido: los bloques libres de macOS pueden contener datos no eliminables por QEMU. No se ha reducido la capacidad virtual ni se ha sustituido el disco.'), 'dim-label'))
         else:
             row(g, tr('Espacio libre en Ubuntu'), size(data['free']))
             row(g, tr('Espacio temporal recomendado'), size(data['required']))
@@ -1758,21 +1930,15 @@ class Window(Adw.ApplicationWindow):
     def start_compaction(self, expected, backup):
         if self.launches or self.scanning or self.update_restart_required:
             return self.toast(tr('Espera a que terminen las operaciones en curso.'))
-        def phase(message):
-            def display():
-                if self.busy:
-                    self.notice.set_label(message + '…')
-                return False
-            GLib.idle_add(display)
-        def operation():
+        def operation(report):
             if self.reverse.status()['kind'] != 'off':
                 raise RuntimeError(tr('Desconecta los archivos de macOS antes de compactar.'))
-            return m.compact_disk(expected, backup, phase)
+            return m.compact_disk(expected, backup, report)
         def done(data, err):
             if err:
                 return self.report('Error', err)
             self.compact_dialog(data, result=True)
-        self.task(tr('Compactando disco QCOW2'), operation, finish=done)
+        self.task(tr('Compactando disco QCOW2'), operation, finish=done, tracked=True)
 
     def change_notifications(self, switch, enabled):
         if self.notification_sync:
@@ -2046,7 +2212,7 @@ class Window(Adw.ApplicationWindow):
         name = self.copyname.get_text().strip()
         if name and (not m.re.fullmatch('[\\w -]{1,40}', name)):
             return self.report(tr('Nombre de copia'), tr('Utiliza letras, números, espacios, guiones o guiones bajos.'))
-        self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda: self.reverse_before(m.backup, name)))
+        self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda report: self.reverse_before(m.backup, name, report), tracked=True))
 
     def auto_scan(self, *_):
         if self.update_restart_required:

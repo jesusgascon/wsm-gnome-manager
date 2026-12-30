@@ -13,11 +13,56 @@ files = ['disk.qcow2', 'opencore.qcow2', 'vm.toml', 'OVMF_CODE.fd', 'OVMF_VARS.f
 os.umask(63)
 os.environ['WSM_ROOT'] = str(root)
 
-def run(*args, timeout=60, ok=(0,)):
+def run(*args, timeout=60, ok=(0,), progress=None, observe=None):
+    if progress is not None or observe is not None:
+        return run_progress(args, timeout, ok, progress, observe)
     p = sp.run(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=timeout)
     if p.returncode not in ok:
         raise RuntimeError(p.stdout[-900:] or f"{tr('Error en ')}{args[0]}")
     return p.stdout.strip()
+
+def qemu_progress(output):
+    """QEMU reports (NN.NN/100%) on a stream with carriage returns."""
+    values = re.findall(rb'\(\s*(\d+(?:\.\d+)?)/100%\)', output)
+    return min(1.0, float(values[-1])/100) if values else None
+
+
+def run_progress(args, timeout, ok, progress=None, observe=None):
+    # A temporary output file avoids a pipe deadlock and provides bounded polling
+    # even when the subprocess is silent. No shell, same timeout/exit contract.
+    with tempfile.TemporaryFile() as output:
+        with sp.Popen(args, stdout=output, stderr=sp.STDOUT) as proc:
+            deadline = time.monotonic() + timeout
+            last = None
+            try:
+                while True:
+                    status = proc.poll()
+                    end = os.fstat(output.fileno()).st_size
+                    tail = os.pread(output.fileno(), min(end, 8192), max(0, end-8192))
+                    value = qemu_progress(tail)
+                    if progress is not None and value is not None and (last is None or value > last):
+                        progress(value)
+                        last = value
+                    if observe is not None:
+                        observe()
+                    if status is not None:
+                        if status not in ok:
+                            raise RuntimeError(tail.decode(errors='replace')[-900:] or
+                                               f"{tr('Error en ')}{args[0]}")
+                        return tail.decode(errors='replace').strip()
+                    remaining = deadline-time.monotonic()
+                    if remaining <= 0:
+                        raise sp.TimeoutExpired(args, timeout)
+                    time.sleep(min(0.25, remaining))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
+
+def no_progress(*_):
+    pass
+
 
 def check():
     if not binario or not binario.is_file() or not (vm/'vm.toml').is_file():
@@ -155,11 +200,31 @@ def offline():
     if running() or (vm / 'qemu.pid').exists() or run('pgrep', '-u', str(os.getuid()), '-x', 'wsmd', ok=(0, 1)):
         raise RuntimeError(tr('Cierra WSM y apaga macOS antes de continuar.'))
 
-def sha(p):
+def sha(p, progress=None):
     with p.open('rb') as f:
-        return hashlib.file_digest(f, 'sha256').hexdigest()
+        if progress is None:
+            return hashlib.file_digest(f, 'sha256').hexdigest()
+        total = os.fstat(f.fileno()).st_size
+        done, last = 0, -1
+        digest = hashlib.sha256()
+        while chunk := f.read(4 * 2**20):
+            digest.update(chunk)
+            done += len(chunk)
+            fraction = min(1.0, done/total) if total else 1.0
+            percent = int(fraction*100)
+            if percent != last:
+                progress(fraction)
+                last = percent
+        return digest.hexdigest()
 
-def verify(folder):
+
+def hash_files(folder, progress, phase):
+    for name in files:
+        message = phase + ' · ' + name
+        progress(message)
+        yield name, sha(folder/name, lambda value: progress(message, value))
+
+def verify(folder, progress=no_progress):
     if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
     check()
     folder = P(folder)
@@ -170,13 +235,14 @@ def verify(folder):
         raise ValueError(tr('Enlaces no admitidos'))
     if any(not (v/n).is_file() for n in files) or (folder/"SHA256SUMS").is_symlink(): raise ValueError(tr("Ubicación incorrecta"))
     sums = {line[66:]: line[:64] for line in (folder / 'SHA256SUMS').read_text().splitlines()}
-    for n in files:
-        if sha(v / n) != sums.get(n):
+    for n, digest in hash_files(v, progress, tr('Verificando SHA-256')):
+        if digest != sums.get(n):
             raise ValueError(tr('Firma SHA-256 incorrecta en ') + n)
     img = root / 'runtime/reims-ctl/qemu/current/bin/qemu-img'
     if not img.exists():
         img = 'qemu-img'
     for n in files[:2]:
+        progress(tr('Comprobando QCOW2') + ' · ' + n)
         info = json.loads(run(img, 'info', '--output=json', v / n))
         if (info.get('format') != 'qcow2' or 'backing-filename' in info
                 or 'full-backing-filename' in info or info.get('data-file')
@@ -338,49 +404,71 @@ def delete_backup(folder, expected):
     return tr('Copia eliminada: ') + folder.name + '\n' + tr('Copia verificada conservada: ') + remaining[0].name
 
 
-def copy(src, dst):
+def copy(src, dst, progress=no_progress):
     if shutil.disk_usage(dst.parent).free < sum((p.stat().st_size for p in src.rglob('*') if p.is_file())) + 5 * 2 ** 30:
         raise RuntimeError(tr('Espacio insuficiente para la copia y el margen de 5 GiB.'))
-    run('cp', '-a', '--sparse=always', '--reflink=never', src, dst, timeout=7200)
+    # Sparse copies do not expose reliable percentages through GNU cp.
+    # Report the allocation actually observed in the destination QCOW2, without
+    # inferring a percentage or treating metadata/holes as transferred bytes.
+    last = -1
+    def observe():
+        nonlocal last
+        try:
+            st = (dst/'disk.qcow2').lstat()
+            if not stat.S_ISREG(st.st_mode):
+                return
+            allocated = st.st_blocks*512
+        except OSError:
+            return
+        if allocated != last:
+            progress(tr('Copiando QCOW2 · Espacio asignado en destino: ') +
+                     f'{allocated/2**30:.2f} GiB')
+            last = allocated
+    run('cp', '-a', '--sparse=always', '--reflink=never', src, dst, timeout=7200,
+        observe=observe)
 
-def backup(name=''):
+def backup(name='', progress=no_progress):
     name = re.sub('[^\\w -]', '', name.strip())[:40].strip() or 'Tahoe'
     offline()
     if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
     back.mkdir(exist_ok=True)
     with backup_lock():
-        return _backup_locked(name)
+        return _backup_locked(name, progress)
 
-def _backup_locked(name):
+def _backup_locked(name, progress=no_progress):
     d = P(tempfile.mkdtemp(prefix='.parcial-', dir=back))
-    copy(vm, d / 'wsm-default')
-    (d / 'SHA256SUMS').write_text(''.join((sha(vm / n) + '  ' + n + '\n' for n in files)))
+    progress(tr('Copiando la máquina activa'))
+    copy(vm, d / 'wsm-default', progress)
+    (d / 'SHA256SUMS').write_text(''.join(digest + '  ' + n + '\n' for n, digest in hash_files(vm, progress, tr('Calculando SHA-256 del original'))))
     offline()
-    verify(d)
+    verify(d, progress)
     offline()
+    progress(tr('Guardando la copia verificada'))
     target = back / (name + time.strftime('-%Y%m%d-%H%M%S'))
     d.rename(target)
     return tr('Copia verificada en ') + str(target)
 
-def restore(d):
+def restore(d, progress=no_progress):
     offline()
     with backup_lock():
-        return _restore_locked(d)
+        return _restore_locked(d, progress)
 
-def _restore_locked(d):
-    verify(d)
+def _restore_locked(d, progress=no_progress):
+    verify(d, progress)
     stage = P(tempfile.mkdtemp(prefix='.restaurar-', dir=back))
-    copy(P(d) / 'wsm-default', stage / 'wsm-default')
+    progress(tr('Preparando la máquina restaurada'))
+    copy(P(d) / 'wsm-default', stage / 'wsm-default', progress)
     shutil.copyfile(P(d) / 'SHA256SUMS', stage / 'SHA256SUMS')
-    verify(stage)
+    verify(stage, progress)
     old = back / time.strftime('Anterior-%Y%m%d-%H%M%S')
     old.mkdir()
-    (old / 'SHA256SUMS').write_text(''.join((sha(vm / n) + '  ' + n + '\n' for n in files)))
+    (old / 'SHA256SUMS').write_text(''.join(digest + '  ' + n + '\n' for n, digest in hash_files(vm, progress, tr('Calculando SHA-256 de la máquina anterior'))))
     offline()
     if vm.stat().st_dev != old.stat().st_dev:
         raise RuntimeError(tr('Se requiere el mismo volumen'))
     import ctypes
     libc = ctypes.CDLL(None, use_errno=True)
+    progress(tr('Intercambiando la máquina activa'))
     other = stage / 'wsm-default'
     if libc.renameat2(-100, os.fsencode(vm), -100, os.fsencode(other), 2):
         raise OSError(ctypes.get_errno(), tr('No se pudo intercambiar la VM. Se conserva la original.'))
@@ -485,7 +573,7 @@ def compact_exchange(disk, new):
     if libc.renameat2(-100, os.fsencode(disk), -100, os.fsencode(new), 2):
         raise OSError(ctypes.get_errno(), tr('No se pudo intercambiar el disco. Se conserva el original.'))
 
-def compact_disk(expected, backup_folder, progress=lambda _: None):
+def compact_disk(expected, backup_folder, progress=no_progress):
     """No guest commands, no repair, no resize; publish only a verified exact copy."""
     if back.is_symlink() or equipo.device(back) != perfil['uuid']:
         raise ValueError(tr('El volumen de copias no coincide con el volumen WSM registrado.'))
@@ -498,7 +586,7 @@ def compact_disk(expected, backup_folder, progress=lambda _: None):
         candidate = P(backup_folder)
         original_backup = backup_inventory(candidate)
         progress(tr('Verificando la copia de seguridad'))
-        verify(candidate)
+        verify(candidate, progress)
         if backup_inventory(candidate) != original_backup:
             raise RuntimeError(tr('La copia de seguridad ha cambiado.'))
         if compact_guard() != expected:
@@ -516,19 +604,23 @@ def compact_disk(expected, backup_folder, progress=lambda _: None):
         # If interrupted by power loss, the hidden staging directory remains for
         # inspection. Never resume or delete such a directory automatically.
         try:
-            progress(tr('Compactando el disco QCOW2'))
-            run(img, 'convert', '-f', 'qcow2', '-O', 'qcow2', '-S', '4096',
-                disk, new, timeout=14400)
+            phase = tr('Compactando el disco QCOW2')
+            progress(phase)
+            run(img, 'convert', '-p', '-f', 'qcow2', '-O', 'qcow2', '-S', '4096',
+                disk, new, timeout=14400, progress=lambda value: progress(phase, value))
             progress(tr('Verificando la imagen compactada'))
             if compact_info(img, new) != analysis['virtual']:
                 raise RuntimeError(tr('La capacidad virtual ha cambiado.'))
             run(img, 'check', '-f', 'qcow2', new, timeout=7200)
-            run(img, 'compare', '-f', 'qcow2', '-F', 'qcow2', disk, new, timeout=14400)
+            phase = tr('Comparando ambos discos')
+            progress(phase)
+            run(img, 'compare', '-p', '-f', 'qcow2', '-F', 'qcow2', disk, new, timeout=14400,
+                progress=lambda value: progress(phase, value))
             new_identity = compact_identity(new)
             recovered = analysis['allocated'] - new_identity[-1]*512
             if recovered <= 0:
                 return dict(before=analysis['allocated'], after=analysis['allocated'],
-                            virtual=analysis['virtual'], recovered=0, changed=False)
+                            virtual=analysis['virtual'], recovered=0, changed=False, candidate_allocated=new_identity[-1]*512)
             src = disk.stat()
             if new.stat().st_gid != src.st_gid:
                 os.chown(new, -1, src.st_gid)
@@ -553,7 +645,7 @@ def compact_disk(expected, backup_folder, progress=lambda _: None):
             # Original remains available if any durability check fails.
             new.unlink()
             return dict(before=analysis['allocated'], after=new_identity[-1]*512,
-                        virtual=analysis['virtual'], recovered=recovered, changed=True)
+                        virtual=analysis['virtual'], recovered=recovered, changed=True, candidate_allocated=new_identity[-1]*512)
         except Exception as exc:
             if swapped:
                 raise RuntimeError(tr('La sustitución requiere revisión. No borres la carpeta: ') +

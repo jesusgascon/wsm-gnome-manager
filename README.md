@@ -224,3 +224,9 @@ replace it again. A durable fix belongs in WSM's reporter: save the original
 wallpaper before entering apps mode, apply the flat backdrop only in apps mode
 and restore it on return, respecting dynamic and per-space wallpaper settings.
 This manager does not patch or rebuild WSM or edit its wallpaper database.
+
+### Development candidate: backup feedback and app-mode resolution
+
+Overview and Backups distinguish the detected active machine (`runtime/reims-ctl/vms/wsm-default`), its `disk.qcow2` and the separate backup directory. Restore retains the selected backup and keeps the previous active VM in an `Anterior-date-time` recovery folder; verify it before relying on it. Elapsed time is shown throughout; only SHA-256, conversion and comparison expose measured phase progress/estimated remaining time. Sparse copy and checks remain indeterminate; the observed destination QCOW2 allocation is shown during copying. A zero-saving compaction is valid and retains the original; the result also shows the temporary image allocation.
+
+If integrated app windows become blank or clipped after changing resolution within macOS, return to the last working desktop resolution, shut down macOS and WSM fully, then retry app mode. Record the guest resolution, GNOME scale and WSM revision. The [upstream window streamer](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp) crops frames using reported screen geometry; the suspected mismatch still requires reproduction. No automatic guest changes or upstream patch are included.

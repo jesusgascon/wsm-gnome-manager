@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · Backup feedback and local help
+
+- Show the detected active VM directory, disk path and separate backup location in Overview and Backups. Identify recovery backups created on restoration.
+- Show elapsed time and measured progress/phase ETA for SHA-256, QEMU conversion and disk comparison; retain indeterminate progress for sparse copy and checks with no measurable progress. Show the observed destination allocation during copying.
+- Explain zero savings after compaction and display the temporary image allocation. Preserve the existing safety checks.
+- Group navigation and show local documentation in GTK without active HTML; use local packaged screenshots and a separate GitHub link.
+- Document the app-mode resolution issue and a reversible troubleshooting path; no upstream fix has been validated.
+
 ## 2.9.0 · Disk maintenance and desktop refinements
 
 - Offline QCOW2 analysis and compaction with verified backup, checks for snapshots

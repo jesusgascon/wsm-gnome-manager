@@ -153,12 +153,20 @@ with TemporaryDirectory() as temp:
 # Help document/website actions do not require a live WSM installation.
 assert w.stack.get_child_by_name(tr('Ayuda')) is not None
 with patch.object(m,'check',side_effect=RuntimeError('offline')),patch.object(Gio.AppInfo,'launch_default_for_uri') as launch:
- w.open_help_document('GUIA.md')
- assert launch.call_args.args[0].endswith('/GUIA.md')
+ guide=w.open_help_document('GUIA.md')
+ assert isinstance(guide,Adw.Window)
+ assert len([v for v in descendants(guide.get_content()) if isinstance(v,Gtk.Picture)])>=2
+ launch.assert_not_called()
+ guide.destroy()
  w.open_help_url('issues')
  assert launch.call_args.args[0]=='https://github.com/jesusgascon/wsm-gnome-manager/issues'
- w.open_help_document('../other')
- assert launch.call_count==2
+ assert w.open_help_document('../other') is None
+ assert launch.call_count==1
+for name,item in w.nav_rows.items():
+ w.nav.select_row(item)
+ assert w.stack.get_visible_child_name()==name
+w.stack.set_visible_child_name(tr('Resumen'))
+assert w.nav.get_selected_row()==w.nav_rows[tr('Resumen')]
 about=w.about_dialog()
 assert any(isinstance(v,Gtk.Label) and VERSION in v.get_label() for v in descendants(about.get_content()))
 assert tr('Ver licencia') in [v.get_label() for v in descendants(about.get_content()) if isinstance(v,Gtk.Button)]
