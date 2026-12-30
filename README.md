@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.3 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
+**Version 2.9.4 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -227,7 +227,7 @@ This manager does not patch or rebuild WSM or edit its wallpaper database.
 
 ### 2.9.2: backup feedback and app-mode resolution
 
-Restart and Shut Down are separate from launch modes in the header. Overview shows an ellipsis for a pending launch and ✓ for the mode detected from WSM. A stopped VM or an unknown mode leaves all launch buttons unmarked.
+Restart and Shut Down are in the header. The **Boot mode** section groups Window, Full Screen and Apps Mode. Overview shows an ellipsis for a pending launch and ✓ for the mode detected from WSM. A stopped VM or an unknown mode leaves all launch buttons unmarked.
 
 **Move backup directory.** Shut down macOS and WSM and disconnect macOS files. Click the pencil in Overview or Backups. Select a parent you own without shared write access outside WSM on the same volume. The manager verifies the latest backup and moves the entire `backups` directory, including auxiliary files, without merging. The path is saved per profile. To undo, select the WSM root before downgrading. If the directory is missing, check the mount and restart the manager. The VM and disk stay in place.
 

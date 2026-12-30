@@ -72,6 +72,13 @@ def descendants(widget):
  while child is not None:
   yield from descendants(child)
   child=child.get_next_sibling()
+launch_actions = w.mode_buttons['window'][0].get_parent()
+assert all(btn.get_parent() == launch_actions for btn, _ in w.mode_buttons.values())
+launch_heading = launch_actions.get_parent().get_first_child()
+assert isinstance(launch_heading, Gtk.Label)
+assert launch_heading.get_label() == tr('Modo de arranque')
+assert launch_heading.has_css_class('heading')
+assert launch_heading.get_next_sibling() == launch_actions
 assert w.restart_button.get_parent() == w.stop_button.get_parent()
 assert w.stop_button.has_css_class('destructive-action')
 assert w.restart_button.has_css_class('flat')

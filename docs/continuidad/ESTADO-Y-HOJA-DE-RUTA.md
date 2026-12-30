@@ -1,12 +1,18 @@
 # Estado y hoja de ruta
-Corte: 2026-12-30. Revisar update.json y git log antes de utilizar este documento como estado vigente.
+Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
+
+## 2.9.4 · Modo de arranque
+Resumen agrupa los tres botones bajo el título Modo de arranque. La traducción existente se mantiene y la prueba GTK comprueba la estructura. Pendiente comprobar la disposición en casa y oficina.
 
 ## 2.9.3 · Directorio de copias
+- Código aprobado: 7b4d4b3e5cd1db60ca4f6342df112d2d6dc4e748.
+- CI: https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52860380101. 139 tests por umask, QCOW2 de laboratorio y GTK/launcher correctos. Canal verificado y paquete simulado aceptado por 2.9.2.
+
 Resumen distingue el arranque solicitado del modo detectado. Pendiente comprobar los tres modos en WSM real.
 
 Movimiento con renameat2 sin reemplazo, bloqueo y preferencia por perfil (copias-escritorio-*.json). Se comprueba el inodo para recuperar la ubicación si se interrumpe el traslado. No mover la VM ni su disco. Pendiente en casa y oficina probar el selector, reiniciar, verificar y volver a la raíz antes de una reversión del gestor.
 
-## Referencia y evidencia
+## Referencia y evidencia de 2.9.0
 - Código 2.9.0: 9775beec6c79159760ddfc67deb5d17101384d92.
 - Canal estable: b3abd2c1d249b28e630a9f28b70030bfe4cf79f6.
 - CI: https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52807197671. 131 tests por configuración (0000, 0002, 0022, 0077), test_real_qcow2 OK en las cuatro, comprobación GTK/launcher OK. El actualizador 2.8.2 aceptó un ZIP preparado con los 35 archivos del manifiesto. El canal fue verificado tras publicarlo. No se ha modificado la VM real durante estas pruebas.

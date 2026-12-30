@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.3, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
+**Versión 2.9.4, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -157,7 +157,7 @@ Capturas reales de Ubuntu 26.04 con el gestor 2.5.1, realizadas el 29 de diciemb
 
 ## Copias y recuperación
 
-Reiniciar y Apagar están en la cabecera, separados de los modos de arranque. En Resumen, los puntos suspensivos indican el modo solicitado. La marca ✓ indica el modo detectado por WSM. Si la máquina está parada o no se puede determinar el modo, ningún botón queda marcado.
+Reiniciar y Apagar están en la cabecera. La sección **Modo de arranque** agrupa En ventana, Pantalla completa y Modo apps. En Resumen, los puntos suspensivos indican el modo solicitado. La marca ✓ indica el modo detectado por WSM. Si la máquina está parada o no se puede determinar el modo, ningún botón queda marcado.
 
 **Mover directorio de copias.** Apaga macOS y WSM y desconecta los archivos de macOS. Pulsa el lápiz en Resumen o Copias y selecciona una carpeta propia, sin escritura compartida, fuera de WSM en el mismo volumen. El gestor verifica la última copia y mueve todo `backups`, incluidos los archivos auxiliares, sin fusionar carpetas. Guarda la ruta por perfil. Para volver, elige la raíz de WSM antes de instalar una versión anterior. Si falta la carpeta, comprueba el montaje y reinicia el gestor. La VM y el disco mantienen su ubicación.
 

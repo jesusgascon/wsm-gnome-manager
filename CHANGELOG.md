@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.4 · Boot mode heading
+
+- Add a dedicated Boot mode heading above the three launch buttons in Overview.
+
 ## 2.9.3 · Backup directory
 
 - Separate restart and shutdown in the VM header.

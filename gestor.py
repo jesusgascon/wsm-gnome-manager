@@ -125,8 +125,11 @@ class Window(Adw.ApplicationWindow):
         title.append(label('macOS Tahoe', 'title-1'))
         self.state = label(tr('Consultando…'))
         title.append(self.state)
+        launch_section = box(space=8)
+        launch_section.append(label(tr('Modo de arranque'), 'heading'))
         actions = box(False, 8)
-        home.append(actions)
+        launch_section.append(actions)
+        home.append(launch_section)
         self.mode_buttons = {}
         self.mode_epoch = 0
         for t, key in [(tr('En ventana'), 'window'), (tr('Pantalla completa'), 'start'), (tr('Modo apps'), 'apps')]:
