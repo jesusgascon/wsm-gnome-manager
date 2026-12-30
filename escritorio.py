@@ -1,0 +1,165 @@
+"""Desktop preferences, resource recommendations and non-destructive file checks."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import tempfile
+
+from idioma import tr
+
+PROFILES = ('eco', 'balanced', 'maximum')
+MAX_FAVORITES = 128
+
+def favorite_key(value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= 512
+            or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+        raise ValueError(tr('Identificador de aplicación no válido.'))
+    return value.lower()
+
+def normalize(data):
+    if not isinstance(data, dict):
+        data = {}
+    favorites = []
+    values = data.get('favorites', [])
+    if isinstance(values, list):
+        for value in values[:MAX_FAVORITES]:
+            try:
+                key = favorite_key(value)
+            except ValueError:
+                continue
+            if key not in favorites:
+                favorites.append(key)
+    return dict(favorites=favorites, notifications=data.get('notifications', True) is True)
+
+class DesktopPreferences:
+    """Profile-specific, version-independent preferences; no executable commands."""
+    def __init__(self, profile, directory=None):
+        identity = {k: profile.get(k) for k in ('root','uuid','vm_uuid')}
+        digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
+        base = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')
+        self.directory = Path(directory) if directory is not None else base/'wsm-mantenimiento'
+        self.path = self.directory/('escritorio-'+digest+'.json')
+
+    def check_file(self):
+        st = self.path.lstat()
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                or st.st_mode & 0o022 or st.st_size > 131072):
+            raise RuntimeError(tr('Las preferencias de escritorio no son seguras.'))
+
+    def load(self):
+        try:
+            self.check_file()
+            return normalize(json.loads(self.path.read_text()))
+        except (OSError, ValueError, RuntimeError):
+            return normalize(None)
+
+    def save(self, data):
+        data = normalize(data)
+        self.directory.mkdir(mode=0o700,parents=True,exist_ok=True)
+        st = self.directory.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
+            raise RuntimeError(tr('Las preferencias de escritorio no son seguras.'))
+        if self.path.exists() or self.path.is_symlink():
+            self.check_file()
+        with tempfile.NamedTemporaryFile(mode='w', dir=self.directory, delete=False) as f:
+            temp = Path(f.name)
+            try:
+                json.dump(data, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+                os.replace(temp, self.path)
+            finally:
+                temp.unlink(missing_ok=True)
+        return data
+
+    def toggle(self, ident):
+        data = self.load()
+        key = favorite_key(ident)
+        if key in data['favorites']:
+            data['favorites'].remove(key)
+        elif len(data['favorites']) >= MAX_FAVORITES:
+            raise ValueError(tr('Se alcanzó el límite de aplicaciones favoritas.'))
+        else:
+            data['favorites'].append(key)
+        return self.save(data)
+
+def resource_profiles(max_cpus, max_mib, host_cpus, host_mib):
+    """Conservative suggestions in whole GiB, always bounded by WSM and host."""
+    if any(type(x) is not int or x <= 0 for x in (max_cpus,max_mib,host_cpus,host_mib)):
+        raise ValueError(tr('No se pudieron obtener los límites de recursos.'))
+    total = host_mib // 1024
+    cpu_cap = min(max_cpus, host_cpus - (2 if host_cpus >= 4 else 0))
+    reserve = max(4, (total + 3)//4)
+    ram_cap = min(max_mib//1024, total-reserve)
+    if cpu_cap < 2 or ram_cap < 4:
+        return {}
+    def limits(c, r):
+        return min(cpu_cap,max(2,c)), min(ram_cap,max(4,r))
+    return {'eco':limits(min(4,host_cpus//4), total//4),
+            'balanced':limits(min(8,host_cpus//2), total*2//5),
+            'maximum':limits(cpu_cap, total*7//10)}
+
+def host_capacity():
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (OSError, AttributeError):
+        cpus = os.cpu_count() or 1
+    total = next(int(s.split()[1])//1024 for s in Path('/proc/meminfo').read_text().splitlines()
+                 if s.startswith('MemTotal:'))
+    return cpus,total
+
+def notification_command(title, message, icon):
+    path = shutil.which('notify-send')
+    if not path:
+        return None
+    return [path, '--app-name', 'WSM GNOME Manager', '--icon', str(icon), '--', title, message]
+
+def sharing_check(reverse, forward_status):
+    """Read-only preflight. Never mount, change sharing, accept keys or run sudo."""
+    result = dict(dependencies=False, kind='unknown', target='unknown',
+                  trust='unknown', guest='unknown', ssh='unchecked', forward='unknown')
+    try:
+        info = reverse.status()
+        result.update(dependencies=info['available'], kind=info['kind'],
+                      trust='registered' if info['trusted'] else
+                            'unsafe' if info.get('trust_present') else 'missing')
+        if info['kind'] == 'off':
+            target = reverse.target
+            if target.is_symlink() or (target.exists() and not target.is_dir()):
+                result['target'] = 'unsafe'
+            elif target.exists() and any(target.iterdir()):
+                result['target'] = 'occupied'
+            else:
+                result['target'] = 'ready'
+        elif info['kind'] == 'owned':
+            result['target'] = 'mounted'
+        else:
+            result['target'] = 'foreign'
+    except (OSError, RuntimeError, ValueError):
+        pass
+    try:
+        reverse.check()
+        running = reverse.running()
+        if isinstance(running, dict):
+            result['guest'] = ('running' if running.get('running') is True else
+                               'stopped' if running.get('running') is False else
+                               'offline' if not running else 'unknown')
+    except (OSError, RuntimeError, ValueError):
+        pass
+    try:
+        enabled = forward_status()
+        if type(enabled) is bool:
+            result['forward'] = 'on' if enabled else 'off'
+    except (OSError, RuntimeError, ValueError):
+        pass
+    if (result['dependencies'] and result['trust'] == 'registered'
+            and result['guest'] == 'running' and result['kind'] in ('off','owned')):
+        try:
+            port, key = reverse.endpoint()
+            reverse.pins(port, key)
+            result['ssh'] = 'verified'
+        except (OSError, RuntimeError, ValueError):
+            result['ssh'] = 'failed'
+    return result

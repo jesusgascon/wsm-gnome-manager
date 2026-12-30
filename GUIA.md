@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.5.3, proyecto experimental.** Permite eliminar también copias completas antiguas con configuración WSM y notas de versión. Probada la actualización integrada desde la 2.5.0 en Ubuntu 26.04 con macOS en marcha. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
+**Versión 2.8.0, proyecto experimental.** Añade favoritas, perfiles de rendimiento, notificaciones, asistente de archivos y un catálogo adaptado a pantallas amplias. Probada la actualización integrada desde la 2.5.0 en Ubuntu 26.04 con macOS en marcha. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -61,6 +61,14 @@ Si vuelves a la 2.4.x, pierdes el acceso a la actualización integrada. Conserva
 
 Si una versión recién publicada no aparece, compara la instalada con [el manifiesto publicado](https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/update.json), espera un poco y pulsa **Comprobar de nuevo**. Si GitHub no responde, se trata de un problema de consulta, no de una confirmación de que estás actualizado. No cambies manualmente el número de versión ni omitas las verificaciones. Las modificaciones exclusivas de documentación en `main` no generan una actualización del gestor: se conservan el paquete aprobado y sus sumas.
 
+## Experiencia de escritorio (2.8.0)
+
+- **Favoritas y acceso rápido:** pulsa la estrella de una tarjeta de Aplicaciones. Usa Solo favoritas para filtrar o Ver favoritas desde Resumen. Las favoritas con lanzador activo se pueden abrir desde Resumen. Retirar un lanzador no elimina la favorita; recupera o registra el acceso de forma explícita desde Aplicaciones. Las preferencias se conservan por instalación WSM entre versiones del gestor.
+- **Perfiles de rendimiento:** en Configuración, lee los ajustes de WSM y elige Ahorro, Equilibrado o Máximo. Se calculan CPU y RAM según la afinidad de CPU, la memoria total del equipo y los límites que informa WSM. Se procura reservar al menos 4 GiB o una cuarta parte de la memoria total, lo que sea mayor. Comprueba la memoria libre en Resumen antes de guardar. La resolución se conserva. Pulsa Guardar cambios y confirma; se aplican en el siguiente arranque de macOS. No modifican el modo de energía de Ubuntu ni la GPU.
+- **Notificaciones nativas de GNOME:** el interruptor de Configuración permite activar o desactivar los avisos genéricos de copias, restauraciones, borrados, conexiones manuales y actualización/reversión del gestor. No incluyen nombres de archivos, rutas ni diagnósticos privados. Requieren el servicio de notificaciones de la sesión gráfica y, si falta, `sudo apt install libnotify-bin`. Los avisos internos del gestor siguen funcionando.
+- **Asistente de archivos compartidos:** abre Configuración → Experiencia de escritorio → Abrir asistente. Comprueba WSM, dependencias, identidad SSH, conexión autenticada, la carpeta local y el montaje. Ofrece acciones según el resultado: copiar el comando de dependencias, ir al catálogo para registrar identidad, conectar en solo lectura, comprobar carpetas o desconectar de forma segura. No activa permisos de macOS, no instala paquetes, no sustituye claves ni elimina archivos. La compartición Ubuntu → macOS mantiene su confirmación independiente.
+- **Pantallas amplias y 4K:** el catálogo se amplía hasta nueve columnas según el espacio disponible. Los demás apartados conservan un ancho de lectura moderado. GNOME decide el escalado HiDPI; el gestor no modifica el escalado del escritorio.
+
 ## Archivos compartidos en ambas direcciones
 
 ### Ubuntu → macOS
@@ -75,7 +83,7 @@ Instala las dependencias opcionales si aún no las tienes:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0 o 2.3.1 al instalar 2.5.3.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 o 2.3.0 al instalar 2.8.0.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Pulsa **Conectar** y **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.

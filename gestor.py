@@ -15,6 +15,7 @@ except (ValueError, ImportError):
 import motor as m
 from archivos import MacFiles, FOLDERS, MountBusy
 from actualizaciones import ManagerUpdate, VERSION, check_channel, version_key
+from escritorio import DesktopPreferences, PROFILES, resource_profiles, host_capacity, notification_command, sharing_check
 P = m.P
 
 def box(vertical=True, space=12):
@@ -68,6 +69,11 @@ class Window(Adw.ApplicationWindow):
         self.polling = False
         self.update_restart_required = False
         self.updater = ManagerUpdate(m.perfil)
+        self.desktop_prefs = DesktopPreferences(m.perfil)
+        self.desktop_settings = self.desktop_prefs.load()
+        self.profile_options = {}
+        self.profile_sync = False
+        self.cfg_generation = 0
         self.connect('close-request', self.close_check)
         allbox = box(space=0)
         self.overlay = Adw.ToastOverlay()
@@ -107,6 +113,8 @@ class Window(Adw.ApplicationWindow):
         home.append(actions)
         for t, key, style in [(tr('En ventana'), 'window', 'suggested-action'), (tr('Pantalla completa'), 'start', ''), (tr('Modo apps'), 'apps', ''), (tr('Apagar'), 'stop', 'destructive-action')]:
             actions.append(button(t, lambda k=key: self.action(k), style))
+        self.quick = box(space=8)
+        home.append(self.quick)
         g = group(home, tr('Máquina virtual'))
         self.cpuclock = None
         self.vm = row(g, tr('Procesadores y memoria'))
@@ -120,7 +128,7 @@ class Window(Adw.ApplicationWindow):
             bar = Gtk.ProgressBar(width_request=112, valign=Gtk.Align.CENTER)
             item.add_suffix(bar)
             self.bars.append(bar)
-        apps = self.page(tr('Aplicaciones'))
+        apps = self.page(tr('Aplicaciones'), wide=True)
         apps.append(label(tr('Aplicaciones de Mac'), 'title-1'))
         self.search = Gtk.SearchEntry(placeholder_text=tr('Buscar por nombre, carpeta o identificador'))
         apps.append(self.search)
@@ -141,8 +149,12 @@ class Window(Adw.ApplicationWindow):
         apps.append(self.explore)
         self.scanlabel = label(tr('Última lista guardada') if self.found else tr('Catálogo básico de WSM'), 'dim-label')
         apps.append(self.scanlabel)
+        self.favorites_filter = Gtk.ToggleButton(label=tr('Solo favoritas'), valign=Gtk.Align.CENTER)
+        self.favorites_filter.set_tooltip_text(tr('Mostrar únicamente las aplicaciones marcadas como favoritas.'))
+        controls.prepend(self.favorites_filter)
         self.applist = box()
         apps.append(self.applist)
+        self.favorites_filter.connect('toggled', lambda *_: self.listapps())
         prefs = self.page(tr('Configuración'))
         lang_group=group(prefs,tr('Idioma del gestor'))
         options=[tr('Idioma de Ubuntu')+' ('+{'es':'Español','en':'English'}[idioma.detect(os.environ)]+')','Español','English']
@@ -157,10 +169,24 @@ class Window(Adw.ApplicationWindow):
                 return
             self.toast(tr('Se aplicará al volver a abrir el gestor.'))
         self.language.connect('notify::selected',select_language)
+        desktop = group(prefs, tr('Experiencia de escritorio'))
+        self.notification_switch = Gtk.Switch(active=self.desktop_settings['notifications'], valign=Gtk.Align.CENTER)
+        notifications_detail = (tr('Avisos de operaciones importantes; sin rutas ni nombres de archivos.')
+                                if m.shutil.which('notify-send') else
+                                tr('Para recibir avisos del sistema instala libnotify-bin.'))
+        row(desktop, tr('Notificaciones de GNOME'), notifications_detail, self.notification_switch)
+        self.notification_sync = False
+        self.notification_switch.connect('state-set', self.change_notifications)
+        row(desktop, tr('Asistente de archivos compartidos'), tr('Comprueba la conexión y propone acciones seguras.'),
+            button(tr('Abrir asistente'), self.open_assistant))
         self.share_controls(prefs)
         self.reverse_controls(prefs)
         prefs.append(label(tr('Recursos de macOS'), 'title-1'))
         g = group(prefs, tr('Se aplican en el siguiente arranque'))
+        self.profile_choice = Gtk.DropDown.new_from_strings([tr('Personalizado'), tr('Ahorro'), tr('Equilibrado'), tr('Máximo')])
+        self.profile_choice.set_valign(Gtk.Align.CENTER)
+        self.profile_choice.set_sensitive(False)
+        self.profile_row = row(g, tr('Perfil de rendimiento'), tr('Lee los ajustes de WSM para calcular recomendaciones.'), self.profile_choice)
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
         self.ram = Gtk.SpinButton.new_with_range(4, 30, 1)
         self.sizes = ['1920x1080', '2560x1440', '3200x1800', '3840x2160']
@@ -168,7 +194,11 @@ class Window(Adw.ApplicationWindow):
         for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
             w.set_valign(Gtk.Align.CENTER)
             row(g, name, '', w)
+        self.profile_choice.connect('notify::selected', self.apply_profile)
+        self.cpu.connect('value-changed', self.custom_profile)
+        self.ram.connect('value-changed', self.custom_profile)
         self.save = button(tr('Guardar cambios'), self.savecfg, 'suggested-action')
+        prefs.append(label(tr('Los perfiles se calculan con la memoria total, no la libre. Cierra aplicaciones si falta memoria.'), 'dim-label'))
         prefs.append(self.save)
         prefs.append(button(tr('Leer ajustes guardados'), self.readcfg))
         prefs.append(label(tr('Si el servicio está apagado, abre Biblioteca y ajustes desde Herramientas y vuelve a leer los ajustes.'), 'dim-label'))
@@ -508,6 +538,115 @@ class Window(Adw.ApplicationWindow):
         if not self.rev_sync and self.rev_mode.get_selected() == 1 and self.rev_auto.get_active():
             self.rev_auto.set_active(False)
             self.toast(tr('Conexión automática desactivada para permitir escritura.'), 'dialog-information-symbolic')
+
+    def open_assistant(self):
+        self.task(tr('Comprobando conexión de archivos'),
+                  lambda: sharing_check(self.reverse, m.share_status), check=False,
+                  finish=lambda data, err: self.report('Error', err) if err else self.assistant_dialog(data))
+
+    def assistant_connect(self):
+        # The existing backend rechecks the mount, endpoint and SSH identity.
+        try:
+            kind = self.reverse.status()['kind']
+        except (OSError, RuntimeError, ValueError) as e:
+            self.report('Error', e)
+            return
+        if kind != 'off':
+            self.reverse_refresh()
+            self.toast(tr('El montaje ha cambiado. Comprueba de nuevo.'), 'dialog-warning-symbolic')
+            return
+        folders = self.reverse_selection()
+        self.rev_mode.set_selected(0)
+        self.rev_wait_off = False
+        self.rev_results = {}
+        self.task(tr('Conectando archivos'), lambda: self.reverse.connect(True, folders), check=False)
+
+    def assistant_dialog(self, data):
+        heading = tr('Asistente de archivos compartidos')
+        win = Adw.Window(transient_for=self, modal=True, default_width=690, default_height=660, title=heading)
+        outer = box(space=0)
+        win.set_content(outer)
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(header)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        outer.append(scroll)
+        body = box(space=14)
+        scroll.set_child(body)
+        for edge in ('start','end','top','bottom'):
+            getattr(body,'set_margin_'+edge)(20)
+        body.append(label(tr('Diagnóstico y próximos pasos'), 'title-2'))
+        body.append(label(tr('La comprobación no cambia permisos, no monta carpetas ni sustituye claves SSH.'), 'dim-label'))
+
+        def act(text, fn):
+            return button(tr(text), lambda: (win.close(), fn()))
+        def checkrow(g, title, detail, good=None, action=None):
+            r = row(g, tr(title), tr(detail), action)
+            icon = Gtk.Image.new_from_icon_name('emblem-ok-symbolic' if good is True else
+                       'dialog-warning-symbolic' if good is False else 'dialog-information-symbolic')
+            icon.add_css_class('success' if good is True else 'warning' if good is False else 'dim-label')
+            r.add_prefix(icon)
+        def goto(page):
+            self.stack.set_visible_child_name(tr(page))
+        def catalog():
+            goto('Aplicaciones')
+            self.scan_apps()
+        g = group(body, tr('Comprobaciones'))
+        guest = data['guest']
+        checkrow(g, 'macOS', {'running':'macOS en marcha','stopped':'macOS detenido',
+                            'offline':'Servicio sin conexión','unknown':'No se pudo consultar WSM'}[guest],
+                 guest == 'running', act('Ir a Resumen', lambda:goto('Resumen')) if guest != 'running' else None)
+        deps = data['dependencies']
+        command = 'sudo apt install rclone fuse3 openssh-client iproute2 psmisc'
+        def copy_command():
+            win.get_clipboard().set(command)
+        checkrow(g, 'Dependencias', 'Dependencias disponibles' if deps else 'Faltan dependencias',
+                 deps, None if deps else button(tr('Copiar comando'),copy_command))
+        trust = data['trust']
+        checkrow(g, 'Identidad SSH', {'registered':'Identidad SSH registrada','missing':'Actualiza el catálogo para registrar la identidad SSH.',
+                                     'unsafe':'Revisa el registro y verifica la huella antes de continuar.',
+                                     'unknown':'No se pudo consultar la identidad SSH.'}[trust],
+                 trust == 'registered', act('Actualizar catálogo',catalog) if trust == 'missing' and guest == 'running'
+                 else act('Ayuda de permisos',self.reverse_help) if trust != 'registered' else None)
+        ssh = data['ssh']
+        checkrow(g, 'Conexión SSH', {'verified':'Identidad del servidor verificada','failed':'No se verificó la conexión SSH. Revisa WSM, el puerto local y la identidad.',
+                                     'unchecked':'Pendiente de las comprobaciones anteriores.'}[ssh],
+                 True if ssh == 'verified' else False if ssh == 'failed' else None,
+                 act('Ayuda de permisos',self.reverse_help) if ssh == 'failed' else None)
+        target = data['target']
+        target_text = {'ready':'Carpeta disponible para conectar','mounted':'Montaje del gestor detectado',
+                       'foreign':'Montaje ajeno en ~/Mac. No se modificará desde el gestor.',
+                       'occupied':'La carpeta ~/Mac no está vacía. No se montará sobre tus archivos.',
+                       'unsafe':'La ruta ~/Mac no es una carpeta segura.','unknown':'No se pudo consultar el montaje.'}
+        checkrow(g, '~/Mac',target_text[target], target in ('ready','mounted'),
+                 act('Ayuda de permisos',self.reverse_help) if target not in ('ready','mounted') else None)
+        g = group(body, tr('Archivos compartidos · Ubuntu → macOS'))
+        forward = data['forward']
+        checkrow(g, 'Acceso desde Finder', {'on':'Acceso de lectura y escritura activo','off':'Acceso desactivado',
+                                            'unknown':'Estado desconocido. Comprueba WSM y pulsa Refrescar datos.'}[forward],
+                 True if forward == 'on' else None, act('Abrir configuración',lambda:goto('Configuración')))
+        g = group(body, tr('Archivos compartidos · macOS → Ubuntu'))
+        if data['kind'] == 'owned':
+            checkrow(g, 'Montaje existente', 'Comprueba SFTP y los permisos de las carpetas seleccionadas.',
+                     True, act('Comprobar carpetas',self.reverse_diagnose))
+            checkrow(g, 'Desconectar de forma segura', 'Cierra los archivos antes de desconectar o apagar macOS.',
+                     None, act('Desconectar',lambda:self.reverse_toggle() if self.reverse.status()['kind']=='owned' else self.reverse_refresh()))
+        elif target == 'ready' and ssh == 'verified':
+            checkrow(g, 'Listo para conectar', 'Se utilizarán las carpetas seleccionadas y solo lectura.',
+                     True, act('Conectar en solo lectura',self.assistant_connect))
+        else:
+            checkrow(g, 'Conexión pendiente', 'Resuelve las comprobaciones anteriores y vuelve a comprobar.',None)
+        buttons = box(False,10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.set_margin_end(20)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        buttons.append(act('Comprobar de nuevo',self.open_assistant))
+        buttons.append(button(tr('Cerrar'),win.close,'suggested-action'))
+        outer.append(Gtk.Separator())
+        outer.append(buttons)
+        win.present()
+        return win
 
     def reverse_help(self):
         heading = tr('Ayuda de permisos')
@@ -876,9 +1015,9 @@ class Window(Adw.ApplicationWindow):
         worker(run_auto, done)
         return True
 
-    def page(self, name):
+    def page(self, name, wide=False):
         s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        c = Adw.Clamp(maximum_size=790)
+        c = Adw.Clamp(maximum_size=1480 if wide else 940, tightening_threshold=1120 if wide else 760)
         s.set_child(c)
         v = box(space=18)
         c.set_child(v)
@@ -1063,6 +1202,7 @@ class Window(Adw.ApplicationWindow):
             self.body.set_sensitive(True)
             self.progress.set_visible(False)
             self.notice.set_label('')
+            self.notify_completion(title, err)
             if finish:
                 finish(out, err)
             else:
@@ -1147,22 +1287,109 @@ class Window(Adw.ApplicationWindow):
                      lambda: self.task(tr('Verificando y eliminando copia'),
                                        lambda: m.delete_backup(p, expected)), True)
 
+    def change_notifications(self, switch, enabled):
+        if self.notification_sync:
+            return False
+        try:
+            self.desktop_settings = self.desktop_prefs.save(dict(self.desktop_settings, notifications=enabled))
+        except (OSError, RuntimeError, ValueError) as e:
+            self.notification_sync = True
+            try:
+                switch.set_active(self.desktop_settings['notifications'])
+            finally:
+                self.notification_sync = False
+            self.report('Error', e)
+            return True
+        return False
+
+    def notify_completion(self, title, error):
+        if getattr(self, 'testing', False) or not self.desktop_settings['notifications']:
+            return
+        important = {tr('Restauración'), tr('Copiando y verificando'), tr('Verificando y eliminando copia'),
+                     tr('Conectando archivos'), tr('Desconectando archivos'),
+                     tr('Descargando, verificando e instalando'), tr('Restaurando versión del gestor')}
+        if title not in important:
+            return
+        message = tr('Operación no completada. Consulta el gestor.') if error else tr('Operación completada.')
+        args = notification_command(title, message, P(__file__).with_name('docs')/'gestor.png')
+        if args:
+            def send():
+                try:
+                    subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=5, check=False)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            threading.Thread(target=send, daemon=True).start()
+
+    def custom_profile(self, *_):
+        if not self.profile_sync:
+            self.profile_sync = True
+            try:
+                self.profile_choice.set_selected(0)
+                self.profile_row.set_subtitle(tr('Configuración personalizada.'))
+            finally:
+                self.profile_sync = False
+
+    def apply_profile(self, *_):
+        n = self.profile_choice.get_selected()
+        if self.profile_sync or not 1 <= n <= len(PROFILES):
+            return
+        values = self.profile_options.get(PROFILES[n-1])
+        if values is None:
+            return
+        self.profile_sync = True
+        try:
+            self.cpu.set_value(values[0])
+            self.ram.set_value(values[1])
+        finally:
+            self.profile_sync = False
+        self.profile_row.set_subtitle(tr('Propuesta: ') + f'{values[0]} CPU · {values[1]} GiB. ' +
+                                      tr('Guarda para aplicar en el siguiente arranque.'))
+
+    def load_resources(self, r, d):
+        self.profile_options = {}
+        self.profile_choice.set_sensitive(False)
+        self.save.set_sensitive(False)
+        try:
+            caps = [r[k] for k in ('max_cpus','max_mib','cpus','memory_mib')]
+            if any(type(x) is not int or x <= 0 for x in caps) or caps[0] < 2 or caps[1] < 4096:
+                raise ValueError()
+            host_cpus, host_mib = host_capacity()
+            self.profile_options = resource_profiles(caps[0], caps[1], host_cpus, host_mib)
+        except (OSError, ValueError, TypeError, KeyError, StopIteration):
+            self.profile_row.set_subtitle(tr('No se pudieron obtener los límites de recursos.'))
+            return
+        self.profile_sync = True
+        try:
+            self.cpu.set_range(2, caps[0])
+            self.ram.set_range(4, caps[1]//1024)
+            self.cpu.set_value(caps[2])
+            self.ram.set_value(caps[3]/1024)
+            self.profile_choice.set_selected(0)
+        finally:
+            self.profile_sync = False
+        self.profile_choice.set_sensitive(bool(self.profile_options) and d in self.sizes)
+        self.profile_row.set_subtitle(tr('Elige una propuesta de CPU y RAM; la resolución no cambia.') if self.profile_options
+                                     else tr('No hay margen seguro para sugerir un perfil.'))
+        if d in self.sizes:
+            self.res.set_selected(self.sizes.index(d))
+            self.save.set_sensitive(True)
+        else:
+            self.notice.set_label(tr('Resolución no incluida. Usa los ajustes originales.'))
+
     def readcfg(self):
         self.save.set_sensitive(False)
-
+        self.profile_choice.set_sensitive(False)
+        self.profile_options = {}
+        self.cfg_generation += 1
+        generation = self.cfg_generation
         def done(data, err):
-            if err or not data:
+            if generation != self.cfg_generation:
                 return
-            r, d = data
-            self.cpu.set_range(2, max(2,int(r['max_cpus'])))
-            self.ram.set_range(4, max(4,int(r['max_mib'])//1024))
-            self.cpu.set_value(r['cpus'])
-            self.ram.set_value(r['memory_mib'] / 1024)
-            if d in self.sizes:
-                self.res.set_selected(self.sizes.index(d))
-                self.save.set_sensitive(True)
+            if not err and data:
+                self.load_resources(*data)
             else:
-                self.notice.set_label(tr('Resolución no incluida. Usa los ajustes originales.'))
+                self.profile_row.set_subtitle(tr('No se pudieron obtener los límites de recursos.'))
         worker(lambda: (m.api('settings/resources'), m.api('settings/display')['resolution']), done)
 
     def savecfg(self):
@@ -1288,6 +1515,53 @@ class Window(Adw.ApplicationWindow):
         else:
             self.confirm(tr('¿Quitar ') + name + tr(' de GNOME?'), tr('Se guardarán el acceso del menú, su posición en macOS Apps y los accesos del escritorio con el mismo comando. Podrás recuperarlos desde el catálogo. La aplicación seguirá instalada en macOS y registrada en WSM.'), change)
 
+    def toggle_favorite(self, ident):
+        try:
+            self.desktop_settings = self.desktop_prefs.toggle(ident)
+        except (OSError, RuntimeError, ValueError) as e:
+            self.report('Error', e)
+            return
+        self.listapps()
+
+    def quick_access(self, available):
+        while self.quick.get_first_child():
+            self.quick.remove(self.quick.get_first_child())
+        heading = box(False, 8)
+        text = label(tr('Acceso rápido'), 'heading')
+        text.set_hexpand(True)
+        heading.append(text)
+        heading.append(button(tr('Ver favoritas'), self.show_favorites))
+        self.quick.append(heading)
+        favorites = self.desktop_settings['favorites']
+        self.quick_buttons = {}
+        if not favorites:
+            self.quick.append(label(tr('Marca aplicaciones con la estrella del catálogo.'), 'dim-label'))
+            return
+        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                           max_children_per_line=5, column_spacing=6, row_spacing=6)
+        for key in [key for key in favorites if key in available][:10]:
+            app, ident = available[key]
+            name = app.get_name()
+            tile = box(False, 6)
+            img = Gtk.Image.new_from_gicon(app.get_icon()) if app.get_icon() else Gtk.Image.new_from_icon_name('application-x-executable-symbolic')
+            img.set_pixel_size(26)
+            tile.append(img)
+            name_label = Gtk.Label(label=name, max_width_chars=16, ellipsize=Pango.EllipsizeMode.END)
+            tile.append(name_label)
+            b = Gtk.Button(child=tile, tooltip_text=name)
+            b.connect('clicked', lambda _, a=app,k=key,n=name: self.launchapp(a,k,n))
+            self.quick_buttons[key] = b
+            grid.insert(b,-1)
+        if self.quick_buttons:
+            self.quick.append(grid)
+        if any(key not in available for key in favorites):
+            self.quick.append(label(tr('Las favoritas sin lanzador activo se gestionan desde Aplicaciones.'), 'dim-label'))
+
+    def show_favorites(self):
+        self.search.set_text('')
+        self.favorites_filter.set_active(True)
+        self.stack.set_visible_child_name(tr('Aplicaciones'))
+
     def listapps(self):
         q = self.search.get_text().strip().casefold()
         v = self.applist
@@ -1300,7 +1574,7 @@ class Window(Adw.ApplicationWindow):
             if a:
                 available[p.name[8:-8].lower()] = (a, p.name[8:-8])
         try:
-            catalog = self.found or m.catalog()
+            catalog = list(self.found or m.catalog())
         except Exception:
             catalog = []
         saved = {}
@@ -1320,20 +1594,27 @@ class Window(Adw.ApplicationWindow):
         hidden = {i.lower() for i, n, p in catalog if m.service(p) and (not self.services.get_active())}
         catalog = [x for x in catalog if x[0].lower() not in hidden]
         available = {k: v for k, v in available.items() if k not in hidden}
+        self.quick_access(available)
+        favorites = set(self.desktop_settings['favorites'])
+        only_favorites = self.favorites_filter.get_active()
+        self.favorite_buttons = {}
 
         def draw(title, items):
             matches = [i for i in items if q in (i[0] + ' ' + i[1] + ' ' + i[2] + ' ' + folder(i[2])).casefold()]
+            if only_favorites:
+                matches = [i for i in matches if i[0].lower() in favorites]
+            matches.sort(key=lambda i: i[0].lower() not in favorites)
             if not matches:
                 return
             v.append(label(f'{title} · {len(matches)}', 'heading'))
-            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=1, max_children_per_line=5, column_spacing=5, row_spacing=5)
+            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=1, max_children_per_line=9, column_spacing=8, row_spacing=8)
             v.append(grid)
             for ident, name, path in matches:
                 app = available.get(ident.lower(), (None, None))[0]
                 filename, old = saved.get(ident.lower(), (None, None))
                 tile = box(space=6)
                 tile.set_size_request(126, -1)
-                tile.set_margin_top(10)
+                tile.set_margin_top(20)
                 tile.set_margin_bottom(10)
                 img = Gtk.Image.new_from_gicon(app.get_icon()) if app and app.get_icon() else Gtk.Image.new_from_icon_name('application-x-executable-symbolic')
                 if old and old.get_icon():
@@ -1359,13 +1640,24 @@ class Window(Adw.ApplicationWindow):
                     note.add_css_class('accent')
                 card = Gtk.Button(child=tile, tooltip_text=name + ' · ' + ident + ('\n' + path if path else ''))
                 card.add_css_class('card')
+                overlay = Gtk.Overlay()
+                overlay.set_child(card)
+                is_favorite = ident.lower() in favorites
+                star = Gtk.Button(icon_name='starred-symbolic' if is_favorite else 'non-starred-symbolic',
+                                  halign=Gtk.Align.START, valign=Gtk.Align.START,
+                                  tooltip_text=tr('Quitar de favoritas') if is_favorite else tr('Marcar como favorita'))
+                star.add_css_class('flat')
+                star.add_css_class('circular')
+                if is_favorite:
+                    star.add_css_class('accent')
+                star.connect('clicked', lambda _, i=ident: self.toggle_favorite(i))
+                self.favorite_buttons[ident.lower()] = star
+                overlay.add_overlay(star)
                 if app:
                     key = ident.lower()
                     self.cards[key] = (card, spinner, note)
                     self.paint_launch(key)
                     card.connect('clicked', lambda _, a=app, k=key, n=name: self.launchapp(a, k, n))
-                    overlay = Gtk.Overlay()
-                    overlay.set_child(card)
                     remove = Gtk.Button(icon_name='list-remove-symbolic', halign=Gtk.Align.END, valign=Gtk.Align.START, tooltip_text=tr('Quitar ') + name + tr(' de GNOME'))
                     remove.add_css_class('flat')
                     remove.add_css_class('circular')
@@ -1382,7 +1674,7 @@ class Window(Adw.ApplicationWindow):
                     card.connect('clicked', lambda _, p=path, n=name: self.report(n, tr('WSM no permite registrar aplicaciones en esta ubicación. Puedes abrirla desde el escritorio de macOS.\n\n') + p))
                 else:
                     card.connect('clicked', lambda _, p=path, n=name: self.confirm(tr('Añadir ') + n, tr('WSM puede crear accesos en GNOME y abrir la aplicación.'), lambda: self.task(tr('Aplicaciones'), lambda: m.add(p, self.found))))
-                grid.insert(card, -1)
+                grid.insert(overlay, -1)
         paths_by_id = {i.lower(): p for i, n, p in catalog}
         draw(tr('Registradas en GNOME'), [(i, a.get_name(), paths_by_id.get(i.lower(), '')) for a, i in available.values()])
         pending = [item for item in catalog if item[0].lower() not in available]

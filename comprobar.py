@@ -134,6 +134,57 @@ with warnings.catch_warnings(), patch('gestor.worker',progress_worker), patch.ob
  for operation in (lambda:'OK',fail_task):
   w.task('Test',operation,check=False,finish=lambda out,err:results.append((out,err)))
  assert results==[('OK',None),(None,'Test failure')]
+# Desktop preferences are tested against an isolated synthetic catalog.
+from tempfile import TemporaryDirectory
+from escritorio import DesktopPreferences
+from gestor import GLib
+with TemporaryDirectory() as temp:
+ from pathlib import Path
+ base=Path(temp)
+ (base/'applications').mkdir()
+ (base/'applications/WSM.App.com.example.Favorite.desktop').write_text(
+     '[Desktop Entry]\nType=Application\nName=Favorite Test\nExec=/bin/true\n')
+ old_prefs,old_settings,old_found=w.desktop_prefs,w.desktop_settings,w.found
+ w.desktop_prefs=DesktopPreferences(dict(root='test',uuid='test',vm_uuid='test'),base/'prefs')
+ w.desktop_settings=w.desktop_prefs.load()
+ w.found=[('com.example.Favorite','Favorite Test','/Applications/Favorite.app'),
+          ('com.example.Other','Other','/Applications/Other.app')]
+ with patch.object(GLib,'get_user_data_dir',return_value=str(base)):
+  w.listapps()
+  w.favorite_buttons['com.example.favorite'].emit('clicked')
+  assert 'com.example.favorite' in w.desktop_prefs.load()['favorites']
+  assert 'com.example.favorite' in w.quick_buttons
+  w.favorites_filter.set_active(True)
+  assert 'com.example.other' not in w.favorite_buttons
+  w.favorite_buttons['com.example.favorite'].emit('clicked')
+  assert not w.quick_buttons
+  w.favorites_filter.set_active(False)
+ w.desktop_prefs,w.desktop_settings,w.found=old_prefs,old_settings,old_found
+ w.listapps()
+with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'configure') as configure:
+ w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120),'1920x1080')
+ assert w.profile_choice.get_sensitive()
+ w.profile_choice.set_selected(2)
+ assert (w.cpu.get_value_as_int(),w.ram.get_value_as_int())==(8,5)
+ assert w.res.get_selected()==0
+ configure.assert_not_called()
+ w.cpu.set_value(4)
+ assert w.profile_choice.get_selected()==0
+ w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120),'unsupported')
+ assert not w.profile_choice.get_sensitive() and not w.save.get_sensitive()
+# Check actionable assistant states without accessing a real guest.
+for target,kind,ssh,expected in [('ready','off','verified',True),('foreign','foreign','unchecked',False),
+                                ('mounted','owned','verified',False),('occupied','off','verified',False)]:
+ dlg=w.assistant_dialog(dict(dependencies=True,kind=kind,target=target,trust='registered',
+                             guest='running',ssh=ssh,forward='off'))
+ labels=[v.get_label() for v in descendants(dlg.get_content()) if isinstance(v,Gtk.Button)]
+ assert (tr('Conectar en solo lectura') in labels)==expected
+ assert (tr('Comprobar carpetas') in labels)==(kind=='owned')
+ dlg.destroy()
+from gestor import Adw
+clamps=[v for v in descendants(w.stack) if isinstance(v,Adw.Clamp)]
+assert any(c.get_maximum_size()==1480 for c in clamps)
+assert any(c.get_maximum_size()==940 for c in clamps)
 import idioma
 assert w.language.get_selected()==idioma.codes.index(idioma.choice)
 w.listapps()

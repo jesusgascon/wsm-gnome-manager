@@ -4,7 +4,9 @@
 
 ## English
 
-**2.5.3:** A real host reported that a complete legacy backup with additional configuration and version files was incorrectly rejected by 2.5.2. Regression fixtures reproduce the two VM backups and a separate GNOME backup, checking safe deletion in the temporary test directory only. Real-host deletion remains to be verified.
+**2.8.0:** New desktop features have offline fixtures and GTK smoke checks. Notification delivery, actual resource changes, file sharing assistant connectivity and 4K appearance require real-host validation. The 2.5.3 installation was confirmed on two Ubuntu computers; deletion of a legacy backup was confirmed on the home computer.
+
+**2.5.3:** A real host reported that a complete legacy backup with additional configuration and version files was incorrectly rejected by 2.5.2. Regression fixtures reproduce the two VM backups and a separate GNOME backup, checking safe deletion in the temporary test directory only. Real-host deletion of the legacy backup was subsequently confirmed on the home computer.
 
 **2.5.2:** Backup deletion has offline regression coverage and a synthetic GTK interaction test. No real backup has been removed as part of development; the first real-host deletion remains a manual check.
 
@@ -34,7 +36,9 @@ This remains an experimental manager for an existing authorized WSM installation
 
 ## Español
 
-**2.5.3:** En un equipo real, la 2.5.2 rechazó una copia completa antigua por contener también configuración y archivos de versión. Las pruebas reproducen las dos copias de VM y una copia independiente de GNOME; el borrado de prueba se realiza únicamente en un directorio temporal. Queda por probar el borrado en el equipo real.
+**2.8.0:** Las funciones de escritorio tienen pruebas sin conexión y comprobaciones GTK. Queda validar los avisos nativos, cambios reales de recursos, conexión del asistente y aspecto en 4K en un equipo real. Se confirmó la instalación 2.5.3 en dos equipos Ubuntu y el borrado de una copia antigua en el equipo de casa.
+
+**2.5.3:** En un equipo real, la 2.5.2 rechazó una copia completa antigua por contener también configuración y archivos de versión. Las pruebas reproducen las dos copias de VM y una copia independiente de GNOME; el borrado de prueba se realiza únicamente en un directorio temporal. Posteriormente se confirmó el borrado de la copia antigua en el equipo de casa.
 
 **2.5.2:** El borrado tiene pruebas automáticas sin conexión y una prueba GTK con selección simulada. No se ha eliminado ninguna copia real durante el desarrollo; queda la primera prueba en el equipo real.
 

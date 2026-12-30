@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.5.3 (experimental project).** Supports guarded deletion of complete legacy backups with WSM configuration and version notes. The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
+**Version 2.8.0 (experimental project).** Adds persistent favorites, desktop-friendly resource profiles, GNOME notifications, a safe file sharing assistant and a wider application catalog. The integrated update from 2.5.0 to 2.5.1 was completed successfully on Ubuntu 26.04, with the guest still running. See [validation and limitations](docs/VALIDATION.md).
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -24,9 +24,9 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 
 | Page | What you can do |
 | --- | --- |
-| Overview | Check guest state, host memory, disk space and QEMU usage. Switch between a windowed desktop, full screen and individual apps. |
-| Applications | Browse a cached catalog, search subfolders, optionally show system services and restore removed launchers. |
-| Settings | Choose the UI language and configure guest CPU, memory and resolution, and manage file sharing in both directions. |
+| Overview | Open favorite registered apps, check guest state, host memory, disk space and QEMU usage. Switch between a windowed desktop, full screen and individual apps. |
+| Applications | Browse a responsive cached catalog, star and filter favorites, search subfolders, optionally show system services and restore removed launchers. |
+| Settings | Choose the UI language, resource profiles and notifications; configure guest CPU, memory and resolution, and use the file sharing assistant in both directions. |
 | Backups | Copy an offline VM, check five hashes and two QCOW2 images, restore a trusted local copy or delete a selected backup after verifying another. |
 | Tools | Check and install manager updates, roll back, read diagnostics, open logs and compare upstream source revisions. |
 
@@ -68,6 +68,14 @@ The installer requires a mounted filesystem with a readable UUID, an executable 
 
 If a newly announced release is not displayed immediately, compare the installed version with [the published manifest](https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/update.json), wait briefly and choose **Check again**. A network failure is different from being up to date. Do not bypass validation or manually edit the version number. Documentation-only commits on `main` do not create an app update: the approved package and hashes remain unchanged.
 
+## Desktop experience (2.8.0)
+
+- **Favorites:** star a card in Applications, use the Favorites only filter, or launch favorites that already have a GNOME launcher from Overview. Removing a launcher does not delete the favorite; restore or register it explicitly from Applications. Favorites and notification preferences are stored per detected WSM installation, independently of the manager version.
+- **Performance profiles:** open Settings, read the resource limits from WSM, and choose Economy, Balanced or Maximum. These are CPU/RAM suggestions based on host CPU affinity, total RAM and WSM's reported limits. They reserve at least 4 GiB or a quarter of host RAM, whichever is greater, when possible. Available RAM changes with other workloads; check Overview before saving. Profiles leave resolution unchanged and require explicit **Save changes**. Saved VM settings apply on the next boot. These are not CPU power-management modes or GPU acceleration modes.
+- **GNOME notifications:** enable or disable in Settings. Explicit backups, restores, deletions, manual file connections/disconnections and manager installation/rollback generate generic completion/failure notifications without paths, filenames or private diagnostics. They require a running graphical notification service and optional `libnotify-bin`; in-app feedback remains available.
+- **File sharing assistant:** open Settings → Desktop experience → Open assistant. It checks WSM, dependencies, mount ownership, the local folder, SSH trust and the authenticated connection when possible. It offers context-specific actions (copy the installation command, register identity via the catalog, connect read-only, inspect folders and safely disconnect). It does not install dependencies, bypass SSH verification, grant macOS permissions, delete files or force unmounts. Ubuntu-to-macOS sharing still requires its separate explicit confirmation.
+- **Large screens:** the application catalog uses up to nine columns as space permits, with a wider responsive content area. Other pages use a moderate width to keep controls readable. GNOME controls logical size and HiDPI scaling; no forced desktop scaling is applied.
+
 ## Bidirectional file sharing
 
 ### Ubuntu → macOS
@@ -82,7 +90,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0 or 2.3.1 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Click **Connect**, then **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -132,7 +140,7 @@ Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Som
 
 ## Local files
 
-The manager stores versioned installations in `~/.local/share/wsm-gtk-<version>/`. The GNOME launcher is `${XDG_DATA_HOME:-$HOME/.local/share}/applications/wsm-mantenimiento-local.desktop`. Language preferences and SFTP mount state use XDG configuration and state directories; see the [Spanish guide](GUIA.md#archivos-locales-y-configuración). Keep profiles, SSH identities and logs private.
+The manager stores versioned installations in `~/.local/share/wsm-gtk-<version>/`. The GNOME launcher is `${XDG_DATA_HOME:-$HOME/.local/share}/applications/wsm-mantenimiento-local.desktop`. Language, desktop preferences and SFTP mount state use XDG configuration and state directories; see the [Spanish guide](GUIA.md#archivos-locales-y-configuración). Keep profiles, SSH identities and logs private.
 
 ## Manual recovery of the bootstrap installation
 

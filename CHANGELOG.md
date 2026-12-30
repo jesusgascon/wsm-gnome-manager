@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.8.0 · Desktop experience
+
+- Star applications, filter favorites and launch registered favorites from Overview. Persist favorites and notification settings per WSM installation.
+- Suggest economy, balanced and maximum CPU/RAM profiles using host resources and reported WSM limits, with explicit saving for the next boot.
+- Optional native GNOME completion/failure notifications for important operations, without private paths or filenames.
+- Add a non-destructive file sharing assistant with actionable checks and safe read-only connection.
+- Expand the responsive catalog to up to nine columns on wide displays; retain compact readable settings.
+- Preserve the existing updater and backup safeguards; add offline and GTK regression coverage for desktop features.
+
 ## 2.5.3 · Legacy backup compatibility
 
 - Recognize complete legacy VM backups containing the optional `config/`, `kernel.txt` and `version-wsm.txt` entries alongside `SHA256SUMS` and `wsm-default/`. The prior exact layout check incorrectly rejected these backups.

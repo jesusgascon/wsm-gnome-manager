@@ -1,0 +1,140 @@
+"""Offline desktop feature tests. No real preferences, VM or notifications."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from escritorio import (DesktopPreferences, resource_profiles, normalize,
+                        notification_command, sharing_check, MAX_FAVORITES)
+
+class Desktop(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.profile = dict(root='/wsm', uuid='disk', vm_uuid='vm')
+        self.prefs = DesktopPreferences(self.profile,self.directory)
+
+    def test_persistent_by_identity(self):
+        self.assertEqual(self.prefs.load()['favorites'],[])
+        self.prefs.toggle('Com.Apple.Finder')
+        self.assertEqual(DesktopPreferences(self.profile,self.directory).load()['favorites'],['com.apple.finder'])
+        other = DesktopPreferences(dict(self.profile,vm_uuid='other'),self.directory)
+        self.assertEqual(other.load()['favorites'],[])
+        self.prefs.toggle('COM.APPLE.FINDER')
+        self.assertEqual(self.prefs.load()['favorites'],[])
+        self.assertEqual(self.prefs.path.stat().st_mode & 0o777,0o600)
+
+    def test_preferences_preserve_notifications(self):
+        self.prefs.save(dict(favorites=['one'],notifications=False))
+        self.assertFalse(self.prefs.toggle('two')['notifications'])
+        self.assertEqual(self.prefs.load()['favorites'],['one','two'])
+
+    def test_symlink_refused(self):
+        outside = self.directory/'outside'
+        outside.write_text('keep')
+        self.prefs.path.symlink_to(outside)
+        self.assertEqual(self.prefs.load()['favorites'],[])
+        with self.assertRaises(RuntimeError):
+            self.prefs.toggle('finder')
+        self.assertEqual(outside.read_text(),'keep')
+
+    def test_invalid_favorites(self):
+        self.assertEqual(normalize({'favorites':['a','A',12,'bad\nname','b']})['favorites'],['a','b'])
+        with self.assertRaises(ValueError):
+            self.prefs.toggle('x\x00')
+        self.prefs.save({'favorites':[str(x) for x in range(MAX_FAVORITES)]})
+        with self.assertRaises(ValueError):
+            self.prefs.toggle('new')
+
+    def test_bad_preferences_safe_defaults(self):
+        self.prefs.path.write_text('{bad')
+        self.prefs.path.chmod(0o600)
+        self.assertEqual(self.prefs.load()['favorites'],[])
+        self.prefs.toggle('finder')
+        self.assertEqual(self.prefs.load()['favorites'],['finder'])
+
+    def test_insecure_preferences_refused(self):
+        self.prefs.save({'favorites':['finder']})
+        self.prefs.path.chmod(0o660)
+        self.assertEqual(self.prefs.load()['favorites'],[])
+        with self.assertRaises(RuntimeError):
+            self.prefs.toggle('music')
+
+    def test_profiles_office_home_and_low_memory(self):
+        office=resource_profiles(16,12*1024,16,14848)
+        home=resource_profiles(16,32*1024,16,45*1024)
+        self.assertEqual(office['eco'],(4,4))
+        self.assertEqual(office['balanced'],(8,5))
+        self.assertEqual(office['maximum'],(14,9))
+        self.assertEqual(home['balanced'],(8,18))
+        self.assertEqual(home['maximum'],(14,31))
+        self.assertEqual(resource_profiles(8,4096,4,7168),{})
+        for limits in (office,home):
+            self.assertLessEqual(limits['eco'][0],limits['balanced'][0])
+            self.assertLessEqual(limits['balanced'][1],limits['maximum'][1])
+
+    def test_profiles_api_limits(self):
+        for result in resource_profiles(3,5500,32,64*1024).values():
+            self.assertLessEqual(result[0],3)
+            self.assertLessEqual(result[1],5)
+        with self.assertRaises(ValueError):
+            resource_profiles('8',8192,8,16384)
+
+    def test_notification_arguments_and_missing_dependency(self):
+        with patch('escritorio.shutil.which',return_value='/usr/bin/notify-send'):
+            args = notification_command('title','message',Path('/tmp/icon.png'))
+            self.assertEqual(args[-3:],['--','title','message'])
+        with patch('escritorio.shutil.which',return_value=None):
+            self.assertIsNone(notification_command('x','y','z'))
+
+    def reverse(self, kind='off',trusted=True,available=True):
+        reverse=Mock()
+        reverse.target=self.directory/'Mac'
+        reverse.status.return_value=dict(kind=kind,available=available,trusted=trusted,trust_present=trusted)
+        reverse.running.return_value={'running':True}
+        reverse.endpoint.return_value=(2222,self.directory/'key')
+        return reverse
+
+    def test_assistant_ready_no_mutations(self):
+        reverse=self.reverse()
+        info=sharing_check(reverse,lambda:True)
+        self.assertEqual((info['target'],info['ssh'],info['forward']),('ready','verified','on'))
+        reverse.pins.assert_called_once()
+        reverse.connect.assert_not_called()
+        reverse.disconnect.assert_not_called()
+        reverse.save_preferences.assert_not_called()
+
+    def test_assistant_missing_trust_never_ssh(self):
+        reverse=self.reverse(trusted=False)
+        info=sharing_check(reverse,lambda:False)
+        self.assertEqual((info['trust'],info['ssh']),('missing','unchecked'))
+        reverse.endpoint.assert_not_called()
+
+    def test_assistant_foreign_never_ssh(self):
+        reverse=self.reverse(kind='foreign')
+        self.assertEqual(sharing_check(reverse,lambda:False)['target'],'foreign')
+        reverse.endpoint.assert_not_called()
+        reverse.disconnect.assert_not_called()
+
+    def test_assistant_protects_existing_paths(self):
+        reverse=self.reverse()
+        reverse.target.mkdir()
+        (reverse.target/'important').write_text('keep')
+        self.assertEqual(sharing_check(reverse,lambda:False)['target'],'occupied')
+        self.assertEqual((reverse.target/'important').read_text(),'keep')
+        reverse.connect.assert_not_called()
+
+    def test_assistant_symlink_and_ssh_failure(self):
+        reverse=self.reverse()
+        reverse.target.symlink_to(self.directory,target_is_directory=True)
+        reverse.pins.side_effect=RuntimeError('mismatch')
+        info=sharing_check(reverse,lambda:False)
+        self.assertEqual((info['target'],info['ssh']),('unsafe','failed'))
+        reverse.connect.assert_not_called()
+
+    def test_assistant_offline_and_missing_deps(self):
+        reverse=self.reverse(available=False)
+        reverse.running.return_value={}
+        info=sharing_check(reverse,lambda:False)
+        self.assertEqual(info['guest'],'offline')
+        reverse.endpoint.assert_not_called()
