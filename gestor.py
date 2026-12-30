@@ -5,7 +5,7 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gtk, Gio, GLib
 gi.require_version('Gdk', '4.0')
-from gi.repository import Gdk, Pango
+from gi.repository import Gdk, Pango, GObject
 try:
     gi.require_version('GioUnix', '2.0')
     from gi.repository import GioUnix
@@ -249,6 +249,9 @@ class Window(Adw.ApplicationWindow):
         prefs.append(self.save)
         prefs.append(button(tr('Leer ajustes guardados'), self.reload_resources))
         prefs.append(label(tr('No es necesario arrancar macOS para guardar los recursos. El servicio WSM debe estar disponible.'), 'dim-label'))
+        self.display_test = button(tr('Seleccionar 1080p'), lambda: self.res.set_selected(self.sizes.index('1920x1080')))
+        self.res.bind_property('sensitive', self.display_test, 'sensitive', GObject.BindingFlags.SYNC_CREATE)
+        row(g, tr('Modo apps'), tr('Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.'), self.display_test)
         self.disable_resources()
         b = self.page(tr('Copias'), icon='document-save-symbolic')
         b.append(label(tr('Copias de seguridad'), 'title-1'))

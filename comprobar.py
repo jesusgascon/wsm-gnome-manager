@@ -307,7 +307,11 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  assert w.profile_choice.get_selected()==3 and not w.save.get_sensitive()
  w.res.set_selected(1)
  assert w.save.get_sensitive()
- w.res.set_selected(0)
+ with patch.object(m,'configure') as configure:
+  assert w.display_test.get_sensitive()
+  w.display_test.emit('clicked')
+  configure.assert_not_called()
+  assert w.current_resources()==w.resource_baseline
  assert not w.save.get_sensitive()
  w.cpu.set_value(maximum[0]-1)
  assert w.profile_choice.get_selected()==0
@@ -325,7 +329,7 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  with patch('gestor.worker',read_worker):
   Window.readcfg(w)
   assert not w.save.get_sensitive() and not w.ram.get_sensitive()
-  assert w.resource_service.get_sensitive()
+  assert w.resource_service.get_sensitive() and not w.display_test.get_sensitive()
  def online_worker(fn,done):
   done((dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'1920x1080'),None)
  with patch('gestor.worker',online_worker):
