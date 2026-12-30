@@ -1,0 +1,43 @@
+# Arquitectura y decisiones de diseño
+Base 2.9.0. Esta guía describe el código en el momento del corte; inspeccionar fuentes antes de cambiar.
+
+## Capas y archivos
+| Archivo | Responsabilidad |
+|---|---|
+| gestor.py | Interfaz GTK4/Libadwaita: Window, seis secciones, acciones y workers, estados de UI, diálogos, notificaciones, error y actualizaciones. |
+| motor.py | Integración con WSM, API HTTP local, detección de estado, configuración de recursos, acciones VM, catálogo, copias, validación e integridad, compactación y diagnóstico. |
+| equipo.py | Descubrimiento seguro de instalaciones, volumen y perfil; evitar instalaciones múltiples ambiguas. |
+| archivos.py | SFTP inverso, confianza SSH, seguridad de rutas y montaje rclone/FUSE; diagnóstico, estado, permisos y desmontaje no forzado. |
+| escritorio.py | Preferencias de escritorio por perfil WSM, favoritas, propuestas y correspondencia de CPU/RAM, frecuencia de avisos y asistente. |
+| actualizaciones.py | Canal estable, manifest, descarga/validación/instalación/switch de lanzador, versiones compatibles, UpdateMonitor. |
+| idioma.py / en.json | Idioma e internacionalización (ES base, traducción EN). Añadir textos a ambos. |
+| instalar.sh | Instalación por usuario, detección, smoke, versiones previas, reactivación y reversión. |
+| make_channel.py | Generación del manifiesto aprobado; no genera una firma independiente. |
+| comprobar.py / check-gtk.sh | Pruebas GTK aisladas de visualización/acciones y lanzamiento. |
+| test_*.py | Unitarias/regresión, fixtures temporales y una prueba real de qcow2 desechable. |
+| README.md / GUIA.md / SECURITY.md / CHANGELOG.md / docs/VALIDATION.md | Documentación de usuario, límites, seguridad, cambios y alcance de validación. |
+| .github/workflows/checks.yml | CI Ubuntu 24.04, preparación de dependencias, cuatro umasks, smoke GTK. |
+
+## Separación de tres componentes
+1. Nuestro gestor GNOME: este repositorio independiente, no contiene hipervisor ni imagen macOS.
+2. WSM Linux-port (https://github.com/kekurttel/WSM/tree/linux-port): integración original, runtime, binario wsm, wsmd, API loopback 127.0.0.1:17421 y VM wsm-default. Desarrollado contra WSM 0.2.9; revisar compatibilidad antes de asumir APIs.
+3. reims-vgpu (https://github.com/steelbrain/reims-vgpu) y QEMU: renderizado/ejecución. No actualizar estos proyectos mediante update.json del gestor.
+
+Instalación normal: carpeta versionada ~/.local/share/wsm-gtk-VERSION, lanzador local wsm-mantenimiento-local.desktop y perfil local. La instalación de WSM puede encontrarse en home, en un volumen local externo o ruta explícita WSM_ROOT. No fijar ruta ni usuario; validar volumen, UUID y rutas por máquina.
+
+## Configuración
+La API de recursos y display se consulta mientras el servicio WSM está disponible, aunque macOS esté apagado. Cambios CPU/RAM/resolución aplican al siguiente arranque; el gestor verifica guardado y no inicia macOS de forma implícita. Los perfiles son propuestas calculadas sobre capacidad y límites WSM, reservando recursos para Ubuntu; no controlan el governor ni la GPU. El valor real guardado es la fuente de verdad: si coincide con el perfil seleccionado, recordar la selección por instalación; si hay discrepancia, mostrar personalizado. Los widgets tienen baseline, cambios pendientes y confirmación de descarte. Modificar preferencias de avisos o favorita no debe alterar CPU/RAM.
+
+## Archivos compartidos
+Ubuntu → macOS: recurso ~/Linux visto desde Finder, política WSM de compartición. macOS → Ubuntu: ~/Mac, rclone SFTP sobre SSH loopback de la VM, carpetas Desktop, Documents, Downloads, Movies, Music, Pictures. Solo lectura por defecto; escritura requiere consentimiento. Conectar no activa automáticamente compartir Ubuntu. Conexión automática solo lectura y solo mientras el gestor está abierto. La identificación por mountinfo distingue propio/ajeno/apilado, se comprueba estado real y no se fuerza desmontaje. No confundir filtros de cliente con aislamiento de servidor. Registrar identidad SSH desde catálogo autenticado, no omitir verificación ni aceptar nuevo host key por timeout.
+
+## Copias y disco
+Las copias de VM completas contienen 5 archivos (disk.qcow2, opencore.qcow2, vm.toml, OVMF_CODE.fd, OVMF_VARS.fd), un SHA256SUMS y wsm-default/. Algunas antiguas contienen auxiliares conocidos. No incluir copia GNOME como VM. Verificar los hashes y las dos imágenes con QEMU. No borrar la última copia, comprobar otra copia válida y volumen, no operar ante enlaces, montajes anidados o disco dependiente. Mantener una copia independiente en otro soporte en operaciones de riesgo.
+
+Compactación 2.9.0: offline (macOS y servicio WSM detenidos), FS local compatible, guard de identidad del disco y busy fuser, rechazo snapshots/backing/data-file/encryption/bitmaps/estado no válido, qemu-img info/measure, suficiente espacio para staging + 2GiB, copia verificada y lock. qemu-img check original, convert sparse, check nuevo, compare, capacidad virtual igual, intercambio atómico renameat2 RENAME_EXCHANGE después de fsync; el original se conserva hasta comprobar durabilidad. Si no hay ahorro, mantener el original; interrupción puede dejar .compactando-* para inspección. No prometer recuperar bloques que APFS no haya puesto a cero, ni igualdad entre bloques de archivo liberados y espacio físico real en FS CoW. No arrancar WSM desde herramientas externas durante esta operación; el lock del gestor no controla todos los programas del host.
+
+## Actualizador y lanzamiento
+Canal fijo https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/update.json. El actualizador descarga ZIP por SHA de código, comprueba los ficheros permitidos y hashes, tests y smoke GTK, después cambia el lanzador atómicamente. No usa sudo, no actualiza WSM/macOS, conserva versiones compatibles, no cambia con ~/Mac activo o launcher modificado. Checksums y código comparten origen de confianza: no equivalen a firma independiente. Comprobación automática solo mientras gestor abierto y con frecuencia elegida; aviso no instala.
+
+## Upstream: fondo de escritorio
+Hallazgo de análisis: https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp crea y aplica ~/Library/Application Support/WSM/backdrop.png por NSWorkspace para facilitar el recorte de ventanas. El reporter puede reaplicarlo aun en escritorio. La estrategia duradera necesita aplicar solo en modo apps, conservar/restaurar fondo y respetar varios espacios/pantallas. No está corregido en 2.9.0.
