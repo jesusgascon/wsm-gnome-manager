@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "version": "2.9.2",
-  "commit": "8edae318413f70f7b3ba6f6675dd10cf04663816",
+  "version": "2.9.3",
+  "commit": "7b4d4b3e5cd1db60ca4f6342df112d2d6dc4e748",
   "files": {
-    "CHANGELOG.md": "3b1ee5bfe37603ed14b94d996b7dffa44b5d05ba0e8147a79b39daf1489aa01b",
+    "CHANGELOG.md": "79f8069ef92d8800a28ed3b913876c01724e56fe1da128a111de358c8921cb81",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "2c25759353922d3e7c1479b9022e705843a0b15963b20aad985c9b2a7393074c",
+    "GUIA.md": "29ec2bd6372967f41dc52b525583500bd0c6d4625ff77f0c98bd53cf3732b26b",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "cc081eb7e64966583b6d667e782b608b094680f9c5b13ff673e12a4c60f699ef",
+    "README.md": "af05081888de9d33e950c79d48b3469739251c0f383d04a54beb7c7f7eeefa4d",
     "SECURITY.md": "08ba25ca90c8a44674d25f09a0be58d6284ad792b138f9dc79fd8cecd7665363",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "68c86800a71a0dfbb8a37521e4006e61c246143579bb5e72057655d797c1f343",
+    "actualizaciones.py": "425b34687e6f29e7a73ba63d26183f8115041563232c77255d7c2326a34e028b",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "938b4796d0252365797212d0618f109d8e1cd95cfe8222fcb6446e7b9f6edd6a",
+    "comprobar.py": "57d488a5b2fa8fcc5c1f3f764a4f34f129f07279230276ac8cfb029f7158e0e5",
     "docs/VALIDATION.md": "280fbc96051460af1b9872ac3d04c2c18fd91d6910537bab902befc78f148394",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
@@ -24,20 +24,20 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "87d0ed8f595aafe72f9ea9a5b45a0b4f9a50a5b44551806483bad90761857b44",
+    "en.json": "3e7cd387c7f7d19a55790b700c5c87499e8a2b1fd96d8cc8838808ea1f6cf40a",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
-    "escritorio.py": "7903bb5e3d9d64a3a8e11dbaed71ac9d20f185d644d9bb8c3dc001a9a14e1c98",
-    "gestor.py": "6cca18b71d2fe4637561e2a0a0f33819fd540dd812e881aa074a2629d5c2c9c1",
+    "escritorio.py": "0fae0499da11a6758747b3121b623283a194eba6609fc6984b41a53bbf112a41",
+    "gestor.py": "17fee742949e0dbf945e8a3dd90f1c2c67889850692cf88d861c1e6ae0af9e9c",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "c329fef3d994f42b605086ca5710e946abdfdb5119fec3242ffa928a79cb78d9",
+    "instalar.sh": "578b6d9e4c2db634ec0f1e6be67fe21bc9a6af1caf091032865c0b87e369b7f5",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
-    "motor.py": "df999c803f6c9225b136c50d4169d403d6ddec5e0e4d4bef3d3f9815230f11b6",
+    "motor.py": "840797cd88a46c1b296a705161606738c2ed5ac471c46f8c158a2992e8cb5644",
     "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
     "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
     "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
     "test_escritorio.py": "16c4cea9e7c160400b5b0cd96bd25d00195a966848c29402a70fbd83ae9e83b7",
-    "test_manager.py": "b55130a283ddb8ea8c6d0261888c346e1875e3cfe6445ca45584917d097d7283"
+    "test_manager.py": "b81f281af5d4cc103769cf1907f452bb478ffc7b238933920420a524a12c49df"
   },
   "install": [
     "CHANGELOG.md",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Resumen y Copias agrupan las rutas en tarjetas. Copia la ruta completa o abre directamente la carpeta de la copia seleccionada.",
-    "en": "Overview and Backups group paths in cards. Copy the full path or open the selected backup folder directly."
+    "es": "Resumen indica el modo de arranque y separa Reiniciar y Apagar. El lápiz permite mover el directorio de copias dentro del mismo volumen.",
+    "en": "Overview shows the launch mode and separates restart and shutdown. Use the pencil to move the backup directory on the same volume."
   }
 }
