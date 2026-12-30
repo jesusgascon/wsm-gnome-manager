@@ -49,3 +49,9 @@ P4 — reducción de disco: independiente de compactación y ampliación. Debe e
 
 ## Actualización del estado
 Al cerrar una tarea, escribir fecha, rama/commit, decisión, prueba y resultado (incluidas limitaciones), y pendiente siguiente. No duplicar el changelog: vincularlo. Si pasa CI pero no hay prueba real, etiquetar CI OK / prueba real pendiente.
+
+## 2.9.1 — PR #2
+
+El mantenedor confirmó en 2.9.0 restauración y arranque posterior en casa. Compactación sin ahorro con el original conservado. La revisión inicial del PR pasó [CI #35](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/52856806946) con 136 pruebas por umask, QCOW2 desechable y GTK. Probar la actualización desde 2.9.0 en casa y oficina.
+
+El [port Linux](https://github.com/kekurttel/WSM/tree/linux-port) documenta zonas ocultas en blanco. Traer la ventana al frente y distinguirlas de un fallo general de recorte. Las incidencias [188](https://github.com/mxhm11cr/WSM/issues/188) y [248](https://github.com/mxhm11cr/WSM/issues/248) del proyecto original no acreditan una solución en Linux. Comparar resolución inicial y alta, escalado GNOME constante y arranque directo de WSM. La selección de 1080p solo prepara el ajuste de WSM. No modifica las preferencias internas de macOS. Pendiente reproducción real.

@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.0, proyecto experimental.** Añade compactación QCOW2 sin conexión con copia verificada, informe de espacio, perfiles de rendimiento persistentes, guardado solo con cambios y filtros de aplicaciones más equilibrados. Se confirmó la actualización integrada de 2.8.0 a 2.8.1 y la notificación nativa de prueba en Ubuntu 26.04. Consulta la [validación y sus límites](docs/VALIDATION.md#español).
+**Versión 2.9.1, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -157,6 +157,8 @@ Capturas reales de Ubuntu 26.04 con el gestor 2.5.1, realizadas el 29 de diciemb
 
 ## Copias y recuperación
 
+Resumen y Copias distinguen la ruta de la máquina activa (`runtime/reims-ctl/vms/wsm-default`), su disco `disk.qcow2` y la carpeta `backups`. Restaurar conserva la copia elegida, intercambia la máquina activa y guarda la sustituida en `Anterior-fecha-hora`. Verifica esta última antes de confiar en ella como copia independiente. Durante las operaciones se muestra el tiempo transcurrido; el porcentaje y la estimación corresponden a la fase medible (SHA-256 de cada archivo, conversión y comparación QEMU), no al total. Se mantiene la animación cuando GNU cp o QEMU no informan del progreso. Durante la copia se muestra también la asignación física observada en el QCOW2 de destino, sin convertirla en un porcentaje. No se estiman tiempos sin datos.
+
 Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac hasta terminar. En Copias, crea una copia, espera a la verificación y conserva otra fuera del equipo. Se necesita el tamaño lógico de los archivos más 5 GiB libres. Las copias nuevas creadas por el gestor guardan en `backups` de WSM el directorio de la máquina virtual, sin incluir la configuración global, claves SSH, lanzadores ni instaladores. Las copias manuales antiguas pueden incluir archivos auxiliares de configuración.
 
 **Verificar** comprueba las sumas SHA-256 de `disk.qcow2`, `opencore.qcow2`, `vm.toml` y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y compatibilidad con `renameat2`. La máquina anterior se conserva en `Anterior-*`. Si aparece un error, conserva las carpetas temporales y revisa el mensaje antes de repetir.
@@ -252,3 +254,9 @@ WSM original: guardar la selección al pasar a modo apps, usar el fondo liso
 solo en ese modo y restaurar el fondo al volver al escritorio, teniendo en
 cuenta fondos dinámicos y Spaces. No se modifica la base de datos de fondos
 ni se parchea ni recompila WSM desde este gestor.
+
+### Incidencia pendiente: resolución y modo apps
+
+Si después de cambiar la resolución dentro de macOS las ventanas individuales aparecen blancas o recortadas, vuelve a la última resolución que funcionaba en el modo escritorio, apaga macOS y el servicio WSM completamente y prueba modo apps. Si es posible, prueba también el comando upstream `scripts/mac.sh apps` desde la instalación detectada para separar nuestro gestor del motor de ventanas. No cambies la configuración automáticamente ni fuerces el apagado. El [window streamer de WSM](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp) combina dimensiones del framebuffer y de NSScreen para recortar las ventanas; una desincronización de geometría es una hipótesis pendiente de reproducir. Anota resolución anterior/nueva, escalado GNOME, revisión del upstream y resultado tras apagado completo.
+
+Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.

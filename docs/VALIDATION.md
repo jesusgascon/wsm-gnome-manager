@@ -85,3 +85,9 @@ El gestor sigue siendo experimental y requiere una instalación WSM existente cu
 - Buscar actualizaciones del gestor, leer las novedades, desconectar `~/Mac` e instalar. Verificar la versión del lanzador y que el estado de macOS no haya cambiado.
 - Para probar la reversión de forma planificada, desconectar `~/Mac`, seleccionar una versión anterior compatible, verificar el lanzador y actualizar de nuevo. No restaurar la máquina virtual para revertir el gestor.
 - Probar la verificación y restauración de copias únicamente con la máquina detenida, una copia de confianza y espacio suficiente.
+
+## Development candidate / Candidato local (30/12/2026)
+
+Maintainer-reported home validation of 2.9.0: backup restoration followed by successful macOS startup; compact operation reported no savings (128 GiB virtual, 28.31 GiB allocated before and after), with the original retained. No independent host logs or checksums reviewed. Offline candidate checks: 136 tests per umask (135 passed, real-QCOW2 test skipped because qemu-utils is unavailable). GTK smoke and real app-mode resolution reproduction are pending. Initial PR CI subsequently passed all four suites including QCOW2 and GTK smoke.
+
+Validación comunicada por el mantenedor en casa de 2.9.0: restauración seguida de arranque correcto de macOS; compactación sin ahorro (128 GiB virtuales, 28,31 GiB ocupados antes y después), conservando el original. No se han revisado logs ni hashes independientes del anfitrión. Candidato local: 136 pruebas por umask (135 correctas, prueba QCOW2 real omitida por falta de qemu-utils), smoke GTK y reproducción real de resolución en modo apps pendientes. La CI inicial del PR superó después las cuatro series, QCOW2 y GTK.

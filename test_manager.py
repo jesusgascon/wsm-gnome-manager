@@ -72,6 +72,77 @@ class Manager(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.verify(self.root/'missing')
 
+class OperationFeedback(unittest.TestCase):
+    setUp = Manager.setUp
+
+    def test_hash_progress_matches_original(self):
+        path = self.root/'hash'
+        path.write_bytes(b'a' * (9*2**20))
+        progress = []
+        self.assertEqual(self.m.sha(path, progress.append), self.m.sha(path))
+        self.assertEqual(progress[-1], 1)
+        self.assertEqual(progress, sorted(progress))
+        self.assertGreater(len(progress), 1)
+
+    def test_qemu_progress_parser(self):
+        self.assertIsNone(self.m.qemu_progress(b'checking'))
+        self.assertEqual(self.m.qemu_progress(b' (4.50/100%)\r (80.00/100%)\r'), .8)
+        self.assertEqual(self.m.qemu_progress(b'(100.00/100%)'), 1)
+
+    def test_stream_progress_and_error(self):
+        import sys
+        values = []
+        self.m.run(sys.executable, '-c',
+                   "import time; print('(20.00/100%)',flush=True);time.sleep(.4);print('(100.00/100%)',flush=True)",
+                   progress=values.append)
+        self.assertEqual(values, [.2, 1])
+        with self.assertRaisesRegex(RuntimeError,'failed'):
+            self.m.run(sys.executable,'-c',"raise SystemExit('failed')",progress=values.append)
+        with self.assertRaises(self.m.sp.TimeoutExpired):
+            self.m.run(sys.executable,'-c','import time; time.sleep(3)',timeout=.1,progress=values.append)
+
+    def test_copy_reports_destination_allocation(self):
+        import shutil
+        if not shutil.which('cp'):
+            self.skipTest('GNU cp unavailable')
+        src, dst = self.root/'src', self.root/'dst'
+        src.mkdir()
+        (src/'disk.qcow2').write_bytes(b'data' * 1024)
+        events=[]
+        with patch.object(self.m.shutil,'disk_usage',return_value=type('Usage',(),{'free':20*2**30})()):
+            self.m.copy(src,dst,lambda *event: events.append(event))
+        self.assertEqual((dst/'disk.qcow2').read_bytes(),(src/'disk.qcow2').read_bytes())
+        self.assertTrue(events)
+        self.assertTrue(all(len(event)==1 for event in events))
+
+    def test_restore_keeps_selected_and_previous(self):
+        import shutil
+        vm, back = self.root/'vm', self.root/'backups'
+        vm.mkdir()
+        selected = back/'Tahoe-20261229-224758'
+        (selected/'wsm-default').mkdir(parents=True)
+        for name in self.m.files:
+            (vm/name).write_bytes(b'current')
+            (selected/'wsm-default'/name).write_bytes(b'restored')
+        (selected/'SHA256SUMS').write_text(''.join(
+            self.m.sha(selected/'wsm-default'/n)+'  '+n+'\n' for n in self.m.files))
+        events=[]
+        def fake_run(*args, **kwargs):
+            return '{"format":"qcow2"}' if args[1]=='info' else ''
+        with patch.object(self.m,'vm',vm), patch.object(self.m,'back',back), \
+                patch.object(self.m,'offline'), patch.object(self.m,'check'), \
+                patch.object(self.m,'run',side_effect=fake_run), \
+                patch.object(self.m,'copy',side_effect=lambda src,dst,progress: shutil.copytree(src,dst)):
+            self.m.restore(selected,lambda *event: events.append(event))
+            previous, = list(back.glob('Anterior-*'))
+            self.m.verify(previous)
+            self.m.verify(selected)
+            for name in self.m.files:
+                self.assertEqual((vm/name).read_bytes(),b'restored')
+                self.assertEqual((selected/'wsm-default'/name).read_bytes(),b'restored')
+                self.assertEqual((previous/'wsm-default'/name).read_bytes(),b'current')
+            self.assertTrue(any(len(event)==2 for event in events))
+
 class Resources(unittest.TestCase):
     setUp = Manager.setUp
 
@@ -640,6 +711,8 @@ class DiskCompaction(unittest.TestCase):
         # storage headroom avoid any host/VM dependence.
         # Use Popen directly, which is not patched by the fuser fixture.
         def qemu(*args,timeout=60,**kwargs):
+            if kwargs.get('progress') is not None:
+                return self.m.run_progress(args,timeout,(0,),kwargs['progress'])
             with subprocess.Popen([str(x) for x in args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as p:
                 out,_=p.communicate(timeout=timeout)
                 if p.returncode: raise RuntimeError(out)
