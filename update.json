@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "version": "2.9.3",
-  "commit": "7b4d4b3e5cd1db60ca4f6342df112d2d6dc4e748",
+  "version": "2.9.4",
+  "commit": "9a18a778f0469d62f4d4e9e3a13dd3a7fc2182bf",
   "files": {
-    "CHANGELOG.md": "79f8069ef92d8800a28ed3b913876c01724e56fe1da128a111de358c8921cb81",
+    "CHANGELOG.md": "90af9278c95e14cf14ede7544f9a3894f3c4eddb35d726403b7f65b01f7d3e53",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "29ec2bd6372967f41dc52b525583500bd0c6d4625ff77f0c98bd53cf3732b26b",
+    "GUIA.md": "d697a32b1165242b70f5321027c4c0499050b8b2dea3dfdd1cbb06781ed2e9f1",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "af05081888de9d33e950c79d48b3469739251c0f383d04a54beb7c7f7eeefa4d",
+    "README.md": "8726969399978fabeb24ff1240cca9bfdac699f870d687681d12241cd7725ae6",
     "SECURITY.md": "08ba25ca90c8a44674d25f09a0be58d6284ad792b138f9dc79fd8cecd7665363",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "425b34687e6f29e7a73ba63d26183f8115041563232c77255d7c2326a34e028b",
+    "actualizaciones.py": "6dff93bc789092a80a94d1665c9fb149e51939ac0c579a3da2a8930e4b74ee6f",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "57d488a5b2fa8fcc5c1f3f764a4f34f129f07279230276ac8cfb029f7158e0e5",
+    "comprobar.py": "f09f11e85fd01484b6414cfa2e572f226e94ef60d380ccd3173fa2311b608696",
     "docs/VALIDATION.md": "280fbc96051460af1b9872ac3d04c2c18fd91d6910537bab902befc78f148394",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
@@ -27,10 +27,10 @@
     "en.json": "3e7cd387c7f7d19a55790b700c5c87499e8a2b1fd96d8cc8838808ea1f6cf40a",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
     "escritorio.py": "0fae0499da11a6758747b3121b623283a194eba6609fc6984b41a53bbf112a41",
-    "gestor.py": "17fee742949e0dbf945e8a3dd90f1c2c67889850692cf88d861c1e6ae0af9e9c",
+    "gestor.py": "c22ae9b1c812f6485598ba912d3818eec3cbdbc80ca63377f206ed3adaa05b3f",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "578b6d9e4c2db634ec0f1e6be67fe21bc9a6af1caf091032865c0b87e369b7f5",
+    "instalar.sh": "6289ef0bed59e1d5d32ee8007cbca44c193c226c0a2a12e196b9b98d879f94d4",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
     "motor.py": "840797cd88a46c1b296a705161606738c2ed5ac471c46f8c158a2992e8cb5644",
     "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Resumen indica el modo de arranque y separa Reiniciar y Apagar. El lápiz permite mover el directorio de copias dentro del mismo volumen.",
-    "en": "Overview shows the launch mode and separates restart and shutdown. Use the pencil to move the backup directory on the same volume."
+    "es": "Resumen incorpora el título Modo de arranque sobre los tres botones de inicio.",
+    "en": "Overview adds a Boot mode heading above the three launch buttons."
   }
 }
