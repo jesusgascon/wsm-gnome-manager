@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "version": "2.9.1",
-  "commit": "8fe90aa4473db2434ff48bd10b2b46d184a5508b",
+  "version": "2.9.2",
+  "commit": "8edae318413f70f7b3ba6f6675dd10cf04663816",
   "files": {
-    "CHANGELOG.md": "c14162e5a8fd41eedfa0c7199ff2e9afab4fe5783dcfed9669a4d17604b78a9b",
+    "CHANGELOG.md": "3b1ee5bfe37603ed14b94d996b7dffa44b5d05ba0e8147a79b39daf1489aa01b",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "4a3913d107d95c562843cd2d9bc7594666a4a1792f3ae18cdf93fd117ce36314",
+    "GUIA.md": "2c25759353922d3e7c1479b9022e705843a0b15963b20aad985c9b2a7393074c",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "235c3a8ef3b0a0772153a1fa5f3d83bf92589249ebbe053cbad347a41d20744c",
+    "README.md": "cc081eb7e64966583b6d667e782b608b094680f9c5b13ff673e12a4c60f699ef",
     "SECURITY.md": "08ba25ca90c8a44674d25f09a0be58d6284ad792b138f9dc79fd8cecd7665363",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "62b9648b0ea3f27ab88858e90a949c7eda09c66397177c84bcf9c4a2080ab018",
+    "actualizaciones.py": "68c86800a71a0dfbb8a37521e4006e61c246143579bb5e72057655d797c1f343",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "62a57eb39da3dc6cc577b657a26d7b648cfbd38f1bc6fc01f5adee2f7e4de031",
+    "comprobar.py": "938b4796d0252365797212d0618f109d8e1cd95cfe8222fcb6446e7b9f6edd6a",
     "docs/VALIDATION.md": "280fbc96051460af1b9872ac3d04c2c18fd91d6910537bab902befc78f148394",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
@@ -24,13 +24,13 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "380ea26301afc1181d595f56cf36805383a0bfcbc63b61288b1e9744cff8c095",
+    "en.json": "87d0ed8f595aafe72f9ea9a5b45a0b4f9a50a5b44551806483bad90761857b44",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
     "escritorio.py": "7903bb5e3d9d64a3a8e11dbaed71ac9d20f185d644d9bb8c3dc001a9a14e1c98",
-    "gestor.py": "5cafb8dc04fa7452dcbecc05cd80d040fef3a28bb1d9873c6b5d2b747a77b3af",
+    "gestor.py": "6cca18b71d2fe4637561e2a0a0f33819fd540dd812e881aa074a2629d5c2c9c1",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "4fc47127557ee5fcbe2cfc84d4bd3519c76899f1eaa2b85bdcf61beafe50efa4",
+    "instalar.sh": "c329fef3d994f42b605086ca5710e946abdfdb5119fec3242ffa928a79cb78d9",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
     "motor.py": "df999c803f6c9225b136c50d4169d403d6ddec5e0e4d4bef3d3f9815230f11b6",
     "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Rutas del disco activo y copias de recuperación, progreso por fase, resultado de compactación, menú agrupado y ayuda local. Prueba opcional a 1080p para modo apps. El fallo gráfico sigue en investigación.",
-    "en": "Active disk paths, recovery backups, phase progress, compaction details, grouped navigation and local help. Optional 1080p test for app mode. Rendering issue still under investigation."
+    "es": "Resumen y Copias agrupan las rutas en tarjetas. Copia la ruta completa o abre directamente la carpeta de la copia seleccionada.",
+    "en": "Overview and Backups group paths in cards. Copy the full path or open the selected backup folder directly."
   }
 }
