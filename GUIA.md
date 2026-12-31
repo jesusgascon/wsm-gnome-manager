@@ -6,11 +6,22 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.8, proyecto experimental.** El gestor conserva la copia seleccionada, muestra el progreso de la verificación final y bloquea el arranque si queda una restauración pendiente.
+**Versión 2.9.9, proyecto experimental.** El gestor conserva la copia seleccionada, muestra el progreso de la verificación final y bloquea el arranque si queda una restauración pendiente.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
 ## Arranque y dispositivos USB
+
+### Cambios en 2.9.9
+
+Tras actualizar WSM, comprueba la compatibilidad local en Herramientas. El gestor mantiene intactos WSM y Reims.
+
+- Si no ves la barra lateral, pulsa **Secciones** a la izquierda de la cabecera. Los recursos están al principio de **Configuración**. Una resolución compatible ya guardada se conserva al editar solo CPU o RAM.
+- En **Herramientas → Compatibilidad**, consulta el gestor, GTK, Libadwaita, el kernel, los metadatos de fuentes locales y tres respuestas de la API. «Sin comprobar» puede indicar que falta el árbol de fuentes, el servicio o un campo. Compara los binarios por separado. El diagnóstico no instala software.
+- Si falta una aplicación, desactiva **Solo favoritas**, borra la búsqueda, comprueba los servicios del sistema y actualiza el catálogo con macOS listo. El escaneo por SSH, el registro de WSM y los lanzadores de GNOME son listas distintas. Si hay una aplicación en otra ruta, ábrela desde el escritorio de macOS. Una ventana con el mismo título solo es un indicio de apertura.
+- **Apagar** continúa disponible si no se puede confirmar el estado. Comprueba los datos antes de cambiar de modo. Después de suspender el equipo, refresca los datos y comprueba el montaje. Si los permisos reales difieren de los solicitados, cierra archivos, desconecta y verifica la identidad antes de volver a montar.
+- En **Copias**, introduce el nombre antes de pulsar **Crear**. La selección queda inactiva mientras se comprueba su identidad. El porcentaje y el tiempo restante corresponden a la fase actual. El tiempo transcurrido corresponde a toda la operación. Espera al mensaje final. Si aparece una operación pendiente, conserva las rutas indicadas, evita también el arranque desde WSM o sus accesos directos y consulta la sección de recuperación.
+
 
 Antes de arrancar, el gestor comprueba el kernel activo para Reims vGPU (Linux 7.2 o posterior) y compara MemAvailable con la RAM configurada. Si falta RAM, cierra aplicaciones y vuelve a intentarlo. En un reinicio se comprueba la memoria después de parar la máquina. Si falta memoria, quedará apagada.
 
@@ -57,7 +68,7 @@ Busca **Mantenimiento WSM** en GNOME. En **Herramientas → Instalación WSM det
 
 ## Actualizaciones integradas del gestor (desde 2.5.0)
 
-1. Pulsa **Actualizar** en la cabecera o **Herramientas → Actualizaciones del gestor**. El botón **Refrescar datos** conserva la función de consultar el estado local.
+1. Pulsa **Actualizar** en la cabecera o **Herramientas → Actualizaciones del gestor**. El botón con la flecha circular **Refrescar datos** conserva la función de consultar el estado local.
    En **Configuración → Actualizaciones del gestor**, elige una comprobación cada 30 minutos, 1 hora (predeterminada), 6 horas, 24 horas o desactivada. La primera consulta automática se realiza poco después de abrir el gestor; las demás solo mientras esté abierto. Si detecta una versión nueva, la cabecera destaca **Actualizar a VERSIÓN**. No abre ventanas ni instala automáticamente. Un fallo de red se muestra como fallo de consulta, conservando el último aviso conocido. Puedes comprobar manualmente en cualquier momento.
 2. Si hay una versión más reciente en el canal estable de GitHub, consulta las novedades, pulsa **Instalar** y confirma. El gestor descarga un ZIP de un commit concreto, verifica SHA-256, ejecuta las pruebas automatizadas y una prueba GTK. Prepara otra carpeta de versión y cambia el lanzador de GNOME de forma atómica únicamente después de las comprobaciones.
 3. Desconecta `~/Mac` antes de actualizar o revertir, desde Configuración → Archivos compartidos · macOS → Ubuntu. La compartición Ubuntu → macOS es independiente y no necesitas cambiarla para actualizar el gestor. No se ejecuta sudo, no se actualiza WSM ni macOS y no se apaga la máquina virtual. Reinicia el gestor cuando lo indique. Si cierras el aviso tras preparar una versión, la cabecera conserva el botón **Reiniciar gestor**. Las ventanas se adaptan al tamaño lógico de la pantalla.
@@ -106,7 +117,7 @@ Instala las dependencias opcionales si aún no las tienes:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. Si el perfil y los identificadores de volumen coinciden, se conserva la clave pública conocida de las versiones 2.8.2, 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 o 2.3.0 al instalar 2.9.0.
+1. Arranca macOS y actualiza el catálogo desde Aplicaciones para registrar su identidad SSH. El instalador busca versiones anteriores compatibles desde la 2.3.0 con la misma raíz y los mismos identificadores de volumen. Si cambia un puerto o falla la verificación, contrasta la huella y el puerto en el equipo antes de continuar. Conserva `known_hosts`.
 2. En **Configuración → Archivos compartidos · macOS → Ubuntu**, selecciona las carpetas y deja **Solo lectura** para la primera conexión.
 3. Activa el interruptor **Archivos de macOS** y pulsa **Abrir en Archivos**. Verás `~/Mac` en Nautilus: Escritorio, Documentos, Descargas, Vídeos, Música e Imágenes, según tu selección.
 4. Pulsa **Comprobar carpetas** para conocer el acceso real a cada una. Si macOS protege Escritorio, Documentos o Descargas, revisa **Ajustes del Sistema → General → Compartir → Sesión remota (Información)**. El acceso total al disco amplía los permisos de todos los usuarios remotos autorizados; no es necesario concederlo si solo utilizas las carpetas que ya funcionan. El gestor nunca lo cambia automáticamente.
@@ -132,21 +143,21 @@ Se ha demostrado manualmente la conexión SFTP y el acceso a las seis carpetas e
 
 ## Capturas
 
-Capturas reales de Ubuntu 26.04 con el gestor 2.5.1, realizadas el 29 de diciembre de 2026. Algunas imágenes muestran solo el panel central para facilitar la lectura. Se han ocultado rutas personales e identificadores; las cifras y aplicaciones dependen de cada equipo. Pulsa una imagen para verla completa.
+Capturas de la candidata de desarrollo en GTK4 y Xvfb. La versión interna sigue siendo 2.9.8. El equipo, las aplicaciones, los recursos, las rutas y las respuestas de actualización son ficticios. El ejemplo histórico de Finder se conserva aparte.
 
 [![Resumen con macOS en marcha](docs/overview.webp)](docs/overview.webp)
 
-| Aplicaciones | Configuración y archivos compartidos |
+| Aplicaciones | Configuración de recursos |
 | --- | --- |
-| [![Catálogo y lanzadores GNOME](docs/apps.webp)](docs/apps.webp) | [![Compartición en ambas direcciones y recursos de macOS](docs/settings.webp)](docs/settings.webp) |
+| [![Catálogo y lanzadores GNOME](docs/apps.webp)](docs/apps.webp) | [![Recursos y perfil de macOS](docs/settings.webp)](docs/settings.webp) |
 
 | Copias de seguridad | Herramientas |
 | --- | --- |
 | [![Controles de copia y restauración](docs/backups.webp)](docs/backups.webp) | [![Instalación WSM detectada y herramientas](docs/tools.webp)](docs/tools.webp) |
 
-### Actualización integrada: 2.5.0 → 2.5.1
+### Actualización integrada en el laboratorio
 
-| Versión disponible (2.5.0) | Tras instalar (2.5.1) |
+| Versión simulada disponible | Versión actual y reversión |
 | --- | --- |
 | [![Actualización disponible y novedades](docs/updates-available.webp)](docs/updates-available.webp) | [![Gestor actualizado y selector de reversión](docs/updates-current.webp)](docs/updates-current.webp) |
 
@@ -163,7 +174,7 @@ Capturas reales de Ubuntu 26.04 con el gestor 2.5.1, realizadas el 29 de diciemb
 
 ## Copias y recuperación
 
-Reiniciar y Apagar están en la cabecera. La sección **Modo de arranque** agrupa En ventana, Pantalla completa y Modo apps. En Resumen, los puntos suspensivos indican el modo solicitado. La marca ✓ indica el modo detectado por WSM. Si la máquina está parada o no se puede determinar el modo, ningún botón queda marcado.
+En Resumen, los puntos suspensivos indican una solicitud en curso. El gestor solo marca Modo apps con ✓ cuando coinciden el PID de QEMU, el estado listo y los indicadores de WSM. «Escritorio GPU» identifica el modo comunicado. La preferencia guardada de ventana o pantalla completa no permite saber qué se ve en ese momento.
 
 **Mover directorio de copias.** Apaga macOS y WSM y desconecta los archivos de macOS. Pulsa el lápiz en Resumen o Copias y selecciona una carpeta propia, sin escritura compartida, fuera de WSM en el mismo volumen. El gestor verifica la última copia y mueve todo `backups`, incluidos los archivos auxiliares, sin fusionar carpetas. Guarda la ruta por perfil. Para volver, elige la raíz de WSM antes de instalar una versión anterior. Si falta la carpeta, comprueba el montaje y reinicia el gestor. La VM y el disco mantienen su ubicación.
 

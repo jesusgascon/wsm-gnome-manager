@@ -6,11 +6,22 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.8 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
+**Version 2.9.9 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
 ## Startup and USB devices
+
+### Changes in 2.9.9
+
+Use Tools to check local compatibility after updating WSM. The manager does not modify WSM or Reims.
+
+- On a narrow window, use **Sections** on the left of the header. Resource controls come first in Settings. A valid resolution already saved by WSM is retained when changing CPU or RAM alone.
+- **Tools → Compatibility** shows the manager, GTK, Libadwaita, kernel, available source metadata and three local API checks. Missing source trees, service or fields may leave a component unverified. Confirm installed binaries separately.
+- For a missing app, clear search and the favorites filter, check system services and refresh the catalog when macOS is ready. SSH discovery, WSM registration and GNOME launchers are separate lists. Open apps in unsupported locations from the macOS desktop. A matching window title is only a hint.
+- Shutdown remains available when the status is uncertain. After host suspend, refresh local data and check sharing. If mount permissions differ from the request, close files, disconnect and verify the host identity before reconnecting.
+- Name a backup before clicking **Create**. Actions wait for the identity check. Percentages and time remaining refer to the current phase. Elapsed time spans the operation. Wait for the final message. On a pending operation, keep every indicated path and avoid direct launches via WSM or its shortcuts until recovery is complete.
+
 
 Cold starts check the running kernel for Reims vGPU (Linux 7.2 or newer) and compare MemAvailable with configured guest RAM. On restart, RAM is checked after shutdown. The VM stays off if insufficient memory is available.
 
@@ -66,7 +77,7 @@ The installer requires a mounted filesystem with a readable UUID, an executable 
 
 ## Integrated manager updates (2.5.0 and later)
 
-- **Update** in the header or **Tools → Manager updates** checks the stable GitHub channel. **Refresh data** updates the local status instead.
+- **Update** in the header or **Tools → Manager updates** checks the stable GitHub channel. The circular arrow **Refresh data** updates the local status instead.
 - In **Settings → Manager updates**, choose automatic checks every 30 minutes, 1 hour (default), 6 hours, 24 hours or never. The first automatic check is shortly after opening; checks run in the background only while the manager is open. If a newer version is known, the header highlights **Update to VERSION**. It does not open a dialog or install automatically. A failed check is indicated separately and does not erase the last known available version. Manual checks remain available.
 - The update and restart dialogs use a larger logical size adjusted to the current monitor. If the restart dialog is dismissed after installation or rollback, the header retains **Restart manager**. This only restarts the manager.
 - If a newer version is available, review its notes and click **Install**. Confirm explicitly. The manager downloads an exact commit ZIP, validates SHA-256 for the listed files, runs offline tests and a GTK smoke check, and prepares a separate version directory. Only after these checks is the GNOME launcher replaced atomically.
@@ -115,7 +126,7 @@ Install the optional file sharing dependencies:
 sudo apt install rclone fuse3 openssh-client iproute2 psmisc
 ```
 
-1. Start macOS and refresh the Applications catalog to establish its SSH host identity. The installer preserves trusted host pins from 2.8.2, 2.8.1, 2.8.0, 2.5.3, 2.5.2, 2.5.1, 2.5.0, 2.4.3, 2.4.2, 2.4.1, 2.4.0, 2.3.1 or 2.3.0 when the detected installation and volume IDs match.
+1. Start macOS and refresh the Applications catalog to establish its SSH host identity. Setup checks retained compatible versions from 2.3.0 onwards for matching installation and volume IDs. If a port changes or verification fails, verify the port and host fingerprint independently before proceeding. Keep `known_hosts` intact.
 2. Open **Settings → File sharing · macOS → Ubuntu**. Choose the folders and keep **Read-only** selected initially. Default folders: Desktop, Documents, Downloads, Movies, Music and Pictures.
 3. Turn on the **macOS files** switch, then click **Open in Files** to browse `~/Mac` in Nautilus. **Check folders** verifies real SFTP directory access and displays a result for each folder.
 4. To change folders or access mode, disconnect first. Read/write requires confirmation every time; direct VFS writes are used without writeback caching. Edit a local copy and copy it back rather than relying on arbitrary applications to edit a remote file in place.
@@ -133,21 +144,21 @@ The manager reserves `~/Mac` for this feature only if empty and not already moun
 
 ## Screenshots
 
-Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Some views are cropped to the relevant panel; personal paths and identifiers have been removed. Click an image for its full view. The catalog and resources depend on the local installation.
+These GTK4 screenshots show the development candidate running under Xvfb. The internal version is still 2.9.8. Host, apps, resources, paths and update responses are simulated. The earlier Finder example is preserved separately.
 
 [![Overview with macOS running](docs/overview.webp)](docs/overview.webp)
 
 | Applications | Settings: both sharing directions and resources |
 | --- | --- |
-| [![Application catalog and registered launchers](docs/apps.webp)](docs/apps.webp) | [![File sharing controls and VM resources](docs/settings.webp)](docs/settings.webp) |
+| [![Application catalog and registered launchers](docs/apps.webp)](docs/apps.webp) | [![Virtual machine resources and profile](docs/settings.webp)](docs/settings.webp) |
 
 | Backups | Tools |
 | --- | --- |
 | [![VM backup controls](docs/backups.webp)](docs/backups.webp) | [![Detected WSM installation and tools](docs/tools.webp)](docs/tools.webp) |
 
-### Integrated update: 2.5.0 → 2.5.1
+### Integrated update in the lab
 
-| New version available (2.5.0) | After installation (2.5.1) |
+| Simulated update available | Current version and rollback |
 | --- | --- |
 | [![Update available with release notes](docs/updates-available.webp)](docs/updates-available.webp) | [![Current version and rollback selector](docs/updates-current.webp)](docs/updates-current.webp) |
 
@@ -255,7 +266,7 @@ This manager does not patch or rebuild WSM or edit its wallpaper database.
 
 ### 2.9.2: backup feedback and app-mode resolution
 
-Restart and Shut Down are in the header. The **Boot mode** section groups Window, Full Screen and Apps Mode. Overview shows an ellipsis for a pending launch and ✓ for the mode detected from WSM. A stopped VM or an unknown mode leaves all launch buttons unmarked.
+An ellipsis in Overview indicates a pending request. A check mark appears on Apps Mode only when the QEMU PID, ready state and WSM mode flags agree. GPU desktop reports the mode returned by WSM. The saved window or full-screen preference cannot confirm the current presentation.
 
 **Move backup directory.** Shut down macOS and WSM and disconnect macOS files. Click the pencil in Overview or Backups. Select a parent you own without shared write access outside WSM on the same volume. The manager verifies the latest backup and moves the entire `backups` directory, including auxiliary files, without merging. The path is saved per profile. To undo, select the WSM root before downgrading. If the directory is missing, check the mount and restart the manager. The VM and disk stay in place.
 

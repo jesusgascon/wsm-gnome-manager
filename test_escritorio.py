@@ -65,6 +65,12 @@ class Desktop(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prefs.toggle('İ'*512)
 
+    def test_reject_invalid_unicode_favorite(self):
+        self.prefs.path.write_text(r'{"favorites":["\ud800","finder"]}')
+        self.prefs.path.chmod(0o600)
+        self.assertEqual(self.prefs.load()['favorites'],['finder'])
+        self.assertEqual(self.prefs.toggle('music')['favorites'],['finder','music'])
+
     def test_bad_preferences_safe_defaults(self):
         self.prefs.path.write_text('{bad')
         self.prefs.path.chmod(0o600)
@@ -147,6 +153,14 @@ class Desktop(unittest.TestCase):
         reverse=self.reverse(trusted=False)
         info=sharing_check(reverse,lambda:False)
         self.assertEqual((info['trust'],info['ssh']),('missing','unchecked'))
+        reverse.endpoint.assert_not_called()
+
+    def test_assistant_reports_mode_mismatch(self):
+        reverse=self.reverse(kind='owned')
+        reverse.status.return_value.update(readonly=False,mode_mismatch=True)
+        data=sharing_check(reverse,lambda:True)
+        self.assertTrue(data.get('mode_mismatch'))
+        self.assertEqual((data['target'],data['ssh']),('mounted','unchecked'))
         reverse.endpoint.assert_not_called()
 
     def test_assistant_foreign_never_ssh(self):

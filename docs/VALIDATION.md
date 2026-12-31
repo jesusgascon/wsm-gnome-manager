@@ -4,6 +4,11 @@
 
 ## English
 
+### 2.9.9 laboratory checks
+
+On a clean 2.9.8 tree at cd52968, apply the full binary diff and compare every file with the review ZIP. Run the offline suite for each Python and effective umask from AGENTS.md. Require real disposable QCOW2 checks and zero skips. Run `LANGUAGE=es xvfb-run -a dbus-run-session -- bash check-gtk.sh` and repeat with `LANGUAGE=en`. Check long names, zoomed text, small windows, pending operations, stale selections, partial API schemas and failed SSH pin transfer. Exercise update, rollback and reactivation using an isolated home and a synthetic manifest in memory. Keep the stable channel untouched. Physical GNOME/Wayland validation remains pending.
+
+
 **2.9.8 validation.** On the Cloud host, 223 tests passed in revision 2 and 226 after the final cleanup fix under each of four effective umasks with both Python 3.12 and 3.13, with no skips. A late directory entry and interruptions during cleanup left the original disk available for inspection. Tests covered disposable QCOW2 images, the reported office layout, replacement of the compacted image after comparison, interrupted restores and concurrent operations. GTK4 under Xvfb exercised all six pages and the temporary launcher in Spanish and English. WSM, host integration and the reported ext4 environment were simulated. Test the first backup and its verification on each host before considering a restore on disposable media. The lab build used the previous version identifier.
 
 **Backup and restore checks for 2.9.7.** In Codex Cloud, 194 tests passed under each of `0000`, `0002`, `0022` and `0077` with no skips. The 48 new cases include interprocess locking before the first backup and after a directory move, pending restore launch guards, final read progress, legacy layouts, open files, permissions, unexpected contents, stale PIDs, replacement during confirmation and transfer, insufficient space, failed writes, sync, exchange and recovery. The suite uses real open descriptors, disposable QCOW2 images, GNU cp and Linux `renameat2`. A separate local experiment restored a backup created by the original `d755b1c` code and verified both sets of five files. Xvfb and D-Bus exercised all six GTK tabs, selection changes and a temporary launcher in Spanish and English.
@@ -47,6 +52,11 @@ This remains an experimental manager for an existing authorized WSM installation
 - Test backup verification and restoration only with a stopped VM, a trusted copy and sufficient disk space.
 
 ## Español
+
+### Pruebas de laboratorio de 2.9.9
+
+Aplica el parche binario completo sobre una extracción limpia de cd52968 y compara los archivos con el ZIP de revisión. Ejecuta las pruebas de AGENTS.md con cada Python y umask efectiva. Exige discos QCOW2 reales desechables y ninguna omisión. Prueba `LANGUAGE=es xvfb-run -a dbus-run-session -- bash check-gtk.sh` y repite con `LANGUAGE=en`. Revisa nombres largos, texto ampliado, ventanas pequeñas, operaciones pendientes, selecciones antiguas, API parcial y fallo al migrar la identidad SSH. Ensaya actualización, reversión y reactivación con un directorio personal temporal y un manifiesto sintético en memoria. Conserva el canal estable. Queda pendiente repetir en GNOME y Wayland físicos.
+
 
 **Validación de 2.9.8.** En Cloud pasaron 223 pruebas de la revisión 2 y 226 tras corregir la limpieza final, por cada una de las cuatro máscaras efectivas con Python 3.12 y 3.13, sin omisiones. Se comprobó la conservación del original ante entradas tardías e interrupciones durante la limpieza. Se usaron QCOW2 desechables y se ensayaron el inventario comunicado de oficina, la sustitución de la imagen compactada tras la comparación, interrupciones de restauración y operaciones simultáneas. GTK4 bajo Xvfb cubrió las seis páginas y el lanzador temporal en español e inglés. Se simularon WSM, la integración con el equipo y las condiciones del volumen ext4. Probar primero la creación y la verificación de una copia en cada equipo. Reservar la restauración para medios desechables. El laboratorio utilizó el identificador de la versión anterior.
 

@@ -14,9 +14,9 @@ import urllib.request as web
 import zipfile
 
 from idioma import tr
-from archivos import migrate_trust, mounts_at
+from archivos import migrate_trust, mounts_at, trusted_host_file
 
-VERSION = '2.9.8'
+VERSION = '2.9.9'
 REPO = 'jesusgascon/wsm-gnome-manager'
 CHANNEL = 'https://raw.githubusercontent.com/' + REPO + '/main/update.json'
 ARCHIVE = 'https://codeload.github.com/' + REPO + '/zip/'
@@ -46,7 +46,21 @@ def migrate_previous_trust(staged):
         if ((2,3,0) <= version < version_key(VERSION) and stat.S_ISDIR(st.st_mode)
                 and st.st_uid == os.getuid() and not st.st_mode & 0o022):
             candidates.append((version, place))
-    return any(migrate_trust(place, staged) for _, place in sorted(candidates, reverse=True))
+    return any(migrate_trust(place, staged, require_safe=True) for _, place in sorted(candidates, reverse=True))
+
+
+def transfer_trust(old, new):
+    """An existing pin must not become a fresh enrollment on a version change."""
+    if migrate_trust(old, new, require_safe=True) or trusted_host_file(new/'known_hosts'):
+        return
+    # A profile read failure is indistinguishable from no migration. Only
+    # proceed without a trusted destination if neither version has a pin.
+    for folder in (old, new):
+        try:
+            (folder/'known_hosts').lstat()
+        except FileNotFoundError:
+            continue
+        raise RuntimeError(tr('No se pudo conservar la identidad SSH. Revisa los archivos known_hosts de ambas versiones.'))
 
 
 class UpdateMonitor:
@@ -291,7 +305,7 @@ class ManagerUpdate:
             hashes={}
             target=self.verify_local(place,version,hashes)
             # Copy public pins only if the previous version has no pin already.
-            migrate_trust(self.current,place)
+            transfer_trust(self.current,place)
             self.switch(target,original,version,hashes)
             return version
 
@@ -313,7 +327,7 @@ class ManagerUpdate:
                 place=self.folder(v)
                 old=ManagerUpdate(self.profile,place,self.home,self.launcher.parent.parent,v)
                 if old.verify_local(place,v)==original:
-                    migrate_trust(place,self.current)
+                    transfer_trust(place,self.current)
                     old.switch(target,original,self.version,hashes)
                     return self.version
             raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
@@ -326,7 +340,8 @@ class ManagerUpdate:
                      ['/usr/bin/python3','-B','comprobar.py']):
             result=sp.run(args,cwd=folder,env=env,stdin=sp.DEVNULL,stdout=sp.PIPE,
                           stderr=sp.STDOUT,timeout=90,text=True,errors='replace')
-            if result.returncode:
+            # PyGObject may print a callback exception and still exit zero.
+            if result.returncode or 'Traceback (most recent call last):' in result.stdout:
                 raise RuntimeError(tr('La comprobación de la nueva versión ha fallado.')+'\n'+result.stdout[-1500:])
 
     def install(self,release):
@@ -365,7 +380,7 @@ class ManagerUpdate:
                     for name in release['install']:
                         if hashlib.sha256(safe_regular(place/name)).hexdigest()!=release['files'][name]:
                             raise RuntimeError(tr('La versión ya instalada no coincide con el paquete verificado.'))
-                    migrate_trust(self.current,place)
+                    transfer_trust(self.current,place)
                 else:
                     staged=Path(tmp)/'install'
                     staged.mkdir(mode=0o700)
@@ -376,7 +391,7 @@ class ManagerUpdate:
                         dst.chmod(0o600)
                     (staged/'equipo.json').write_text(json.dumps(self.profile))
                     (staged/'equipo.json').chmod(0o600)
-                    migrate_trust(self.current,staged)
+                    transfer_trust(self.current,staged)
                     target=desktop_bytes(place)
                     (staged/'nuevo.desktop').write_bytes(target)
                     (staged/'antes.desktop').write_bytes(original)

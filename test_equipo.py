@@ -8,6 +8,37 @@ from unittest.mock import patch
 import equipo
 
 
+class MountResults(unittest.TestCase):
+    def test_invalid_table_does_not_enable_discovery(self):
+        for data in ('[]', '[null]', '[{"fstype":"ext4"}]',
+                     '[{"target":"relative","fstype":"ext4"}]',
+                     '[{"target":"/","fstype":null}]'):
+            with self.subTest(data=data), patch.object(equipo.subprocess,'run') as run:
+                run.return_value.stdout='{"filesystems":'+data+'}'
+                with self.assertRaisesRegex(RuntimeError,'WSM_ROOT'):
+                    equipo.mounts()
+
+    def test_mixed_mount_types_are_never_assumed_local(self):
+        import json
+        for order in (('nfs','ext4'),('ext4','nfs')):
+            entries=[dict(target='/lab',fstype=fs) for fs in order]
+            entries.append(dict(target='/independent',fstype='ext4'))
+            with patch.object(equipo.subprocess,'run') as run:
+                run.return_value.stdout=json.dumps(dict(filesystems=entries))
+                table=equipo.mounts()
+            self.assertFalse(equipo.local_mount(Path('/lab/WSM'),table))
+            self.assertTrue(equipo.local_mount(Path('/independent'),table))
+
+    def test_no_ambiguous_volume_id(self):
+        with patch.object(equipo.subprocess,'run') as run:
+            run.return_value.returncode=0
+            run.return_value.stdout='disk-a\ndisk-b\n'
+            with self.assertRaises(RuntimeError):
+                equipo.device(Path('/lab'))
+            run.return_value.stdout='disk-a\n'
+            self.assertEqual(equipo.device(Path('/lab')),'disk-a')
+
+
 class Discovery(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -98,6 +129,19 @@ class Discovery(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(equipo.discover([root], {**self.table, path:'fuse.rclone'}))
         self.assertEqual(equipo.discover([root], {**self.table, root/equipo.VM_REL:'ext4'}), {root})
+
+    def test_nested_candidates_are_ambiguous(self):
+        first=self.installation(self.home/'WSM')
+        second=self.installation(first/'test'/'WSM')
+        with self.assertRaisesRegex(RuntimeError,'WSM_ROOT') as err:
+            equipo.detect()
+        self.assertIn(str(second),str(err.exception))
+
+    def test_search_roots_excludes_hidden_or_backup_volumes(self):
+        visible=self.home/'local'
+        table={self.home:'ext4', visible:'ext4', self.home/'.old'/'disk':'ext4',
+               self.home/'backups'/'disk':'xfs', self.home/'runtime':'ext4'}
+        self.assertEqual(set(SEARCH_ROOTS(self.home,table)),{self.home,visible})
 
     def test_no_candidate(self):
         with self.assertRaisesRegex(RuntimeError, 'WSM_ROOT'):

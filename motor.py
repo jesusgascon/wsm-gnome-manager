@@ -65,36 +65,160 @@ def no_progress(*_):
     pass
 
 
+def check_service_port():
+    # mac.sh and wsmd honour a test-only override. Never mix two services.
+    if os.getenv('WSM_PORT') not in (None, '', '17421'):
+        raise RuntimeError(tr('WSM_PORT usa otro puerto. Abre el gestor sin esa variable para usar el servicio local en 17421.'))
+
+
 def check():
+    check_service_port()
     if not binario or not binario.is_file() or not (vm/'vm.toml').is_file():
         raise RuntimeError(tr('Comprueba la instalación de WSM en ')+str(root))
     if equipo.device(root)!=perfil['uuid'] or equipo.device(vm)!=perfil['vm_uuid']:
         raise RuntimeError(tr('El volumen de WSM ha cambiado. Revisa el montaje.'))
 
-def api(key, body=None):
+class LocalOnly(web.HTTPRedirectHandler):
+    """The loopback contract never redirects, even for icons or diagnostics."""
+    def redirect_request(self, *args):
+        return None
+
+
+def local_http():
+    check_service_port()
+    return web.build_opener(web.ProxyHandler({}), LocalOnly())
+
+
+def api(key, body=None, *, timeout=None):
     req = web.Request('http://127.0.0.1:17421/api/' + key, data=None if body is None else body.encode())
     try:
-        with web.build_opener(web.ProxyHandler({})).open(req, timeout=125 if body else 2) as r:
-            return json.load(r)
+        with local_http().open(req, timeout=timeout if timeout is not None else (125 if body else 2)) as r:
+            raw = r.read(2**21 + 1)
+            if len(raw) > 2**21:
+                raise ValueError
+            return json.loads(raw)
     except urllib.error.HTTPError as e:
-        raise RuntimeError(e.read(500).decode(errors='replace')) from e
+        e.close()
+        raise RuntimeError(tr('WSM rechazó la solicitud (HTTP {code}). Comprueba el estado del servicio y su versión.').format(code=e.code)) from e
+    except (ValueError, RecursionError) as e:
+        raise RuntimeError(tr('Respuesta de WSM incompatible.')) from e
 
-def running():
+
+def valid_reply(data):
+    # Older successful GETs do not have an "ok" field.
+    return isinstance(data, dict) and data.get('ok', True) is True
+
+
+def valid_resources(data):
+    return (valid_reply(data) and type(data.get('running')) is bool
+            and all(type(data.get(k)) is int and data[k] > 0
+                    for k in ('cpus', 'memory_mib', 'max_cpus', 'max_mib')))
+
+
+def valid_display(data):
+    return (valid_reply(data) and isinstance(data.get('resolution'), str)
+            and bool(re.fullmatch(r'[1-9][0-9]{2,4}x[1-9][0-9]{2,4}', data['resolution'])))
+
+
+def local_data(path, limit):
+    """Read bounded regular metadata without evaluating or executing it."""
     try:
-        data = api('settings/resources')
-    except OSError:
-        return {}
-    return data if isinstance(data, dict) and type(data.get('running')) is bool else {}
+        if path.resolve(strict=True) != path.absolute():
+            return b''
+        with open(path, 'rb', opener=no_follow) as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                return b''
+            data = file.read(limit+1)
+        return data if len(data) <= limit else b''
+    except (OSError, RuntimeError):
+        return b''
+
+
+def local_text(path, limit):
+    try:
+        return local_data(path, limit).decode('utf-8')
+    except UnicodeError:
+        return ''
+
+
+def source_revision(folder):
+    """Read a detached HEAD or ordinary branch. Do not invoke Git or hooks."""
+    git = folder/'.git'
+    head = local_text(git/'HEAD', 512).strip()
+    if head.startswith('ref: '):
+        ref = head[5:]
+        if not re.fullmatch(r'refs/heads/[\w./-]+', ref) or '..' in ref:
+            return ''
+        head = local_text(git/ref, 128).strip()
+        if not head:
+            for line in local_text(git/'packed-refs', 2**20).splitlines():
+                value, _, name = line.partition(' ')
+                if name == ref:
+                    head = value
+                    break
+    return head[:12] if re.fullmatch(r'[a-f0-9]{40}(?:[a-f0-9]{24})?', head) else ''
+
+
+def compatibility():
+    """Source metadata and three read-only schemas, never a binary version claim."""
+    unknown = tr('Sin comprobar')
+    reims = root/'upstream/reims-vgpu'
+    qemu = reims/'vendor/qemu'
+    version = local_text(root/'src/wsm-runtime/include/wsm/version.hpp', 4096)
+    match = re.search(r'\bkWsmVersion\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', version)
+    qemu_version = local_text(qemu/'VERSION', 64).strip()
+
+    def source(folder, number=''):
+        values = [v for v in (number, source_revision(folder)) if v]
+        return tr('Código fuente') + ' · ' + ' · '.join(values) if values else unknown
+
+    # /api/health in linux-port f809034 reports a constant 0.1.0, unrelated
+    # to kWsmVersion. Validate each endpoint independently, without POSTs.
+    def mode(data):
+        return (valid_reply(data) and type(data.get('gpu_desktop')) is bool
+                and type(data.get('enabled')) is bool)
+
+    probes = (('settings/resources', valid_resources),
+              ('settings/display', valid_display),
+              ('settings/desktop-mode', mode))
+    confirmed = []
+    for endpoint, validate in probes:
+        try:
+            data = api(endpoint)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if validate(data):
+            confirmed.append(endpoint)
+    state = tr('Parcial') if confirmed else unknown
+    if len(confirmed) == len(probes):
+        state = tr('Compatible en las consultas comprobadas')
+    return dict(wsm=source(root, match[1] if match else ''), reims=source(reims),
+                kernel=os.uname().release,
+                qemu=source(qemu, qemu_version if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', qemu_version) else ''),
+                api=' · '.join(confirmed) or tr('Ninguna consulta confirmada'),
+                integration=state)
+
+def running(*, timeout=2):
+    """Only a refused connection means offline. Unknown is not stopped."""
+    try:
+        data = api('settings/resources') if timeout == 2 else api('settings/resources', timeout=timeout)
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ConnectionRefusedError):
+            return {}
+        raise RuntimeError(tr('No se pudo determinar el estado de macOS.')) from exc
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(tr('No se pudo determinar el estado de macOS.')) from exc
+    if not valid_reply(data) or type(data.get('running')) is not bool:
+        raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+    return data
 
 def resource_settings():
     # The daemon can read and write settings even when the VM is stopped.
     check()
     resources = api('settings/resources')
     display = api('settings/display')
-    if (not isinstance(resources, dict) or type(resources.get('running')) is not bool
-            or not isinstance(display, dict) or not isinstance(display.get('resolution'), str)
-            or any(type(resources.get(k)) is not int or resources[k] <= 0
-                   for k in ('cpus','memory_mib','max_cpus','max_mib'))):
+    if not valid_resources(resources) or not valid_display(display):
         raise RuntimeError(tr('Respuesta de WSM incompatible.'))
     return resources, display['resolution']
 
@@ -136,7 +260,9 @@ def check_startup(memory=True):
     cfg = tomllib.loads((vm/'vm.toml').read_text())
     release = os.uname().release
     version = re.match(r'^(\d+)\.(\d+)', release)
-    if cfg.get('graphics') == 'reims-vgpu' and (
+    # Reims VmConfig::graphics defaults to ReimsVgpu. Older TOML may also
+    # spell it "apple-gfx" (serde alias in reims-ctl 6f5b0c8, vm.rs).
+    if cfg.get('graphics', 'reims-vgpu') in ('reims-vgpu', 'apple-gfx') and (
             not version or tuple(map(int, version.groups())) < (7, 2)):
         raise RuntimeError(tr('Kernel activo: {kernel}. Reims vGPU necesita Linux 7.2 o posterior. Reinicia Ubuntu con un kernel compatible.').format(kernel=release))
     if not memory:
@@ -150,16 +276,26 @@ def check_startup(memory=True):
         raise RuntimeError(tr('RAM insuficiente. Disponibles {free} MiB de los {required} MiB necesarios. Cierra aplicaciones o reduce la memoria de macOS en Configuración.').format(free=free, required=required))
 
 
+def active_pid():
+    """Match RuntimeHost::pid against this installation's executable."""
+    try:
+        with open(vm/'qemu.pid', 'rb', opener=no_follow) as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > 32:
+                return None
+            value = file.read(33).strip()
+        if value.isdigit() and (pid := int(value)) > 0 and (P('/proc')/str(pid)/'exe').samefile(
+                root/'runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64'):
+            return pid
+    except OSError:
+        pass
+    return None
+
+
 def check_launch():
     check_pending_restore()
     # A running VM already holds its RAM. A stale PID file is not proof.
-    try:
-        pid = int((vm/'qemu.pid').read_text())
-        active = pid > 0 and (P('/proc')/str(pid)/'exe').samefile(
-            root/'runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64')
-    except (OSError, ValueError):
-        active = False
-    if not active:
+    if active_pid() is None:
         check_startup()
 
 
@@ -184,6 +320,7 @@ def usb_devices():
     if not isinstance(result, dict) or result.get('ok') is not True or not isinstance(result.get('devices'), list):
         raise RuntimeError(tr('Respuesta de WSM incompatible.'))
     devices = []
+    addresses = set()
     for item in result['devices']:
         if not isinstance(item, dict):
             raise RuntimeError(tr('Respuesta de WSM incompatible.'))
@@ -192,8 +329,26 @@ def usb_devices():
         if (any(type(d.get(k)) is not int or not 1 <= d[k] <= limit for k, limit in
                 [('vendor',65535), ('product',65535), ('bus',255), ('address',127)])
                 or type(d.get('attached')) is not bool
-                or (d.get('problem') and not isinstance(d['problem'], str))):
+                or type(d.get('auto', False)) is not bool
+                or not isinstance(d.get('problem', ''), str)
+                or not isinstance(d.get('kind', ''), str)
+                or (d.get('kind') == 'bluetooth' and 'vendor' not in item)):
             raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+        address = (d['bus'], d['address'])
+        if address in addresses:
+            raise RuntimeError(tr('El dispositivo USB ha cambiado. Actualiza la lista.'))
+        addresses.add(address)
+        problem = d.get('problem', '')
+        # WSM may return system-wide commands. Explain the cause locally,
+        # without suggesting changes to udev or disabling host services.
+        if problem.startswith("Linux doesn't let WSM open"):
+            d['problem'] = tr('WSM no tiene permiso para acceder a este dispositivo en Linux.')
+        elif problem.startswith('Another program on this PC'):
+            d['problem'] = tr('Otro programa está usando el dispositivo en Linux.')
+        elif problem == 'The device was unplugged.':
+            d['problem'] = tr('Dispositivo desconectado. Actualiza la lista.')
+        elif problem and not re.fullmatch(r'[\w.-]{1,32}', problem):
+            d['problem'] = tr('WSM no puede usar este dispositivo USB.')
         if d['vendor'] == 1452 or (d.get('kind') == 'bluetooth' and 'vendor' in item):
             devices.append(d)
     return devices
@@ -208,14 +363,13 @@ def change_usb(device):
         raise RuntimeError(device['problem'])
     if attach:
         status = api('vm/status')
-        if not isinstance(status, dict) or type(status.get('pid')) is not int or status['pid'] <= 0 or (
-                not (vm/'qemu.pid').is_file() or (vm/'qemu.pid').read_text().strip() != str(status['pid'])):
+        if (not valid_reply(status) or type(status.get('pid')) is not int
+                or status['pid'] <= 0 or status['pid'] != active_pid()):
             raise RuntimeError(tr('Arranca macOS y espera a que esté listo.'))
     body = ' '.join(str(device[k]) for k in ('bus','address','product','vendor'))
     result = api('usb/attach' if attach else 'usb/detach', body)
     if not isinstance(result, dict) or result.get('ok') is not True:
-        detail = result.get('error', '') if isinstance(result, dict) else ''
-        raise RuntimeError(tr('WSM no pudo cambiar la conexión USB.') + ' ' + str(detail))
+        raise RuntimeError(tr('WSM no pudo cambiar la conexión USB.'))
 
 
 def restart_vm(mode, disconnect):
@@ -226,21 +380,20 @@ def restart_vm(mode, disconnect):
     check_pending_restore()
     pidfile = vm/'qemu.pid'
     status = api('vm/status')
-    pid = status.get('pid') if isinstance(status, dict) else None
-    if type(pid) is not int or pid <= 0:
+    pid = status.get('pid') if valid_reply(status) else None
+    if type(pid) is not int or pid < 0:
+        raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+    if pid == 0:
         raise RuntimeError(tr('macOS no está en marcha. Utiliza el botón de arranque.'))
     # Reject an endpoint referring to a different installation.
-    try:
-        local_pid = int(pidfile.read_text())
-    except (OSError, ValueError):
-        local_pid = None
-    if pid != local_pid:
+    if pid != active_pid():
         raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
     check_startup(memory=False)
     disconnect()
     check()
     current = api('vm/status')
-    if not isinstance(current,dict) or current.get('pid') != pid:
+    if (not valid_reply(current) or type(current.get('pid')) is not int
+            or current['pid'] != pid or active_pid() != pid):
         raise RuntimeError(tr('El estado de macOS ha cambiado. Vuelve a intentarlo.'))
     run(binario, 'stop', timeout=650)
     # The CLI can exit without a running service. Require positive evidence that
@@ -249,10 +402,13 @@ def restart_vm(mode, disconnect):
     while True:
         check()
         stopped = api('vm/status')
-        if not isinstance(stopped,dict) or type(stopped.get('pid')) is not int:
+        if not valid_reply(stopped) or type(stopped.get('pid')) is not int:
             raise RuntimeError(tr('No se pudo confirmar el apagado. No se iniciará otra máquina.'))
-        if stopped['pid'] == 0 and not pidfile.exists():
-            break
+        if stopped['pid'] == 0:
+            try:
+                pidfile.lstat()
+            except FileNotFoundError:
+                break
         if stopped['pid'] not in (0,pid) or time.monotonic() >= deadline:
             raise RuntimeError(tr('No se pudo confirmar el apagado. No se iniciará otra máquina.'))
         time.sleep(0.5)
@@ -261,23 +417,31 @@ def restart_vm(mode, disconnect):
     with backup_lock(launch=True):
         run(root/'scripts/mac.sh', mode, timeout=600)
     final = api('vm/status')
-    if not isinstance(final,dict) or type(final.get('pid')) is not int or final['pid'] <= 0 or final['pid'] == pid:
+    if not valid_reply(final) or type(final.get('pid')) is not int or final['pid'] <= 0 or final['pid'] == pid:
         raise RuntimeError(tr('No se pudo confirmar el nuevo arranque. Comprueba el estado de macOS.'))
-    try:
-        local_pid = int(pidfile.read_text())
-    except (OSError, ValueError):
-        local_pid = None
-    if final['pid'] != local_pid:
+    if final['pid'] != active_pid():
         raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
     display = api('settings/desktop-mode')
-    if (not isinstance(display,dict) or display.get('gpu_desktop') is not (mode != 'apps')
+    if (not valid_reply(display) or display.get('gpu_desktop') is not (mode != 'apps')
+            or (mode == 'apps' and display.get('enabled') is not False)
             or (mode != 'apps' and (root/'runtime/config/gpu-desktop-window').exists() != (mode == 'window'))):
         raise RuntimeError(tr('macOS ha arrancado, pero no se pudo confirmar el modo solicitado.'))
     return tr('Nuevo arranque confirmado. macOS puede tardar unos segundos en estar listo.')
 
 def catalog():
-    src = (root / 'src/wsm-manager/app.js').read_text().split('const SYSTEM_APPS = [', 1)[1].split('];', 1)[0]
-    return re.findall('id: "([^"]+)", name: "([^"]+)", path: "([^"]+)"', src)
+    # Optional fallback only. A build without the UI source must still be
+    # able to use the real guest scan, cached apps and desktop launchers.
+    src = local_text(root/'src/wsm-manager/app.js', 2**20)
+    block = re.search(r'\bconst\s+SYSTEM_APPS\s*=\s*\[(.*?)\]\s*;', src, re.S)
+    if not block:
+        return []
+    apps = {}
+    for obj in re.findall(r'\{([^{}]*)\}', block[1]):
+        fields = dict(re.findall(r'\b(id|name|path)\s*:\s*"([^"\\\x00-\x1f\x7f]+)"', obj))
+        if (len(fields) == 3 and re.fullmatch(r'[a-zA-Z0-9._-]+', fields['id'])
+                and supported(fields['path'])):
+            apps.setdefault(fields['id'].casefold(), (fields['id'], fields['name'], fields['path']))
+    return list(apps.values())
 
 def add(path, found=()):
     check()
@@ -294,18 +458,13 @@ def add(path, found=()):
             raise RuntimeError(tr('WSM no confirmó el alta. Actualiza la lista antes de volver a intentarlo.'))
     return tr('Solicitud aceptada. Actualiza la lista cuando WSM termine de añadir la aplicación.')
 
-def probe_resources():
+def probe_resources(*, timeout=2):
     """Return resources and positive evidence of shutdown from a single probe."""
     try:
-        data = api('settings/resources')
-    except urllib.error.URLError as exc:
-        if not isinstance(exc.reason, ConnectionRefusedError):
-            raise RuntimeError(tr('No se pudo confirmar que WSM esté cerrado.')) from exc
-    except (OSError, ValueError, RuntimeError) as exc:
+        data = running(timeout=timeout)
+    except RuntimeError as exc:
         raise RuntimeError(tr('No se pudo confirmar que WSM esté cerrado.')) from exc
-    else:
-        if not isinstance(data, dict) or type(data.get('running')) is not bool:
-            raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+    if data:
         return data, False
     # Only ENOENT is evidence of absence. A permission error is inconclusive.
     try:
@@ -1460,7 +1619,7 @@ def copy_label(p):
 def icon_data(ident):
     from urllib.parse import quote
     url = 'http://127.0.0.1:17421/api/apps/icon?id=' + quote(ident, safe='')
-    with web.build_opener(web.ProxyHandler({})).open(url, timeout=2) as reply:
+    with local_http().open(url, timeout=2) as reply:
         data = reply.read(2 ** 21)
         if len(data) < 2 ** 21:
             return data
@@ -1468,34 +1627,66 @@ roots = ('/System/Applications', '/Applications', '/Users/wsm/Applications', '/S
 scan_script = '\nset -e\nfor dir in /System/Applications /Applications "$HOME/Applications" /System/Library/CoreServices/Applications /System/Library/CoreServices/Finder.app; do\n [ -d "$dir" ] || continue\n /usr/bin/find "$dir" -type d -iname \'*.app\' -prune -exec /bin/sh -c \'\n for p do\n  id=$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$p/Contents/Info.plist" 2>/dev/null) || id=""\n  printf "%s\\\\000%s\\\\000" "$p" "$id"\n done\' sh {} +\ndone\n'
 
 def parse_scan(raw):
-    items = {}
     if not raw.endswith(b'\x00'):
         raise ValueError(tr('El Mac no devolvió un listado completo.'))
-    fields = raw[:-1].decode().split('\x00')
+    fields = raw[:-1].split(b'\x00')
     if len(fields) % 2:
         raise ValueError(tr('Respuesta incompleta al explorar macOS.'))
-    for path, ident in zip(fields[::2], fields[1::2]):
-        p = P(path)
-        if path != '/System/Library/CoreServices/Finder.app' and (not any((path.startswith(r + '/') for r in roots))) or '..' in p.parts or p.suffix.lower() != '.app' or any((ord(c) < 32 for c in path)):
+    paths = {}
+    for raw_path, raw_id in zip(fields[::2], fields[1::2]):
+        # A single malformed name must not make all other apps disappear.
+        try:
+            path = raw_path.decode()
+        except UnicodeError:
             continue
-        if not re.fullmatch('[a-zA-Z0-9._-]+', ident):
-            ident = 'ruta:' + path
-        items.setdefault(ident.casefold(), (ident, p.stem, path))
+        name = path.rpartition('/')[2]
+        if ((path != '/System/Library/CoreServices/Finder.app'
+                and not any(path.startswith(r + '/') for r in roots))
+                or '//' in path or '/./' in path or '/../' in path
+                or len(name) <= 4 or name[-4:].lower() != '.app'
+                or re.search(r'[\x00-\x1f\x7f]', path)):
+            continue
+        if re.fullmatch(rb'[a-zA-Z0-9._-]+', raw_id):
+            paths[path] = (raw_id.decode('ascii'), name[:-4], path)
+        else:
+            paths.setdefault(path, ('ruta:' + path, name[:-4], path))
+    # The GTK cards, favorites and launchers share the bundle identifier.
+    # Prefer an actionable copy over one hidden in the services filter.
+    def priority(path):
+        return supported(path), not service(path)
+
+    items = {}
+    for item in paths.values():
+        key = item[0].casefold()
+        if key not in items or priority(item[2]) > priority(items[key][2]):
+            items[key] = item
     if not items:
         raise ValueError(tr('No se encontraron aplicaciones. Comprueba que Tahoe esté listo.'))
     return sorted(items.values(), key=lambda x: x[1].casefold())
 
 def scan():
     import tomllib
+    from archivos import host_file_option, trusted_host_file
     check()
     if running().get('running') is not True:
         raise RuntimeError(tr('Abre macOS, espera a que arranque y vuelve a explorar.'))
-    port = int(tomllib.loads((vm / 'vm.toml').read_text()).get('ssh_port', 2222))
+    port = tomllib.loads((vm / 'vm.toml').read_text()).get('ssh_port', 2222)
     key = root / 'runtime/config/guest/id_ed25519'
-    if not key.is_file() or not 1 <= port <= 65535:
+    if type(port) is not int or not 1 <= port <= 65535 or not key.is_file():
         raise RuntimeError(tr('Revisa el puerto y la clave SSH local de WSM.'))
     hosts = P(__file__).resolve().parent / 'known_hosts'
-    args = ['ssh', '-F', '/dev/null', '-T', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'IdentityAgent=none', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=' + str(hosts), '-o', 'ConnectTimeout=5', '-p', str(port), '-i', str(key), 'wsm@127.0.0.1', '/bin/sh -s']
+    try:
+        hosts.lstat()
+    except FileNotFoundError:
+        policy = 'accept-new'
+    else:
+        if not trusted_host_file(hosts):
+            raise RuntimeError(tr('La identidad SSH existente no es segura o está vacía. Revisa su propietario y permisos; no la sustituyas sin verificar la huella.'))
+        policy = 'yes'
+    args = ['ssh', '-F', '/dev/null', '-T', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
+            '-o', 'IdentityAgent=none', '-o', 'StrictHostKeyChecking=' + policy, '-o', 'UpdateHostKeys=no',
+            '-o', 'GlobalKnownHostsFile=/dev/null', '-o', host_file_option(hosts),
+            '-o', 'ConnectTimeout=5', '-p', str(port), '-i', str(key), 'wsm@127.0.0.1', '/bin/sh -s']
     r = sp.run(args, input=scan_script.encode(), capture_output=True, timeout=60)
     if r.returncode:
         raise RuntimeError(tr('No se pudo explorar Tahoe. Comprueba que haya terminado de arrancar.\n').strip())
@@ -1504,22 +1695,31 @@ def scan():
 def supported(path):
     return (path.startswith(('/Applications/', '/System/Applications/')) or path == '/System/Library/CoreServices/Finder.app') and path.endswith('.app') and (not re.search('[\\x00-\\x1f\\x7f]', path)) and all((x not in ('', '.', '..') for x in path.split('/')[1:]))
 cache_file = P(__file__).resolve().parent / 'catalogo.bin'
+CATALOG_LIMIT = 16 * 2**20
 
 def cached_apps():
     try:
-        return parse_scan(cache_file.read_bytes())
+        return parse_scan(local_data(cache_file, CATALOG_LIMIT))
     except (OSError, ValueError):
         return []
 
 def scan_cached():
     items = scan()
     raw = b''.join(((p + '\x00' + i + '\x00').encode() for i, n, p in items))
+    if len(raw) > CATALOG_LIMIT:
+        return items  # Keep the last readable cache for the next offline start.
+    created = None
     try:
         with tempfile.NamedTemporaryFile(dir=cache_file.parent, delete=False) as f:
+            temp = P(f.name)
+            created = os.fstat(f.fileno())
             f.write(raw)
-        os.replace(f.name, cache_file)
+        os.replace(temp, cache_file)
     except OSError:
-        pass
+        if created is not None:
+            with contextlib.suppress(OSError):
+                if os.path.samestat(created, temp.lstat()):
+                    temp.unlink()
     return items
 
 def service(path):
@@ -1644,7 +1844,7 @@ def reconcile(data):
 def share_status():
     check()
     data = api('share')
-    if not isinstance(data, dict) or type(data.get('enabled')) is not bool or data.get('mac_path') != '~/Linux':
+    if not valid_reply(data) or type(data.get('enabled')) is not bool or data.get('mac_path') != '~/Linux':
         raise RuntimeError(tr('Respuesta de WSM incompatible.'))
     return data['enabled']
 
@@ -1654,7 +1854,7 @@ def set_share(enabled):
         raise ValueError('enabled')
     check()
     result = api('share', 'on' if enabled else 'off')
-    if result.get('ok') is not True or share_status() is not enabled:
+    if not isinstance(result, dict) or result.get('ok') is not True or share_status() is not enabled:
         raise RuntimeError(tr('No se pudo confirmar el estado. Pulsa Actualizar.'))
     if (root / 'runtime/config/share-off').exists() == enabled:
         raise RuntimeError(tr('El cambio está activo, pero puede perderse al reiniciar WSM.'))

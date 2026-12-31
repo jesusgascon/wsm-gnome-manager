@@ -26,7 +26,7 @@ def box(vertical=True, space=12):
     return Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=space)
 
 def label(t, style='body'):
-    a = Gtk.Label(label=t, xalign=0, wrap=True, selectable=True)
+    a = Gtk.Label(label=t, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True)
     a.add_css_class(style)
     return a
 
@@ -41,6 +41,12 @@ def row(parent, title, sub='', widget=None):
     r = Adw.ActionRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(sub))
     if widget:
         r.add_suffix(widget)
+        if isinstance(widget, (Gtk.Switch, Gtk.DropDown)):
+            widget.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        if isinstance(widget, Gtk.Switch):
+            r.set_activatable_widget(widget)
+        elif isinstance(widget, Gtk.Button) and widget.get_label():
+            widget.update_property([Gtk.AccessibleProperty.LABEL], [widget.get_label() + ' · ' + title])
     parent.add(r)
     return r
 
@@ -58,13 +64,18 @@ def worker(fn, done):
         except Exception as e:
             value = None
             error = e if isinstance(e, MountBusy) else (str(e) or type(e).__name__)
-        GLib.idle_add(done, value, error)
+        def deliver():
+            done(value, error)
+            return GLib.SOURCE_REMOVE
+        GLib.idle_add(deliver)
     threading.Thread(target=execute, daemon=True).start()
 
 class Window(Adw.ApplicationWindow):
 
     def __init__(self, app):
         super().__init__(application=app, title=tr('Mantenimiento WSM'), default_width=1000, default_height=724)
+        self.app_index = None
+        self.icon_epoch = 0
         self.launches = {}
         self.cards = {}
         self.icons = {}
@@ -92,14 +103,20 @@ class Window(Adw.ApplicationWindow):
         self.overlay.set_child(allbox)
         self.set_content(self.overlay)
         h = Adw.HeaderBar()
-        h.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle=VERSION+'  ·  '+os.uname().nodename))
+        self.window_title = Adw.WindowTitle(title=tr('Mantenimiento WSM'), subtitle=VERSION)
+        h.set_title_widget(self.window_title)
         self.update_button = button(tr('Actualizar'), self.check_updates)
-        self.refresh_button = button(tr('Refrescar datos'), self.refresh)
+        self.refresh_button = Gtk.Button(icon_name='view-refresh-symbolic', tooltip_text=tr('Refrescar datos'))
+        self.refresh_button.update_property([Gtk.AccessibleProperty.LABEL], [tr('Refrescar datos')])
+        self.refresh_button.connect('clicked', lambda *_: self.refresh())
         h.pack_end(self.update_button)
         h.pack_end(self.refresh_button)
         allbox.append(h)
         self.build_progress_panel(allbox)
         self.notice = label('', 'caption')
+        self.notice.set_lines(2)
+        self.notice.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.notice.bind_property('label', self.notice, 'tooltip-text', GObject.BindingFlags.SYNC_CREATE)
         self.notice.set_halign(Gtk.Align.CENTER)
         for side in ('start', 'end', 'top', 'bottom'):
             getattr(self.notice, 'set_margin_' + side)(8)
@@ -119,8 +136,13 @@ class Window(Adw.ApplicationWindow):
                                   vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
         side.set_child(self.nav)
         body.append(side)
-        body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        body.append(divider)
         body.append(self.stack)
+        self.sections = Gtk.MenuButton(icon_name='sidebar-show-symbolic', visible=False,
+                                      tooltip_text=tr('Secciones'))
+        self.sections.update_property([Gtk.AccessibleProperty.LABEL], [tr('Secciones')])
+        h.pack_start(self.sections)
         self.nav_group(tr('Máquina virtual'))
         home = self.page(tr('Resumen'), icon='computer-symbolic')
         head = box(False, 18)
@@ -129,7 +151,7 @@ class Window(Adw.ApplicationWindow):
         head.get_first_child().set_pixel_size(72)
         title = box(space=3)
         head.append(title)
-        title.append(label('macOS Tahoe', 'title-1'))
+        title.append(label('macOS', 'title-1'))
         self.state = label(tr('Consultando…'))
         title.append(self.state)
         launch_section = box(space=8)
@@ -150,12 +172,14 @@ class Window(Adw.ApplicationWindow):
         head.append(power)
         self.restart_button = button(tr('Reiniciar…'), self.restart_dialog, 'flat')
         self.restart_button.set_sensitive(False)
+        self.restart_button.set_tooltip_text(tr('Requiere que WSM confirme que macOS está en marcha.'))
         self.stop_button = button(tr('Apagar'), lambda: self.action('stop'), 'destructive-action')
         for control, icon in ((self.restart_button, 'view-refresh-symbolic'),
                               (self.stop_button, 'system-shutdown-symbolic')):
             content = Adw.ButtonContent(icon_name=icon, label=control.get_label())
             control.set_child(content)
             power.append(control)
+        self.quick_buttons = {}
         self.quick = box(space=8)
         home.append(self.quick)
         g = group(home, tr('Máquina virtual'))
@@ -163,7 +187,7 @@ class Window(Adw.ApplicationWindow):
         self.vm = row(g, tr('Procesadores y memoria'))
         self.gpu = row(g, tr('Gráficos y pantalla'))
         self.usage = row(g, tr('Proceso QEMU'))
-        g = group(home, 'Ubuntu')
+        g = group(home, tr('Equipo anfitrión'))
         self.mem = row(g, tr('Memoria disponible'))
         self.disk = row(g, tr('Disco de macOS'))
         self.bars = []
@@ -177,7 +201,8 @@ class Window(Adw.ApplicationWindow):
         apps.append(label(tr('Aplicaciones de Mac'), 'title-1'))
         self.search = Gtk.SearchEntry(placeholder_text=tr('Buscar por nombre, carpeta o identificador'))
         apps.append(self.search)
-        self.search.connect('search-changed', lambda *_: self.listapps())
+        self.search.update_property([Gtk.AccessibleProperty.LABEL], [tr('Buscar por nombre, carpeta o identificador')])
+        self.search.connect('search-changed', self.filter_apps)
         apps.append(label(tr('«Añadir» registra una app de macOS en WSM y puede crear un acceso en el escritorio.'), 'dim-label'))
         self.found = m.cached_apps()
         self.scanning = False
@@ -194,11 +219,14 @@ class Window(Adw.ApplicationWindow):
         services_controls.append(caption)
         controls.append(services_controls)
         apps.append(controls)
-        self.services.connect('notify::active', lambda *_: self.listapps())
+        self.services.connect('notify::active', lambda *_: self.listapps(reuse=True))
         self.explore = button(tr('Actualizar catálogo'), self.scan_apps)
-        apps.append(self.explore)
+        catalog_header = box(False, 10)
+        apps.insert_child_after(catalog_header, apps.get_first_child())
         self.scanlabel = label(tr('Última lista guardada') if self.found else tr('Catálogo básico de WSM'), 'dim-label')
-        apps.append(self.scanlabel)
+        self.scanlabel.set_hexpand(True)
+        catalog_header.append(self.scanlabel)
+        catalog_header.append(self.explore)
         filters=box(False,12)
         self.all_filter=Gtk.CheckButton(label=tr('Todas'),valign=Gtk.Align.CENTER)
         self.favorites_filter=Gtk.CheckButton(label=tr('Solo favoritas'),valign=Gtk.Align.CENTER)
@@ -211,11 +239,13 @@ class Window(Adw.ApplicationWindow):
         controls.insert(filters, 0)
         self.applist = box()
         apps.append(self.applist)
-        self.favorites_filter.connect('toggled', lambda *_: self.listapps())
+        self.favorites_filter.connect('toggled', lambda *_: self.listapps(reuse=True))
         self.nav_group(tr('Administración'))
         prefs = self.page(tr('Configuración'), icon='preferences-system-symbolic')
+        resources = box(space=14)
+        prefs.append(resources)
         lang_group=group(prefs,tr('Idioma del gestor'))
-        options=[tr('Idioma de Ubuntu')+' ('+{'es':'Español','en':'English'}[idioma.detect(os.environ)]+')','Español','English']
+        options=[tr('Idioma del sistema')+' ('+{'es':'Español','en':'English'}[idioma.detect(os.environ)]+')','Español','English']
         self.language=Gtk.DropDown.new_from_strings(options)
         self.language.update_property([Gtk.AccessibleProperty.LABEL], [tr('Idioma del gestor')])
         self.language.set_selected(idioma.codes.index(idioma.choice))
@@ -253,10 +283,11 @@ class Window(Adw.ApplicationWindow):
         self.show_usb(None)
         self.share_controls(prefs)
         self.reverse_controls(prefs)
-        prefs.append(label(tr('Recursos de macOS'), 'title-1'))
-        g = group(prefs, tr('Se aplican en el siguiente arranque'))
+        resources.append(label(tr('Recursos de macOS'), 'title-1'))
+        g = group(resources, tr('Se aplican en el siguiente arranque'))
         self.resource_service = button(tr('Abrir servicio WSM'), self.open_resource_service)
         self.resource_state = row(g, tr('Estado de los recursos'), tr('Consultando WSM…'), self.resource_service)
+        self.resource_service.bind_property('sensitive', self.resource_service, 'visible', GObject.BindingFlags.SYNC_CREATE)
         self.profile_choice = Gtk.DropDown.new_from_strings([tr('Personalizado'), tr('Ahorro'), tr('Equilibrado'), tr('Máximo')])
         self.profile_choice.set_valign(Gtk.Align.CENTER)
         self.profile_choice.update_property([Gtk.AccessibleProperty.LABEL], [tr('Perfil de rendimiento')])
@@ -264,41 +295,51 @@ class Window(Adw.ApplicationWindow):
         self.profile_row = row(g, tr('Perfil de rendimiento'), tr('Lee los ajustes de WSM para calcular recomendaciones.'), self.profile_choice)
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
         self.ram = Gtk.SpinButton.new_with_range(4, 30, 0.25)
-        self.sizes = ['1920x1080', '2560x1440', '3200x1800', '3840x2160']
+        self.ram.set_digits(2)  # 256 MiB is exactly 0.25 GiB.
+        self.default_sizes = ('1920x1080', '2560x1440', '3200x1800', '3840x2160')
+        self.sizes = list(self.default_sizes)
         self.res = Gtk.DropDown.new_from_strings(self.sizes)
         for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
             w.set_valign(Gtk.Align.CENTER)
             w.update_property([Gtk.AccessibleProperty.LABEL], [name])
-            row(g, name, '', w)
+            resource_row = row(g, name, '', w)
+            if w is self.ram:
+                self.ram_row = resource_row
         self.profile_choice.connect('notify::selected', self.apply_profile)
         self.cpu.connect('value-changed', self.custom_profile)
         self.ram.connect('value-changed', self.custom_profile)
         self.save = button(tr('Guardar cambios'), self.savecfg, 'suggested-action')
         self.res.connect('notify::selected', self.update_resource_save)
-        prefs.append(label(tr('Si las ventanas de modo apps aparecen blancas o recortadas tras cambiar la resolución dentro de macOS, vuelve a la resolución que funcionaba en el escritorio y apaga completamente antes de probar modo apps. La resolución del escritorio y la integración pueden comportarse de forma distinta.'), 'dim-label'))
-        prefs.append(label(tr('Los perfiles se calculan con la memoria total, no la libre. Cierra aplicaciones si falta memoria.'), 'dim-label'))
-        prefs.append(self.save)
-        prefs.append(button(tr('Leer ajustes guardados'), self.reload_resources))
-        prefs.append(label(tr('No es necesario arrancar macOS para guardar los recursos. El servicio WSM debe estar disponible.'), 'dim-label'))
+        save_bar = box(False, 8)
+        save_bar.set_halign(Gtk.Align.END)
+        save_bar.append(button(tr('Leer ajustes guardados'), self.reload_resources))
+        save_bar.append(self.save)
+        resources.append(save_bar)
+        resources.append(label(tr('Los perfiles usan la memoria total. Comprueba la memoria disponible en Resumen antes de arrancar.'), 'dim-label'))
         self.display_test = button(tr('Seleccionar 1080p'), lambda: self.res.set_selected(self.sizes.index('1920x1080')))
         self.res.bind_property('sensitive', self.display_test, 'sensitive', GObject.BindingFlags.SYNC_CREATE)
-        row(g, tr('Modo apps'), tr('Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.'), self.display_test)
+        display_help = group(resources, tr('Modo apps'))
+        row(display_help, tr('Ventanas en blanco o recortadas'),
+            tr('Anota la resolución anterior. Prueba 1080p, guarda los cambios y apaga macOS por completo antes de volver a abrirlo.'),
+            self.display_test)
         self.disable_resources()
         b = self.page(tr('Copias'), icon='document-save-symbolic')
         b.append(label(tr('Copias de seguridad'), 'title-1'))
         b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias contienen la máquina, sin la configuración global de WSM.')))
         self.active_location(b, backups=True)
-        g = group(b, tr('Máquina completa'))
         self.copyname = Gtk.Entry(placeholder_text=tr('Nombre opcional, por ejemplo, Antes de actualizar'), max_length=40)
         self.copyname.update_property([Gtk.AccessibleProperty.LABEL], [tr('Nombre de la copia (opcional)')])
         namebox = box(space=6)
         namebox.append(label(tr('Nombre de la copia (opcional)'), 'heading'))
         namebox.append(self.copyname)
         b.append(namebox)
+        g = group(b, '')
         row(g, tr('Crear copia verificada'), tr('Conserva el disco disperso, firmware y configuración de la VM.'), button(tr('Crear'), self.newcopy))
         self.copy_empty_group = group(b, '')
         self.copy_empty = row(self.copy_empty_group, tr('Consultando copias…'))
         self.copy_generation = 0
+        self.selection_generation = 0
+        self.rechecking_copy = None
         self.copy_controls = box(space=12)
         self.copy_controls.set_visible(False)
         b.append(self.copy_controls)
@@ -336,6 +377,7 @@ class Window(Adw.ApplicationWindow):
         self.copy_folder_button.connect('clicked', lambda btn: selected_path(btn, self.openpath))
         self.copies = []
         bar = box(False)
+        bar.set_halign(Gtk.Align.END)
         self.copy_controls.append(bar)
         self.verify_button = button(tr('Verificar'), lambda: self.copyaction(False))
         self.restore_button = button(tr('Restaurar…'), lambda: self.copyaction(True), 'destructive-action')
@@ -361,12 +403,17 @@ class Window(Adw.ApplicationWindow):
         t = self.page(tr('Herramientas'), icon='applications-system-symbolic')
         t.append(label(tr('Herramientas'), 'title-1'))
         g = group(t, tr('WSM · Gestor local')+' '+VERSION)
-        row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
+        install = row(g, tr('Carpeta de WSM'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
+        install.set_subtitle_lines(1)
+        install.set_tooltip_text(str(m.root))
+        row(g, tr('Compatibilidad'), tr('Consulta las versiones locales y las respuestas de la API de WSM.'),
+            button(tr('Comprobar'), self.check_compatibility))
         row(g, tr('Actualizaciones del gestor'), tr('Comprueba versiones, instala y vuelve a una versión anterior.'), button(tr('Abrir'), self.check_updates))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
-        for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), self.open_wsm_web)]:
+        for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Abre la interfaz local de WSM si un diálogo aparece recortado.'), self.open_wsm_web)]:
             row(g, name, desc, button(tr('Abrir'), fn))
         self.build_help()
+        self.adapt_navigation(side, divider, (head, actions, bar, save_bar, catalog_header))
         self.nav_sync()
         self.paint_update_status()
         self.refresh()
@@ -378,6 +425,66 @@ class Window(Adw.ApplicationWindow):
             GLib.timeout_add_seconds(8, self.reverse_tick)
             GLib.timeout_add_seconds(5, self.initial_update_check)
             GLib.timeout_add_seconds(30, self.auto_update_tick)
+
+    def adapt_navigation(self, side, divider, rows):
+        # Keep the original sidebar on libadwaita < 1.4.
+        if not hasattr(Adw, 'Breakpoint'):
+            return
+        menu = Gtk.Popover()
+        choices = box(space=2)
+        menu.set_child(choices)
+        self.sections.set_popover(menu)
+        def select(name):
+            menu.popdown()
+            self.stack.set_visible_child_name(name)
+        for name in self.nav_rows:
+            choices.append(button(name, lambda key=name: select(key), 'flat'))
+        self.set_size_request(480, 360)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 860sp'))
+        for widget, visible in ((side, False), (divider, False), (self.sections, True)):
+            narrow.add_setter(widget, 'visible', visible)
+        self.add_breakpoint(narrow)
+        small = Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 540sp'))
+        # Only one breakpoint applies at a time.
+        for widget, visible in ((side, False), (divider, False), (self.sections, True)):
+            small.add_setter(widget, 'visible', visible)
+        for widget in rows:
+            small.add_setter(widget, 'orientation', Gtk.Orientation.VERTICAL)
+        self.add_breakpoint(small)
+        self.sections.connect('notify::visible', self.nav_sync)
+
+    def check_compatibility(self):
+        def done(data, err):
+            if err:
+                self.report('Error', err)
+            else:
+                self.compatibility_dialog(data)
+        self.task(tr('Comprobando compatibilidad'), m.compatibility, check=False, finish=done)
+
+    def compatibility_dialog(self, data):
+        title = tr('Compatibilidad')
+        win = Adw.Window(transient_for=self, modal=True, title=title, **self.dialog_size(580, 640))
+        outer = box(space=0)
+        win.set_content(outer)
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=title))
+        outer.append(header)
+        content = box(space=16)
+        for edge in ('start', 'end', 'top', 'bottom'):
+            getattr(content, 'set_margin_' + edge)(20)
+        outer.append(Gtk.ScrolledWindow(child=content, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        status = group(content, tr('Servicio local'))
+        row(status, tr('Integración'), data['integration'])
+        row(status, tr('Consultas confirmadas'), data['api'])
+        content.append(label(tr('Una respuesta de WSM no confirma el funcionamiento de macOS ni de los dispositivos USB.'), 'dim-label'))
+        versions = group(content, tr('Componentes'))
+        row(versions, 'WSM GNOME Manager', VERSION)
+        for name, key in (('WSM Linux-port', 'wsm'), ('Reims vGPU', 'reims'), ('QEMU', 'qemu'), ('Linux', 'kernel')):
+            row(versions, name, data[key])
+        for lib, name in ((Gtk, 'GTK'), (Adw, 'Libadwaita')):
+            row(versions, name, f'{lib.get_major_version()}.{lib.get_minor_version()}.{lib.get_micro_version()}')
+        win.present()
+        return win
 
     def build_help(self):
         help_page=self.page(tr('Ayuda'), icon='help-browser-symbolic')
@@ -874,7 +981,7 @@ class Window(Adw.ApplicationWindow):
                 tr('iPhone o iPad') if d.get('auto') else tr('Dispositivo Apple'))
             name += f" · {d['vendor']:04x}:{d['product']:04x} · USB {d['bus']}/{d['address']}"
             action = tr('Desconectar') if d['attached'] else tr('Conectar')
-            status = tr('Conectado a macOS') if d['attached'] else tr('Sin conectar a macOS')
+            status = tr('Asignado por WSM · Comprueba en macOS si funciona') if d['attached'] else tr('Sin asignar')
             if d.get('problem'):
                 status += ' · ' + d['problem']
             control = button(action, lambda item=d, title=name, verb=action: self.confirm_usb(item, title, verb))
@@ -944,14 +1051,14 @@ class Window(Adw.ApplicationWindow):
         self.share_switch.set_sensitive(not error)
         self.finder.set_sensitive(enabled is True and not error)
         if error:
-            status = tr('Estado desconocido. Comprueba WSM y pulsa Actualizar.')
+            status = tr('Estado desconocido. Comprueba WSM y pulsa Refrescar datos.')
         else:
             status = tr('Acceso de lectura y escritura activo') if enabled else tr('Acceso desactivado')
         self.share_row.set_subtitle(status)
         self.share_row.set_tooltip_text(error)
 
     def read_share(self, *_):
-        if self.busy or self.share_reading or getattr(self, 'testing', False):
+        if self.busy or self.share_reading or self.update_closed or self.update_restart_required or getattr(self, 'testing', False):
             return
         if self.stack.get_visible_child_name() != tr('Configuración'):
             return
@@ -1074,7 +1181,7 @@ class Window(Adw.ApplicationWindow):
 
     def assistant_dialog(self, data):
         heading = tr('Asistente de archivos compartidos')
-        win = Adw.Window(transient_for=self, modal=True, default_width=690, default_height=660, title=heading)
+        win = Adw.Window(transient_for=self, modal=True, **self.dialog_size(690, 660), title=heading)
         outer = box(space=0)
         win.set_content(outer)
         header = Adw.HeaderBar()
@@ -1129,7 +1236,7 @@ class Window(Adw.ApplicationWindow):
                        'foreign':'Montaje ajeno en ~/Mac. No se modificará desde el gestor.',
                        'occupied':'La carpeta ~/Mac no está vacía. No se montará sobre tus archivos.',
                        'unsafe':'La ruta ~/Mac no es una carpeta segura.','unknown':'No se pudo consultar el montaje.'}
-        checkrow(g, '~/Mac',target_text[target], target in ('ready','mounted'),
+        checkrow(g, '~/Mac',target_text[target], target in ('ready','mounted') and not data.get('mode_mismatch'),
                  act('Ayuda de permisos',self.reverse_help) if target not in ('ready','mounted') else None)
         g = group(body, tr('Archivos compartidos · Ubuntu → macOS'))
         forward = data['forward']
@@ -1138,8 +1245,11 @@ class Window(Adw.ApplicationWindow):
                  True if forward == 'on' else None, act('Abrir configuración',lambda:goto('Configuración')))
         g = group(body, tr('Archivos compartidos · macOS → Ubuntu'))
         if data['kind'] == 'owned':
-            checkrow(g, 'Montaje existente', 'Comprueba SFTP y los permisos de las carpetas seleccionadas.',
-                     True, act('Comprobar carpetas',self.reverse_diagnose))
+            if data.get('mode_mismatch'):
+                checkrow(g, 'Montaje existente', 'Los permisos reales no coinciden con los solicitados. Desconecta el montaje y comprueba los permisos.', False)
+            else:
+                checkrow(g, 'Montaje existente', 'Comprueba SFTP y los permisos de las carpetas seleccionadas.',
+                         True, act('Comprobar carpetas',self.reverse_diagnose))
             checkrow(g, 'Desconectar de forma segura', 'Cierra los archivos antes de desconectar o apagar macOS.',
                      None, act('Desconectar',lambda:self.reverse_toggle() if self.reverse.status()['kind']=='owned' else self.reverse_refresh()))
         elif target == 'ready' and ssh == 'verified':
@@ -1161,8 +1271,7 @@ class Window(Adw.ApplicationWindow):
 
     def reverse_help(self):
         heading = tr('Ayuda de permisos')
-        win = Adw.Window(transient_for=self, modal=True, default_width=660,
-                         default_height=680, title=heading)
+        win = Adw.Window(transient_for=self, modal=True, **self.dialog_size(660, 680), title=heading)
         outer = box(space=0)
         win.set_content(outer)
         header = Adw.HeaderBar()
@@ -1208,7 +1317,10 @@ class Window(Adw.ApplicationWindow):
             info = None
         if info is not None:
             owned = info['kind'] == 'owned'
-            if owned:
+            if info.get('mode_mismatch'):
+                item(g, '~/Mac', tr('Los permisos reales no coinciden con los solicitados. Desconecta el montaje y comprueba los permisos.'),
+                     'dialog-warning-symbolic', 'warning', include=False)
+            elif owned:
                 state = tr('Conectado · Solo lectura') if info['readonly'] else tr('Conectado · Lectura y escritura')
                 item(g, state, '~/Mac', 'emblem-ok-symbolic', 'success', include=False)
             elif info['kind'] == 'off':
@@ -1292,8 +1404,7 @@ class Window(Adw.ApplicationWindow):
 
     def busy_mount_dialog(self, error, retry=False):
         heading = tr('El volumen Mac está en uso')
-        win = Adw.Window(transient_for=self, modal=True, default_width=560,
-                         default_height=460, title=heading)
+        win = Adw.Window(transient_for=self, modal=True, **self.dialog_size(560, 460), title=heading)
         outer = box(space=0)
         win.set_content(outer)
         header = Adw.HeaderBar()
@@ -1420,7 +1531,10 @@ class Window(Adw.ApplicationWindow):
 
     def reverse_open(self):
         try:
-            if self.reverse.status()['kind'] != 'owned':
+            info = self.reverse.status()
+            if info.get('mode_mismatch'):
+                raise RuntimeError(tr('Los permisos reales no coinciden con los solicitados. Desconecta el montaje y comprueba los permisos.'))
+            if info['kind'] != 'owned':
                 raise RuntimeError(tr('Conecta primero los archivos de macOS desde este gestor.'))
             Gio.AppInfo.launch_default_for_uri(self.reverse.target.as_uri(), None)
         except Exception as e:
@@ -1445,7 +1559,12 @@ class Window(Adw.ApplicationWindow):
         if self.rev_kind != kind:
             self.rev_results = {}
         self.rev_kind = kind
-        if owned:
+        mismatch = info.get('mode_mismatch', False)
+        if mismatch:
+            self.rev_results = {}
+            status = tr('Los permisos reales no coinciden con los solicitados. Desconecta el montaje y comprueba los permisos.')
+            icon, style = 'dialog-warning-symbolic', 'warning'
+        elif owned:
             status = tr('Conectado · Solo lectura') if info['readonly'] else tr('Conectado · Lectura y escritura')
             icon, style = 'emblem-ok-symbolic', 'success'
         elif not off:
@@ -1474,10 +1593,10 @@ class Window(Adw.ApplicationWindow):
         self.rev_status.set_tooltip_text(None)
         self.rev_connect.set_sensitive(not self.rev_auto_busy and (owned or
             (off and info['available'] and info['trusted'])))
-        self.rev_open.set_sensitive(owned and not self.rev_auto_busy)
-        self.rev_diag.set_sensitive(owned and not self.rev_auto_busy)
+        self.rev_open.set_sensitive(owned and not mismatch and not self.rev_auto_busy)
+        self.rev_diag.set_sensitive(owned and not mismatch and not self.rev_auto_busy)
         self.rev_mode.set_sensitive(off and not self.rev_auto_busy)
-        self.rev_auto.set_sensitive(not self.rev_auto_busy and (off or (owned and info['readonly'])))
+        self.rev_auto.set_sensitive(not mismatch and not self.rev_auto_busy and (off or (owned and info['readonly'])))
         settings = self.reverse.preferences()
         self.rev_sync = True
         try:
@@ -1499,7 +1618,9 @@ class Window(Adw.ApplicationWindow):
 
     def reverse_refresh(self):
         try:
-            self.paint_reverse(self.reverse.status())
+            info = self.reverse.status()
+            self.paint_reverse(info)
+            return info
         except Exception as e:
             self.rev_status.set_subtitle(tr('No se pudo consultar el montaje.'))
             self.rev_status.set_tooltip_text(str(e))
@@ -1512,14 +1633,12 @@ class Window(Adw.ApplicationWindow):
             return False
         if self.busy or self.rev_auto_busy:
             return True
-        self.reverse_refresh()
+        info = self.reverse_refresh()
+        if info is None:
+            return True
         settings = self.reverse.preferences()
         if (getattr(self, 'testing', False) or not settings['auto'] or
                 self.rev_mode.get_selected() != 0 or time.monotonic() < self.rev_next_auto):
-            return True
-        try:
-            info = self.reverse.status()
-        except Exception:
             return True
         if info['kind'] != 'off' or not info['available'] or not info['trusted']:
             return True
@@ -1528,12 +1647,12 @@ class Window(Adw.ApplicationWindow):
         self.paint_reverse(info)
         def run_auto():
             self.reverse.check()
-            active = self.reverse.running().get('running') is True
+            active = self.reverse.running().get('running')
             if self.rev_wait_off:
-                if not active:
+                if active is False or (active is None and m.probe_resources()[1]):
                     self.rev_wait_off = False
                 return None
-            if active:
+            if active is True:
                 return self.reverse.connect(True, settings['folders'])
             return None
         def done(out, err):
@@ -1565,7 +1684,9 @@ class Window(Adw.ApplicationWindow):
                 self.stack.set_visible_child_name(name)
 
     def nav_sync(self, *_):
-        item = self.nav_rows.get(self.stack.get_visible_child_name())
+        name = self.stack.get_visible_child_name()
+        self.window_title.set_title(name if name and self.sections.get_visible() else tr('Mantenimiento WSM'))
+        item = self.nav_rows.get(name)
         if item is not None and self.nav.get_selected_row() != item:
             self.nav.select_row(item)
 
@@ -1640,10 +1761,10 @@ class Window(Adw.ApplicationWindow):
         s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         c = Adw.Clamp(maximum_size=1480 if wide else 940, tightening_threshold=1120 if wide else 760)
         s.set_child(c)
-        v = box(space=18)
+        v = box(space=14)
         c.set_child(v)
         for edge in ['start', 'end', 'top', 'bottom']:
-            getattr(v, 'set_margin_' + edge)(24)
+            getattr(v, 'set_margin_' + edge)(20)
         self.stack.add_titled(s, name, name)
         item = Gtk.ListBoxRow()
         line = box(False, 10)
@@ -1655,6 +1776,7 @@ class Window(Adw.ApplicationWindow):
         title = label(name)
         title.set_selectable(False)
         line.append(title)
+        item.update_property([Gtk.AccessibleProperty.LABEL], [name])
         item.set_child(line)
         self.nav_rows[name] = item
         self.nav.append(item)
@@ -1669,13 +1791,31 @@ class Window(Adw.ApplicationWindow):
                 if self.busy or self.rev_auto_busy:
                     self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
                     return
-                self.update_closed = True
+                self.release_catalog()
                 self.destroy()
             self.confirm(tr('¿Cerrar sin guardar los cambios?'),
                          tr('Se perderán los ajustes pendientes de procesadores, memoria o pantalla.'), discard)
             return True
-        self.update_closed = True
+        self.release_catalog()
         return False
+
+    def release_catalog(self):
+        # A GTK callback can retain a closed window in a long-lived application.
+        # Do not keep launchers, cards or decoded icons alive along with it.
+        self.update_closed = True
+        self.icon_epoch += 1
+        self.app_index = None
+        self.found = []
+        self.app_groups = []
+        self.quick_available = {}
+        self.quick_buttons = {}
+        self.favorite_buttons = {}
+        self.images = {}
+        self.cards = {}
+        self.icons = {}
+        for parent in (self.applist, self.quick):
+            while child := parent.get_first_child():
+                parent.remove(child)
 
     def confirm(self, title, msg, fn, destructive=False):
         modern = hasattr(Adw, 'AlertDialog')
@@ -1704,7 +1844,7 @@ class Window(Adw.ApplicationWindow):
     def visual_report(self, title, data):
         versions=isinstance(data,list)
         heading=tr('Comparación de versiones') if versions else tr('Diagnóstico de WSM')
-        win=Adw.Window(transient_for=self,modal=True,default_width=620,default_height=520,title=heading)
+        win=Adw.Window(transient_for=self,modal=True,**self.dialog_size(620, 520),title=heading)
         outer=box(space=0)
         win.set_content(outer)
         bar=Adw.HeaderBar()
@@ -1773,14 +1913,14 @@ class Window(Adw.ApplicationWindow):
         error = title == 'Error'
         headings = {tr('Diagnosticando'): tr('Diagnóstico de WSM'), tr('Consultando GitHub'): tr('Comparación de versiones')}
         heading = tr('No se pudo completar la operación') if error else headings.get(title, title)
-        w = Adw.Window(transient_for=self, modal=True, default_width=440 if error else 640, title=heading)
+        w = Adw.Window(transient_for=self, modal=True, **self.dialog_size(480 if error else 640, 380 if error else 450), title=heading)
         v = box(space=0)
         w.set_content(v)
         bar = Adw.HeaderBar()
         bar.set_title_widget(Adw.WindowTitle(title=tr('Mantenimiento WSM') if error else heading))
         v.append(bar)
         body = box(space=16)
-        v.append(body)
+        v.append(Gtk.ScrolledWindow(child=body, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
         body.set_margin_start(22)
         body.set_margin_end(22)
         body.set_margin_top(16)
@@ -1790,20 +1930,11 @@ class Window(Adw.ApplicationWindow):
             icon.set_pixel_size(40)
             icon.add_css_class('warning')
             body.append(icon)
-            body.append(label(heading, 'title-3'))
-            first = text.splitlines()[0]
-            body.append(label(first if len(first) <= 150 else tr('Consulta los detalles para identificar la causa.')))
-        area = Gtk.ScrolledWindow(min_content_height=120 if error else 110, vexpand=True)
-        detail = label(text, 'body')
-        detail.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        detail.set_valign(Gtk.Align.START)
-        area.set_child(detail)
-        if error and (len(text) > 150 or '\n' in text):
-            exp = Gtk.Expander(label=tr('Detalles técnicos'))
-            exp.set_child(area)
-            body.append(exp)
-        elif not error:
-            body.append(area)
+            heading_label = label(heading, 'title-3')
+            heading_label.set_selectable(False)
+            body.append(heading_label)
+        # Keep the entire report (including recovery paths) in one scroll area.
+        body.append(label(text))
         buttons = box(False, 10)
         buttons.set_halign(Gtk.Align.END)
 
@@ -1813,8 +1944,18 @@ class Window(Adw.ApplicationWindow):
         copier = button(tr('Copiar detalles'), copy)
         buttons.append(copier)
         buttons.append(button(tr('Cerrar'), w.close, 'suggested-action'))
-        body.append(buttons)
+        self.dialog_actions(v, buttons)
+        w.set_focus(buttons.get_last_child())
         w.present()
+        return w
+
+    @staticmethod
+    def dialog_actions(parent, buttons):
+        buttons.set_margin_end(18)
+        buttons.set_margin_top(12)
+        buttons.set_margin_bottom(16)
+        parent.append(Gtk.Separator())
+        parent.append(buttons)
 
     def result(self, title, out, err):
         if isinstance(err, MountBusy):
@@ -1906,15 +2047,18 @@ class Window(Adw.ApplicationWindow):
         else:
             self.task_indeterminate = False
             self.progress.set_fraction(fraction)
-            self.task_percent.set_label(tr('Fase: ') + f'{fraction:.0%}')
+            percent = 100 if fraction == 1 else min(99, round(100 * fraction))
+            self.task_percent.set_label(tr('Fase: ') + f'{percent}%')
             self.task_percent.add_css_class('accent')
             if fraction == 1:
                 remaining = duration(0)
             elif fraction >= 0.05 and phase_elapsed >= 2:
-                remaining = duration(phase_elapsed*(1-fraction)/fraction)
+                remaining = duration(max(1, phase_elapsed*(1-fraction)/fraction))
         self.task_remaining.set_label(remaining)
 
     def task(self, title, fn, check=True, finish=None, tracked=False):
+        if self.update_closed or self.update_restart_required:
+            return
         if self.busy or self.rev_auto_busy:
             self.toast(tr('Hay otra operación de archivos en curso.'), 'dialog-information-symbolic')
             return
@@ -1978,7 +2122,7 @@ class Window(Adw.ApplicationWindow):
             return
         modes = ('window','start','apps')
         names = [tr('En ventana'), tr('Pantalla completa'), tr('Modo apps')]
-        win = Adw.Window(transient_for=self, modal=True, default_width=460, title=tr('Reiniciar macOS'))
+        win = Adw.Window(transient_for=self, modal=True, **self.dialog_size(500, 385), title=tr('Reiniciar macOS'))
         outer = box(space=0)
         win.set_content(outer)
         bar = Adw.HeaderBar()
@@ -1987,7 +2131,7 @@ class Window(Adw.ApplicationWindow):
         content = box(space=16)
         for edge in ('start','end','top','bottom'):
             getattr(content,'set_margin_'+edge)(20)
-        outer.append(content)
+        outer.append(Gtk.ScrolledWindow(child=content, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
         content.append(label(tr('Guarda tu trabajo y cierra los archivos compartidos. Se apagará macOS y volverá a arrancar con los recursos guardados. Las aplicaciones abiertas se cerrarán.')))
         g = group(content,tr('Modo de arranque'))
         choice = Gtk.DropDown.new_from_strings(names)
@@ -1996,7 +2140,7 @@ class Window(Adw.ApplicationWindow):
         row(g,tr('Arrancar después del apagado'),'',choice)
         buttons = box(False,8)
         buttons.set_halign(Gtk.Align.END)
-        content.append(buttons)
+        self.dialog_actions(outer, buttons)
         buttons.append(button(tr('Cancelar'),win.destroy))
         def execute():
             mode = modes[choice.get_selected()]
@@ -2027,7 +2171,7 @@ class Window(Adw.ApplicationWindow):
             self.rev_next_auto = time.monotonic() + 30
             if not err:
                 self.last_mode = mode
-            self.mark_mode(None if err else mode)
+            self.mark_mode(None)  # Only the service can confirm a mode.
             self.result(tr('Reiniciando macOS'),out,err)
         self.mode_epoch += 1
         self.mark_mode(mode, pending=True)
@@ -2059,11 +2203,13 @@ class Window(Adw.ApplicationWindow):
                 return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
             def done(out, err):
                 if k != 'ui':
+                    if not err and k in self.mode_buttons:
+                        self.last_mode = k
                     self.mark_mode(None)
                 self.result(title, out, err)
             title = {'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k]
             self.task(title, launch, finish=done)
-        if k != 'ui' and (m.vm / 'qemu.pid').exists():
+        if k != 'ui' and ((m.vm / 'qemu.pid').exists() or self.restart_button.get_sensitive()):
             self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque. Se desconectarán los archivos de macOS gestionados por esta aplicación.'), execute)
         else:
             execute()
@@ -2083,26 +2229,50 @@ class Window(Adw.ApplicationWindow):
         except Exception as e:
             self.report('Error', e)
 
-    def selection(self, *_):
+    def selection(self, *_, previous=None):
         if self.updating_copies:
             return
+        self.selection_generation += 1
+        self.rechecking_copy = previous
+        token = self.selection_generation
         i = self.pick.get_selected()
         self.selected_copy = None
-        if i < len(self.copies):
-            path = self.copies[i]
-            try:
-                inventory = m.backup_inventory(path)
-                kind = (tr('Recuperación tras restauración') if m.re.fullmatch(r'Anterior-[0-9]{8}-[0-9]{6}', path.name)
-                        else tr('Copia de la máquina'))
-                self.copyinfo.set_title(GLib.markup_escape_text(kind + ' · ' + m.copy_label(path)))
-                self.copyinfo.set_subtitle(GLib.markup_escape_text(str(path)))
-                self.copyinfo.set_tooltip_text(str(path))
-                self.selected_copy = (path, inventory)
-            except (OSError, RuntimeError, ValueError) as exc:
+        self.copyinfo.set_title(tr('Selecciona una copia válida.') if self.copies else tr('Sin copias disponibles'))
+        self.enable_copy_actions()
+        if i >= len(self.copies):
+            self.rechecking_copy = None
+            if previous:
+                self.notice.set_label(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
+            return
+        path = self.copies[i]
+        self.copyinfo.set_title(tr('Consultando copias…'))
+
+        def read():
+            return m.backup_inventory(path), m.copy_label(path)
+
+        def done(data, err):
+            if token != self.selection_generation or self.update_closed or self.update_restart_required:
+                return
+            self.rechecking_copy = None
+            if previous and (err or previous != (path, data[0])):
+                self.pick.set_selected(len(self.copies))
+                self.notice.set_label(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
+                return
+            if err:
                 self.copyinfo.set_title(tr('Actualiza las copias'))
-                self.notice.set_label(str(exc))
-        else:
-            self.copyinfo.set_title(tr('Selecciona una copia válida.') if self.copies else tr('Sin copias disponibles'))
+                self.notice.set_label(str(err))
+                return
+            inventory, detail = data
+            kind = (tr('Recuperación tras restauración') if m.re.fullmatch(r'Anterior-[0-9]{8}-[0-9]{6}', path.name)
+                    else tr('Copia de la máquina'))
+            self.copyinfo.set_title(GLib.markup_escape_text(kind + ' · ' + detail))
+            self.copyinfo.set_subtitle(GLib.markup_escape_text(str(path)))
+            self.copyinfo.set_tooltip_text(str(path))
+            self.selected_copy = (path, inventory)
+            self.enable_copy_actions()
+        worker(read, done)
+
+    def enable_copy_actions(self):
         valid = self.selected_copy is not None
         if not valid:
             self.copyinfo.set_subtitle('')
@@ -2130,7 +2300,7 @@ class Window(Adw.ApplicationWindow):
             self.copy_empty.set_subtitle(tr('Pulsa Crear para guardar tu primera copia verificada de macOS.'))
         # Gtk.DropDown selects index 0 as soon as its model changes. Never let
         # that transient choice authorize an operation, even with one item left.
-        previous = self.selected_copy
+        previous = self.selected_copy or self.rechecking_copy
         self.copies = paths
         self.updating_copies = True
         try:
@@ -2139,12 +2309,9 @@ class Window(Adw.ApplicationWindow):
             self.pick.set_selected(paths.index(previous[0]) if previous and previous[0] in paths else len(paths))
         finally:
             self.updating_copies = False
-        self.selection()
-        if previous and self.selected_copy != previous:
-            self.pick.set_selected(len(paths))
-            self.notice.set_label(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
-            if not paths and not failed and not excluded:
-                self.copy_empty.set_subtitle(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
+        self.selection(previous=previous)
+        if previous and not paths and not failed and not excluded:
+            self.copy_empty.set_subtitle(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
 
     def confirmed_copy(self):
         if not self.selected_copy:
@@ -2237,7 +2404,7 @@ class Window(Adw.ApplicationWindow):
 
     def compact_dialog(self, data, backup=None, result=False, inventory=None):
         title = tr('Resultado de la compactación') if result else tr('Compactar disco QCOW2')
-        w = Adw.Window(transient_for=self, modal=True, default_width=620, title=title)
+        w = Adw.Window(transient_for=self, modal=True, **self.dialog_size(620, 480 if result else 610), title=title)
         outer = box(space=0)
         w.set_content(outer)
         h = Adw.HeaderBar()
@@ -2246,7 +2413,7 @@ class Window(Adw.ApplicationWindow):
         content = box(space=18)
         for edge in ('start','end','top','bottom'):
             getattr(content,'set_margin_'+edge)(20)
-        outer.append(content)
+        outer.append(Gtk.ScrolledWindow(child=content, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER))
         def size(n):
             return f'{n/2**30:.2f} GiB'
         g = group(content, tr('Espacio del disco'))
@@ -2285,7 +2452,7 @@ class Window(Adw.ApplicationWindow):
             start = button(tr('Compactar…'), proceed, 'suggested-action')
             start.set_sensitive(backup is not None and data['free'] >= data['required'])
             buttons.append(start)
-        content.append(buttons)
+        self.dialog_actions(outer, buttons)
         w.present()
         return w
 
@@ -2370,7 +2537,9 @@ class Window(Adw.ApplicationWindow):
         if self.profile_sync or not hasattr(self,'save'):
             return
         dirty = self.resources_dirty()
-        self.save.set_sensitive(dirty)
+        invalid_step = dirty and round(self.ram.get_value() * 1024) % 256 != 0
+        self.ram_row.set_subtitle(tr('Usa incrementos de 0,25 GiB (256 MiB).') if invalid_step else '')
+        self.save.set_sensitive(dirty and not invalid_step)
         self.save.set_label(tr('Guardar cambios') if dirty or self.resource_baseline is None else tr('Sin cambios pendientes'))
 
     def custom_profile(self, *_):
@@ -2412,6 +2581,7 @@ class Window(Adw.ApplicationWindow):
         self.update_resource_save()
 
     def disable_resources(self):
+        self.ram_row.set_subtitle('')
         self.resource_baseline = None
         self.profile_options = {}
         for widget in (self.profile_choice, self.cpu, self.ram, self.res, self.save):
@@ -2435,7 +2605,7 @@ class Window(Adw.ApplicationWindow):
         self.disable_resources()
         self.resource_service.set_sensitive(False)
         running = r.get('running') if isinstance(r, dict) else None
-        self.resource_state.set_subtitle(tr('macOS en marcha · Los cambios requieren apagar y volver a arrancar la VM.') if running is True else
+        self.resource_state.set_subtitle(tr('WSM indica un proceso activo. Apaga y vuelve a arrancar para aplicar los cambios.') if running is True else
                                          tr('macOS detenido · Puedes guardar los ajustes antes de arrancar.') if running is False else
                                          tr('No se pudo determinar el estado de macOS.'))
         try:
@@ -2458,6 +2628,13 @@ class Window(Adw.ApplicationWindow):
             self.profile_choice.set_selected(PROFILES.index(selected)+1 if selected in PROFILES else 0)
         finally:
             self.profile_sync = False
+        # Keep an upstream-specific resolution without offering it on unrelated hosts.
+        sizes = list(self.default_sizes)
+        if m.valid_display({'resolution': d}) and d not in sizes:
+            sizes.append(d)
+        if sizes != self.sizes:
+            self.sizes = sizes
+            self.res.set_model(Gtk.StringList.new(sizes))
         self.profile_choice.set_sensitive(bool(self.profile_options) and d in self.sizes)
         for widget in (self.cpu, self.ram, self.res):
             widget.set_sensitive(d in self.sizes)
@@ -2485,6 +2662,7 @@ class Window(Adw.ApplicationWindow):
     def readcfg(self):
         self.disable_resources()
         self.resource_service.set_sensitive(False)
+        self.resource_state.set_tooltip_text(None)
         self.resource_state.set_subtitle(tr('Consultando WSM…'))
         self.cfg_generation += 1
         generation = self.cfg_generation
@@ -2494,13 +2672,14 @@ class Window(Adw.ApplicationWindow):
             if not err and data:
                 self.load_resources(*data)
             else:
-                self.resource_state.set_subtitle(tr('Servicio sin conexión · Abre WSM para leer y guardar los recursos.'))
+                self.resource_state.set_subtitle(tr('No se pudieron leer los recursos. Comprueba el servicio y la compatibilidad.'))
+                self.resource_state.set_tooltip_text(str(err) if err else None)
                 self.resource_service.set_sensitive(True)
                 self.profile_row.set_subtitle(tr('No se pudieron obtener los límites de recursos.'))
         worker(m.resource_settings, done)
 
     def savecfg(self):
-        if not self.resources_dirty():
+        if not self.resources_dirty() or not self.save.get_sensitive():
             return
         c, memory, d, selected = self.current_resources()
         def saved(out, err):
@@ -2519,6 +2698,8 @@ class Window(Adw.ApplicationWindow):
                      lambda: self.task(tr('Configuración'), lambda: m.configure(c, memory, d), finish=saved))
 
     def paint_launch(self, key):
+        if key in self.quick_buttons:
+            self.quick_buttons[key].set_sensitive(key not in self.launches)
         if key not in self.cards:
             return
         card, spinner, note = self.cards[key]
@@ -2533,7 +2714,7 @@ class Window(Adw.ApplicationWindow):
             card.remove_css_class('suggested-action')
 
     def launchapp(self, a, key, name):
-        if key in self.launches:
+        if key in self.launches or self.busy or self.update_closed or self.update_restart_required:
             return
         self.launches[key] = name
         self.paint_launch(key)
@@ -2592,12 +2773,12 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def scan_apps(self, automatic=False):
-        if self.scanning or self.busy:
+        if self.scanning or self.busy or self.update_closed or self.update_restart_required:
             return
         self.scanning = True
         self.explore.set_sensitive(False)
         if not automatic or not self.nextscan:
-            self.scanlabel.set_label(tr('Buscando aplicaciones en Tahoe…'))
+            self.scanlabel.set_label(tr('Buscando aplicaciones en macOS…'))
 
         def done(data, err):
             self.scanning = False
@@ -2606,16 +2787,16 @@ class Window(Adw.ApplicationWindow):
             self.explore.set_sensitive(True)
             if err:
                 self.nextscan = time.monotonic() + 30
-                self.scanlabel.set_label((tr('Última lista guardada') if self.found else tr('Catálogo básico')) + tr(' · Sin conexión con Tahoe. Se reintentará automáticamente.'))
+                self.scanlabel.set_label((tr('Última lista guardada') if self.found else tr('Catálogo básico')) + tr(' · No se pudo actualizar. Se volverá a intentar.'))
                 if not automatic:
                     self.report('Error', err)
                 return
             self.nextscan = time.monotonic() + 300
-            changed = self.found != data
+            self.icon_epoch += 1
+            self.icons.clear()
             self.found = data
             self.scanlabel.set_label(f"{tr('Catálogo actualizado · ')}{time.strftime('%H:%M')}")
-            if changed or not automatic or (not self.icons):
-                self.listapps()
+            self.listapps()
         worker(m.scan_cached, done)
 
     def sync_removed(self):
@@ -2661,13 +2842,15 @@ class Window(Adw.ApplicationWindow):
             GLib.idle_add(self.refresh_favorite_filter)
 
     def refresh_favorite_filter(self):
-        if self.favorites_filter.get_active():
-            self.listapps()
+        if not self.update_closed and not self.update_restart_required and self.favorites_filter.get_active():
+            self.listapps(reuse=True)
         return False
 
     def paint_favorite(self, star, active):
         star.set_icon_name('starred-symbolic' if active else 'non-starred-symbolic')
-        star.set_tooltip_text(tr('Quitar de favoritas') if active else tr('Marcar como favorita'))
+        action = tr('Quitar de favoritas') if active else tr('Marcar como favorita')
+        star.set_tooltip_text(action)
+        star.update_property([Gtk.AccessibleProperty.LABEL], [action + ' · ' + star.app_name])
         if active:
             star.add_css_class('accent')
         else:
@@ -2699,6 +2882,8 @@ class Window(Adw.ApplicationWindow):
             name_label = Gtk.Label(label=name, max_width_chars=16, ellipsize=Pango.EllipsizeMode.END)
             tile.append(name_label)
             b = Gtk.Button(child=tile, tooltip_text=name)
+            b.update_property([Gtk.AccessibleProperty.LABEL], [tr('Abrir') + ' · ' + name])
+            b.set_sensitive(key not in self.launches)
             b.connect('clicked', lambda _, a=app,k=key,n=name: self.launchapp(a,k,n))
             self.quick_buttons[key] = b
             grid.insert(b,-1)
@@ -2712,32 +2897,52 @@ class Window(Adw.ApplicationWindow):
         self.favorites_filter.set_active(True)
         self.stack.set_visible_child_name(tr('Aplicaciones'))
 
-    def listapps(self):
-        q = self.search.get_text().strip().casefold()
-        v = self.applist
-        while v.get_first_child():
-            v.remove(v.get_first_child())
+    def read_app_index(self):
+        def launcher(path):
+            try:
+                app = DesktopAppInfo.new_from_filename(str(path))
+            except (TypeError, ValueError, GLib.Error):
+                # Gio rejects malformed files and launchers missing their executable.
+                app = None
+            # WSM may suffix filenames on collision. Keep the actual filename
+            # for removal, but use the original bundle ID to join the catalog.
+            ident = (DesktopAppInfo.get_string(app, 'X-WSM-Bundle') if app else None) or path.name[8:-8]
+            return app, ident
         paths = sorted(P(GLib.get_user_data_dir(), 'applications').glob('WSM.App.*.desktop'))
         available = {}
         for p in paths:
-            a = DesktopAppInfo.new_from_filename(str(p))
-            if a:
-                available[p.name[8:-8].lower()] = (a, p.name[8:-8])
+            a, ident = launcher(p)
+            if a and not DesktopAppInfo.get_is_hidden(a):
+                available.setdefault(ident.lower(), (a, ident))
         try:
-            catalog = list(self.found or m.catalog())
+            entries = {}
+            for item in self.found or m.catalog():
+                entries.setdefault(item[0].lower(), item)
+            catalog = list(entries.values())
         except Exception:
             catalog = []
         saved = {}
         known = {i.lower() for i, n, p in catalog}
         for p in sorted(P(GLib.get_user_data_dir(), 'wsm-accesos-retirados').glob('WSM.App.*.desktop')):
-            ident = p.name[8:-8]
+            old, ident = launcher(p)
             key = ident.lower()
-            if key in available:
+            if not old or key in available or key in saved:
                 continue
-            old = DesktopAppInfo.new_from_filename(str(p))
             saved[key] = (p.name, old)
             if key not in known:
                 catalog.append((ident, old.get_name() if old else ident, '/Applications/'))
+        return catalog, available, saved
+
+    def listapps(self, *, reuse=False):
+        if self.update_closed or self.update_restart_required:
+            return
+        if not reuse or self.app_index is None:
+            self.app_index = self.read_app_index()
+        catalog, available, saved = self.app_index
+        self.app_groups = []
+        v = self.applist
+        while v.get_first_child():
+            v.remove(v.get_first_child())
         self.catalog_ids = {ident for ident, _, _ in catalog}
         self.icons = {key: value for key, value in self.icons.items() if key in self.catalog_ids}
         self.images = {}
@@ -2746,21 +2951,25 @@ class Window(Adw.ApplicationWindow):
         hidden = {i.lower() for i, n, p in catalog if m.service(p) and (not self.services.get_active())}
         catalog = [x for x in catalog if x[0].lower() not in hidden]
         available = {k: v for k, v in available.items() if k not in hidden}
-        self.quick_available = available
-        self.quick_access(available)
+        if not reuse or available != getattr(self, 'quick_available', None):
+            self.quick_available = available
+            self.quick_access(available)
         favorites = set(self.desktop_settings['favorites'])
         only_favorites = self.favorites_filter.get_active()
         self.favorite_buttons = {}
 
         def draw(title, items):
-            matches = [i for i in items if q in (i[0] + ' ' + i[1] + ' ' + i[2] + ' ' + folder(i[2])).casefold()]
+            matches = items
             if only_favorites:
                 matches = [i for i in matches if i[0].lower() in favorites]
             if not matches:
                 return
-            v.append(label(f'{title} · {len(matches)}', 'heading'))
+            heading = label(title, 'heading')
+            v.append(heading)
             grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, min_children_per_line=1, max_children_per_line=9, column_spacing=8, row_spacing=8)
             v.append(grid)
+            children = []
+            self.app_groups.append((title, heading, grid, children))
             for ident, name, path in matches:
                 app = available.get(ident.lower(), (None, None))[0]
                 filename, old = saved.get(ident.lower(), (None, None))
@@ -2794,10 +3003,13 @@ class Window(Adw.ApplicationWindow):
                 card.add_css_class('card')
                 overlay = Gtk.Overlay()
                 overlay.set_child(card)
+                grid.insert(overlay, -1)
+                children.append((overlay.get_parent(), ' '.join((ident, name, path, folder(path))).casefold()))
                 is_favorite = ident.lower() in favorites
                 star = Gtk.Button(halign=Gtk.Align.START, valign=Gtk.Align.START)
                 star.add_css_class('flat')
                 star.add_css_class('circular')
+                star.app_name = name
                 self.paint_favorite(star, is_favorite)
                 star.connect('clicked', lambda _, i=ident: self.toggle_favorite(i))
                 self.favorite_buttons[ident.lower()] = star
@@ -2810,9 +3022,9 @@ class Window(Adw.ApplicationWindow):
                     remove = Gtk.Button(icon_name='list-remove-symbolic', halign=Gtk.Align.END, valign=Gtk.Align.START, tooltip_text=tr('Quitar ') + name + tr(' de GNOME'))
                     remove.add_css_class('flat')
                     remove.add_css_class('circular')
-                    remove.connect('clicked', lambda _, f='WSM.App.' + ident + '.desktop', n=name: self.change_shortcut(f, n))
+                    remove.connect('clicked', lambda _, f=P(DesktopAppInfo.get_filename(app)).name, n=name: self.change_shortcut(f, n))
                     overlay.add_overlay(remove)
-                    grid.insert(overlay, -1)
+                    card.update_property([Gtk.AccessibleProperty.LABEL], [tr('Abrir') + ' · ' + name])
                     continue
                 elif filename:
                     note.set_label(tr('+ Recuperar'))
@@ -2823,44 +3035,68 @@ class Window(Adw.ApplicationWindow):
                     card.connect('clicked', lambda _, p=path, n=name: self.report(n, tr('WSM no permite registrar aplicaciones en esta ubicación. Puedes abrirla desde el escritorio de macOS.\n\n') + p))
                 else:
                     card.connect('clicked', lambda _, p=path, n=name: self.confirm(tr('Añadir ') + n, tr('WSM puede crear accesos en GNOME y abrir la aplicación.'), lambda: self.task(tr('Aplicaciones'), lambda: m.add(p, self.found))))
-                grid.insert(overlay, -1)
+                card.update_property([Gtk.AccessibleProperty.LABEL], [note.get_label() + ' · ' + name])
         paths_by_id = {i.lower(): p for i, n, p in catalog}
         draw(tr('Registradas en GNOME'), [(i, a.get_name(), paths_by_id.get(i.lower(), '')) for a, i in available.values()])
         pending = [item for item in catalog if item[0].lower() not in available]
         for section in (tr('Aplicaciones'), tr('Utilidades'), tr('Servicios del sistema')):
             draw(section, [x for x in pending if folder(x[2]) == section])
-        if not catalog:
-            v.append(label(tr('Catálogo no disponible. Comprueba el montaje y app.js.')))
-        if not v.get_first_child():
-            v.append(label(tr('Ninguna aplicación coincide con la búsqueda.')))
+        self.no_results = label(tr('Ninguna aplicación coincide con la búsqueda.') if self.app_groups else
+                                tr('Marca aplicaciones con la estrella del catálogo.') if only_favorites else
+                                tr('Sin catálogo local. Abre macOS y pulsa Actualizar catálogo.'))
+        v.append(self.no_results)
+        self.filter_apps()
         if not self.loading and (not getattr(self, 'testing', False)):
-            ids = [i for i, n, p in catalog if not i.startswith('ruta:') and i.lower() not in available and (i not in self.icons)]
+            ids = [i for i in self.images if not i.startswith('ruta:') and i not in self.icons]
+            if not ids:
+                return
+            epoch = self.icon_epoch
             self.loading = True
 
             def load():
-                if not ids or not m.running():
+                if m.running().get('running') is not True:
                     return
                 for i in ids:
-                    if self.update_closed or self.update_restart_required:
+                    if self.update_closed or self.update_restart_required or epoch != self.icon_epoch:
                         return
-                    if i not in self.catalog_ids:
+                    if i not in self.images:
                         continue
                     try:
                         data = m.icon_data(i)
                         if data:
-                            GLib.idle_add(self.apply_icon, i, data)
-                    except OSError:
+                            GLib.idle_add(self.apply_icon, i, data, epoch)
+                    except (OSError, RuntimeError, ValueError):
                         continue
 
             def finish(*_):
                 self.loading = False
                 if self.update_closed or self.update_restart_required:
                     return
-                if any((i not in ids and i not in self.icons and (not i.startswith('ruta:')) for i in self.images)):
-                    self.listapps()
+                if epoch != self.icon_epoch or any(i not in ids and i not in self.icons and not i.startswith('ruta:') for i in self.images):
+                    self.listapps(reuse=True)
             worker(load, finish)
 
-    def apply_icon(self, ident, data):
+    def filter_apps(self, *_):
+        # Searching reuses the visible catalogue, including focus and pending launches.
+        if self.update_closed or self.update_restart_required or not hasattr(self, 'no_results'):
+            return
+        query = self.search.get_text().strip().casefold()
+        any_hits = False
+        for title, heading, grid, children in self.app_groups:
+            count = 0
+            for child, keywords in children:
+                show = query in keywords
+                child.set_visible(show)
+                count += show
+            grid.set_visible(bool(count))
+            heading.set_visible(bool(count))
+            heading.set_label(f'{title} · {count}')
+            any_hits |= bool(count)
+        self.no_results.set_visible(not any_hits)
+
+    def apply_icon(self, ident, data, epoch=None):
+        if epoch is not None and epoch != self.icon_epoch:
+            return
         if self.update_closed or self.update_restart_required or ident not in self.catalog_ids:
             return
         try:
@@ -2871,8 +3107,38 @@ class Window(Adw.ApplicationWindow):
         if ident in self.images:
             self.images[ident].set_from_paintable(texture)
 
-    def status_text(self, text, color):
-        self.state.set_markup('<span foreground="' + color + '">●</span>  ' + GLib.markup_escape_text(text))
+    def status_text(self, text, style):
+        for name in ('error', 'success', 'warning', 'dim-label'):
+            self.state.remove_css_class(name)
+        self.state.add_css_class(style)
+        self.state.set_label(text)
+        self.state.update_property([Gtk.AccessibleProperty.LABEL], [tr('Estado de macOS') + ' · ' + text])
+
+    def qemu_usage(self, pid):
+        # /proc/PID/stat starts with PID and a parenthesized comm (may contain spaces).
+        unavailable = (tr('Sin datos'), None, '')
+        previous, self.cpuclock = self.cpuclock, None
+        if not pid:
+            return unavailable
+        try:
+            fields = P(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+            ticks = int(fields[11]) + int(fields[12])
+            identity = (pid, int(fields[19]))
+            rss = int(fields[21]) * os.sysconf('SC_PAGE_SIZE')
+            hz = os.sysconf('SC_CLK_TCK')
+            now = time.monotonic()
+            secs = max(0, int(time.clock_gettime(time.CLOCK_BOOTTIME) - identity[1] / hz))
+            if m.active_pid() != pid:
+                return unavailable
+            fraction, cpu = None, ''
+            if previous and previous[0] == identity and now > previous[2]:
+                fraction = max(0, ticks - previous[1]) / hz / (now - previous[2]) / (os.cpu_count() or 1)
+                cpu = f"{fraction:.1%}{tr(' del equipo · ')}"
+            self.cpuclock = (identity, ticks, now)
+            elapsed = f"  ·  {secs // 3600:02}:{secs // 60 % 60:02}:{secs % 60:02}"
+            return cpu + f"{rss / 2**30:.1f}{tr(' GiB residentes · PID ')}{pid}", fraction, elapsed
+        except (OSError, ValueError, IndexError):
+            return unavailable
 
     def poll(self):
         if self.update_closed or self.update_restart_required:
@@ -2885,63 +3151,81 @@ class Window(Adw.ApplicationWindow):
         def read():
             m.check()
             r, stopped = m.probe_resources()
-            g = m.api('settings/graphics') if r else {}
-            d = m.api('settings/display')['resolution'] if r else ''
+            def optional(path):
+                try:
+                    value = m.api(path)
+                    return value if m.valid_reply(value) else {}
+                except (OSError, ValueError, RuntimeError):
+                    return {}
+            g = optional('settings/graphics') if r else {}
+            display = optional('settings/display') if r else {}
+            d = display['resolution'] if m.valid_display(display) else tr('Resolución sin confirmar')
             import tomllib
             cfg = tomllib.loads((m.vm / 'vm.toml').read_text())
             lines = dict(((l.split(':')[0], int(l.split()[1])) for l in P('/proc/meminfo').read_text().splitlines()))
             disk = m.vm / 'disk.qcow2'
-            usage = tr('Sin proceso activo')
-            fraction = 0
-            elapsed = ''
-            try:
-                pid = int((m.vm / 'qemu.pid').read_text())
-                if 'qemu-system' in os.readlink(f'/proc/{pid}/exe'):
-                    rss = m.run('ps', '-p', str(pid), '-o', 'rss=')
-                    ticks = sum(map(int, P(f'/proc/{pid}/stat').read_text().split()[13:15]))
-                    now = time.monotonic()
-                    cpu = ''
-                    if self.cpuclock and self.cpuclock[0] == pid:
-                        fraction = max(0, (ticks - self.cpuclock[1]) * 100 / os.sysconf('SC_CLK_TCK') / (now - self.cpuclock[2])) / 100 / (os.cpu_count() or 1)
-                        cpu = f"{fraction:.1%}{tr(' del equipo · ')}"
-                    secs = int(m.run('ps', '-p', str(pid), '-o', 'etimes='))
-                    elapsed = f"  ·  {secs // 3600:02}:{secs // 60 % 60:02}:{secs % 60:02}"
-                    self.cpuclock = (pid, ticks, now)
-                    usage = cpu + f"{int(rss) / 1048576:.1f}{tr(' GiB residentes · PID ')}{pid}"
-            except Exception:
-                pass
+            pid = m.active_pid()
+            usage, fraction, elapsed = self.qemu_usage(pid)
             fs = m.shutil.disk_usage(m.base)
             active = r.get('running')
             mode = None
-            if active is True:
-                try:
-                    mode_info = m.api('settings/desktop-mode')
-                    if mode_info.get('gpu_desktop') is False:
-                        mode = 'apps'
-                    elif mode_info.get('gpu_desktop') is True:
-                        mode = 'window' if (m.root/'runtime/config/gpu-desktop-window').exists() else 'start'
-                except Exception:
-                    pass  # Keep the last selection when the mode is unavailable.
-            state = tr('macOS en marcha') + elapsed if active else tr('macOS detenido') if r else tr('Servicio sin conexión')
-            gpu = g.get('gpu', cfg.get('graphics', '')) + '  ' + d
-            if g.get('vram_mb'):
+            # In linux-port 'running' only means that a PID was reported.
+            status = optional('vm/status') if active is True and pid else {}
+            matching = type(status.get('pid')) is int and status['pid'] == pid
+            phase = status.get('state') if matching and isinstance(status.get('state'), str) else ''
+            ready = phase == 'ready'
+            if ready:
+                info = optional('settings/desktop-mode')
+                state, style = tr('macOS en marcha') + elapsed, 'success'
+                # The window marker is a preference, not the current presentation.
+                if info.get('gpu_desktop') is True:
+                    state += ' · ' + tr('Escritorio GPU')
+                elif info.get('gpu_desktop') is False and info.get('enabled') is False:
+                    mode = 'apps'
+                elif info.get('gpu_desktop') is False and info.get('enabled') is True:
+                    state += ' · ' + tr('Escritorio')
+                else:
+                    state += ' · ' + tr('Modo sin confirmar')
+            elif active is True or pid or (not r and not stopped):
+                phases = {'starting': tr('Arrancando macOS…'),
+                          'waiting_for_guest': tr('Esperando a macOS…'),
+                          'setup_attention': tr('Revisa la configuración inicial en WSM'),
+                          'paused': tr('Máquina en pausa'),
+                          'stopping': tr('Apagando macOS…')}
+                state, style = phases.get(phase, tr('Estado de macOS sin confirmar')), 'warning'
+            elif stopped:
+                state, style = tr('Servicio sin conexión'), 'dim-label'
+                usage = tr('Sin proceso activo')
+            else:
+                state, style = tr('macOS detenido'), 'dim-label'
+                usage = tr('Sin proceso activo')
+            graphics = g.get('gpu')
+            if not isinstance(graphics, str) or not graphics:
+                graphics = str(cfg.get('graphics') or tr('Sin datos'))
+            gpu = graphics + ' · ' + d
+            if type(g.get('vram_mb')) is int and g['vram_mb'] > 0:
                 gpu += f" · {g['vram_mb']} MiB VRAM"
             vals = [f"{cfg['cpus']} CPU · {cfg['memory_mib'] / 1024:g}{tr(' GiB configurados')}", gpu, usage, f"{lines['MemAvailable'] / 1048576:.1f}{tr(' GiB libres de ')}{lines['MemTotal'] / 1048576:.1f} GiB", f"{fs.free / 2 ** 30:.1f}{tr(' GiB libres · macOS ocupa ')}{disk.stat().st_blocks / 2 ** 21:.1f} GiB"]
-            return (state, '#26a269' if active else '#e5a50a', vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], active is True, mode, not stopped)
+            return (state, style, vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], ready, mode, not stopped or bool(pid))
 
         def done(data, err):
             self.polling = False
             if self.update_closed or self.update_restart_required:
                 return
+            if self.busy:
+                return  # Completion refreshes all data.
             if epoch != self.mode_epoch:
                 self.poll()
                 return
             self.stop_button.set_sensitive(True if err else data[6])
+            self.stop_button.set_tooltip_text(None if err or data[6] else tr('Servicio sin conexión'))
             self.mark_mode(None if err else data[5])
             if err:
                 self.restart_button.set_sensitive(False)
-                self.status_text(tr('Comprueba el disco o WSM'), '#e01b24')
+                self.status_text(tr('Estado de macOS sin confirmar'), 'error')
                 for bar in self.bars:
+                    bar.set_visible(False)
+                    bar.set_tooltip_text(None)
                     bar.set_fraction(0)
                 for r in [self.vm, self.gpu, self.usage, self.mem, self.disk]:
                     r.set_subtitle(tr('Sin datos'))
@@ -2954,6 +3238,10 @@ class Window(Adw.ApplicationWindow):
             suffix = ' · ' + self.mode_buttons[data[5]][1] if data[5] else ''
             self.status_text(data[0] + suffix, data[1])
             for bar, f in zip(self.bars, data[3]):
+                bar.set_visible(f is not None)
+                if f is None:
+                    bar.set_tooltip_text(None)
+                    continue
                 bar.set_fraction(min(1, max(0, f)))
                 bar.set_tooltip_text(f"{f:.1%}{tr(' en uso')}")
             for r, t in zip([self.vm, self.gpu, self.usage, self.mem, self.disk], data[2]):
