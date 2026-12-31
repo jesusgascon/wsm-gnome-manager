@@ -1,13 +1,13 @@
 # Estado y hoja de ruta
 Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
 
-## En desarrollo para 2.9.7 · integridad de las copias
+## 2.9.7 · integridad de las copias
 
-Base local auditada `d755b1c`, sin cambio de versión publicada ni de `update.json`. Se han implementado comprobaciones de uso y montaje (A1), identidad y revalidación antes del intercambio (A2), inventario restaurable (A3), bloqueo de arranques con restauración pendiente (A4), exclusión entre arranque y mantenimiento desde la primera copia (A5), selección explícita en GTK (M1), aislamiento de la umask (M2) y conservación de la máquina anterior ante interrupciones (M8). Consultar la [arquitectura](ARQUITECTURA-Y-DECISIONES.md) y el [procedimiento de recuperación](../../GUIA.md#recuperación-de-una-restauración-interrumpida).
+Base auditada `d755b1c`. El canal se actualiza en un commit independiente. Se han implementado comprobaciones de uso y montaje (A1), identidad y revalidación antes del intercambio (A2), inventario restaurable (A3), bloqueo de arranques con restauración pendiente (A4), exclusión entre arranque y mantenimiento desde la primera copia (A5), selección explícita en GTK (M1), aislamiento de la umask (M2) y conservación de la máquina anterior ante interrupciones (M8). Consultar la [arquitectura](ARQUITECTURA-Y-DECISIONES.md) y el [procedimiento de recuperación](../../GUIA.md#recuperación-de-una-restauración-interrumpida).
 
 En Codex Cloud pasaron 194 pruebas por máscara con las cuatro umask, sin omisiones, incluidas las imágenes QCOW2 desechables y los descriptores reales. También pasaron las seis pestañas GTK y el lanzador temporal en español e inglés. Se restauraron una copia y un `Anterior-*` generados con 2.9.6 en laboratorio. Se reprodujeron interrupciones antes y después del intercambio y después del renombrado. En los tres casos quedaron bloqueados el arranque y el mantenimiento. La [validación](../VALIDATION.md) distingue estas pruebas de las realizadas en equipos físicos.
 
-Pendiente de revisión del intercambio, la recuperación y la selección, CI de Ubuntu y aceptación en equipos de casa y oficina. Confirmar el inventario real de WSM apagado, tiempos de lectura y bloqueo en el sistema de archivos de destino con datos desechables. Mantener aparte M3 a M7, las mejoras de baja prioridad y cualquier cambio de capacidad de disco.
+Revisión 3 de la PR #8 comprobada en Ubuntu 24.04 mediante GitHub Actions (52951924612 y 52952325862). El mantenedor autorizó publicar antes de la validación física. Pendiente probar la actualización desde 2.9.6, la reversión y la integración en casa y oficina. Confirmar el inventario real de WSM apagado, tiempos de lectura y bloqueo en el sistema de archivos de destino con datos desechables. Mantener aparte M3 a M7, las mejoras de baja prioridad y cualquier cambio de capacidad de disco.
 
 ## 2.9.6 · Arranque y USB
 El mantenedor confirmó el arranque en la oficina con 2.9.5 y Linux 7.3 tras el rechazo de Linux 7.0 por Reims vGPU. El panel de progreso se comprobó visualmente en casa. Validar 2.9.6 en ambos equipos. Pendientes las pruebas con USB físico, permisos, devolución a Linux y compatibilidad del invitado.

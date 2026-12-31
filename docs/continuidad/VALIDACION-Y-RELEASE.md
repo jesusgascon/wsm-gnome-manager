@@ -7,7 +7,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1     qemu-utils p
 ```
 Ejecutar como usuario normal las pruebas descritas en AGENTS.md. CI usa Ubuntu 24.04 y no requiere WSM real. Para macOS→Ubuntu pueden requerirse rclone/fuse3/openssh-client (ver guía). Las pruebas GTK usan entorno HOME temporal, no el lanzador real.
 
-## Integridad de copias en desarrollo
+## Integridad de copias en 2.9.7
 
 Ejecutar la matriz de `AGENTS.md` en un directorio de laboratorio con GNU cp, `/proc`, `psmisc`, `qemu-img`, `qemu-io` y al menos 5 GiB más 64 MiB libres. En la instancia Cloud de este proyecto activar `source /workspace/.wsm-lab/activate` en cada shell. Comprobar que `test_real_open_files`, `test_real_qcow2` y `test_real_restore_qcow2` aparecen con resultado `ok` en las cuatro series. Una omisión deja la prueba correspondiente pendiente.
 

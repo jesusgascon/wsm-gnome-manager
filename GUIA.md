@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.6, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
+**Versión 2.9.7, proyecto experimental.** El gestor conserva la copia seleccionada, muestra el progreso de la verificación final y bloquea el arranque si queda una restauración pendiente.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -173,7 +173,7 @@ Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac 
 
 **Verificar** comprueba las sumas SHA-256 de `disk.qcow2`, `opencore.qcow2`, `vm.toml` y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y compatibilidad con `renameat2`. La máquina anterior se conserva en `Anterior-*`. Si aparece un error, conserva las carpetas temporales y revisa el mensaje antes de repetir.
 
-### Integridad de las copias · cambios en desarrollo
+### Integridad de las copias · 2.9.7
 
 Selecciona una copia en la lista y revisa las rutas de origen y destino. Al refrescar, verificar o crear otra copia, el gestor conserva la selección si coinciden la ruta y el inventario. Restaurar también conserva la copia elegida. Si se elimina, desaparece o cambia, hay que volver a elegir. Nunca se autoriza otra copia por ocupar el mismo puesto en la lista.
 
@@ -199,7 +199,7 @@ La tarjeta muestra **Verificación final antes del intercambio**. El porcentaje 
 Una restauración pendiente bloquea el arranque en ventana, pantalla completa y apps, el reinicio y las aperturas desde el gestor mediante favoritos, catálogo, alta de aplicaciones, Finder, biblioteca y web local. Apagar y Diagnóstico siguen disponibles. **No uses WSM directamente, accesos externos, scripts ni sesiones web ya abiertas** mientras exista una advertencia. El gestor carece de control sobre esos arranques.
 
 1. **Mantén apagados macOS y WSM.** No borres, mezcles ni sobrescribas directorios. Conserva el mensaje y las rutas localmente. Comprueba el montaje y el UUID del volumen. Antes de intervenir, conserva una copia independiente de todos los estados disponibles.
-2. Identifica la carpeta activa, la copia elegida y las carpetas ocultas de preparación. En el diseño en desarrollo, el número de `.restaurar-<inodo anterior>-<aleatorio>` identifica el directorio de la máquina anterior en ese volumen. Compara los números de dispositivo e inodo con `stat -c '%d %i %n' -- RUTA` sobre cada directorio de máquina. El nombre por sí solo no prueba el resultado.
+2. Identifica la carpeta activa, la copia elegida y las carpetas ocultas de preparación. En la versión 2.9.7, el número de `.restaurar-<inodo anterior>-<aleatorio>` identifica el directorio de la máquina anterior en ese volumen. Compara los números de dispositivo e inodo con `stat -c '%d %i %n' -- RUTA` sobre cada directorio de máquina. El nombre por sí solo no prueba el resultado.
 3. Si ese inodo sigue en la ruta activa, la preparación puede estar incompleta. Si está en `.restaurar-*/wsm-default` o en `Anterior-*/wsm-default`, el intercambio pudo completarse. El `SHA256SUMS` nuevo de esa carpeta de recuperación corresponde a la máquina **anterior**. Contrasta el otro conjunto con el manifiesto original de la copia seleccionada. No uses un manifiesto incompleto ni de origen desconocido.
 4. Comprueba por separado las cinco sumas y ambos discos con `qemu-img check -f qcow2` sin reparación. No utilices un directorio `.parcial-*` como única copia de confianza. Si la identidad es dudosa, falta un archivo, las sumas discrepan o hubo un error de sincronización, detente y solicita revisión técnica antes de arrancar o mover nada.
 5. Solo tras confirmar ambos estados, un mantenedor puede archivar fuera de la carpeta de copias una preparación previa al intercambio o terminar de guardar la máquina anterior con un nombre `Anterior-AAAAMMDD-HHMMSS` libre, en el mismo volumen y sin reemplazar nada. Verifica de nuevo antes de arrancar. La aplicación bloquea las operaciones de mantenimiento con una restauración pendiente y nunca reanuda ni limpia automáticamente una operación de otra sesión.

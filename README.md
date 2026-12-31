@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.6 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
+**Version 2.9.7 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -163,7 +163,7 @@ Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Som
 - **Delete a backup (2.5.2):** stop macOS and WSM, select the exact backup in Backups and click **Delete…**. Check the name and size and confirm permanent deletion. Another independent complete copy must pass the five SHA-256 and QCOW2 checks first. The last backup cannot be deleted here. The selected folder must be a complete, direct child of the WSM backups directory on the original volume, without links or nested mounts. Since 2.5.3, the recognized legacy auxiliary entries `config/`, `kernel.txt` and `version-wsm.txt` are also allowed; they are deleted with the selected backup, not with the live WSM installation. Other top-level entries and non-VM backups are rejected. If deletion is interrupted, inspect the reported hidden `.eliminando-*` directory. Do not manipulate backups concurrently from another tool.
 - **Before backup or restore**, stop macOS and the WSM service. Keep other launchers closed. Keep an independent backup. Restore requires a filesystem supporting `renameat2` exchange on the same volume. The backup covers the VM directory only. Global WSM configuration, SSH keys, launchers and installers are outside its scope.
 
-### Backup integrity and recovery · unreleased changes
+### Backup integrity and recovery · 2.9.7
 
 Select a backup explicitly. Refresh keeps the same path and file identities even when a new backup or a recovery directory sorts first. If the selection changes or disappears, select again. Check the source and destination in the restore dialog.
 

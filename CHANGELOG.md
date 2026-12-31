@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · Backup and restore integrity
+## 2.9.7 · Backup and restore integrity
 
 - Coordinate launches and maintenance on the installation directory, even before the first backup or after moving the backup folder.
 - Block manager-initiated starts and restarts during unresolved restores, including launch requests through the app catalogue, Finder, library and local web UI. Keep shutdown and diagnostics available.

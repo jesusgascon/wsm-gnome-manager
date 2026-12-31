@@ -39,7 +39,7 @@ Las copias de VM completas contienen 5 archivos (disk.qcow2, opencore.qcow2, vm.
 
 Compactación 2.9.0: offline (macOS y servicio WSM detenidos), FS local compatible, guard de identidad del disco y busy fuser, rechazo snapshots/backing/data-file/encryption/bitmaps/estado no válido, qemu-img info/measure, suficiente espacio para staging + 2GiB, copia verificada y lock. qemu-img check original, convert sparse, check nuevo, compare, capacidad virtual igual, intercambio atómico renameat2 RENAME_EXCHANGE después de fsync; el original se conserva hasta comprobar durabilidad. Si no hay ahorro, mantener el original; interrupción puede dejar .compactando-* para inspección. No prometer recuperar bloques que APFS no haya puesto a cero, ni igualdad entre bloques de archivo liberados y espacio físico real en FS CoW. No arrancar WSM desde herramientas externas durante esta operación; el lock del gestor no controla todos los programas del host.
 
-### Integridad y recuperación en desarrollo tras 2.9.6
+### Integridad y recuperación en 2.9.7
 
 Se mantiene la implementación en `motor.py` para compartir inventario, comprobación de uso y operaciones de disco con el código existente del paquete. `gestor.py` conserva la ruta y el inventario de la selección. Los registra en la confirmación y los transmite a las operaciones sensibles. El motor comprueba dispositivo, inodo, tamaño, mtime y ctime en nanosegundos, incluido el manifiesto. El índice del desplegable solo indica la posición visible. Al cambiar la identidad se requiere una selección explícita.
 
