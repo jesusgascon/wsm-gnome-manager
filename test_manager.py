@@ -230,6 +230,218 @@ class Resources(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.m.resource_settings()
 
+
+class Compatibility(unittest.TestCase):
+    setUp = Manager.setUp
+
+    def test_nonstandard_test_port_never_mixes_command_and_api(self):
+        with patch.dict(os.environ, WSM_PORT='17422'), patch.object(self.m.web,'build_opener') as http:
+            for action in (self.m.check, lambda: self.m.api('settings/resources'), lambda: self.m.icon_data('id')):
+                with self.assertRaisesRegex(RuntimeError, '17421'):
+                    action()
+            http.assert_not_called()
+            with self.assertRaises(RuntimeError):
+                self.m.probe_resources()
+
+    def test_local_versions_and_read_only_capabilities(self):
+        header = self.root/'src/wsm-runtime/include/wsm/version.hpp'
+        header.parent.mkdir(parents=True)
+        header.write_text('inline constexpr const char* kWsmVersion = "0.2.9";')
+        reims = self.root/'upstream/reims-vgpu'
+        qemu = reims/'vendor/qemu'
+        for path in (self.root, reims, qemu):
+            (path/'.git').mkdir(parents=True)
+        (self.root/'.git/HEAD').write_text('ref: refs/heads/linux-port\n')
+        (self.root/'.git/packed-refs').write_text('a'*40+' refs/heads/linux-port\n')
+        (reims/'.git/HEAD').write_text('b'*40+'\n')
+        (qemu/'.git/HEAD').write_text('ref: refs/heads/main\n')
+        (qemu/'.git/refs/heads').mkdir(parents=True)
+        (qemu/'.git/refs/heads/main').write_text('c'*40+'\n')
+        (qemu/'VERSION').write_text('10.2.0\n')
+        responses = [dict(cpus=4, memory_mib=5120, max_cpus=8, max_mib=16384, running=False),
+                     dict(resolution='1920x1080'), dict(gpu_desktop=False,enabled=False)]
+        with patch.object(self.m,'api',side_effect=responses) as api, \
+                patch.object(self.m.sp,'Popen',side_effect=AssertionError('unexpected subprocess')):
+            result = self.m.compatibility()
+        self.assertEqual(list(result), ['wsm','reims','kernel','qemu','api','integration'])
+        self.assertEqual([c.args for c in api.call_args_list],
+                         [('settings/resources',), ('settings/display',), ('settings/desktop-mode',)])
+        self.assertIn('0.2.9', result['wsm'])
+        self.assertIn('a'*12, result['wsm'])
+        self.assertIn('b'*12, result['reims'])
+        self.assertIn('c'*12, result['qemu'])
+        self.assertIn('10.2.0', result['qemu'])
+        self.assertEqual(result['kernel'], os.uname().release)
+        self.assertEqual(result['integration'], idioma.tr('Compatible en las consultas comprobadas'))
+        self.assertNotIn(str(self.root), str(result))
+
+    def test_partial_or_missing_api_and_untrusted_metadata(self):
+        git = self.root/'.git'
+        git.mkdir()
+        (git/'HEAD').symlink_to(self.root/'elsewhere')
+        (self.root/'elsewhere').write_text('d'*40)
+        reims = self.root/'upstream/reims-vgpu/.git'
+        reims.mkdir(parents=True)
+        os.mkfifo(reims/'HEAD')
+        qemu = reims.parent/'vendor/qemu'
+        qemu.mkdir(parents=True)
+        (qemu/'VERSION').write_text('unknown private metadata')
+        with patch.object(self.m,'api',side_effect=[{'running': True}, {'resolution':'1280x800'},
+                                                    {'gpu_desktop':False}]):
+            result = self.m.compatibility()
+            self.assertEqual(result['integration'], idioma.tr('Parcial'))
+            self.assertEqual(result['api'], 'settings/display')
+            for key in ('wsm', 'reims', 'qemu'):
+                self.assertEqual(result[key], idioma.tr('Sin comprobar'))
+        with patch.object(self.m,'api',side_effect=TimeoutError('private data')):
+            result = self.m.compatibility()
+            self.assertEqual(result['integration'], idioma.tr('Sin comprobar'))
+            self.assertNotIn('private', str(result))
+
+    def test_reject_inconsistent_failed_responses(self):
+        data = dict(ok=False, cpus=2, memory_mib=4096, max_cpus=4, max_mib=8192, running=True)
+        with patch.object(self.m,'api',return_value=data):
+            with self.assertRaises(RuntimeError):
+                self.m.running()
+            with self.assertRaises(RuntimeError):
+                self.m.probe_resources()
+        for settings, display in ((data, {'resolution':'1920x1080'}),
+                                  (dict(data,ok=True), {'resolution':' '}),
+                                  (dict(data,ok=True), {'ok':False,'resolution':'1920x1080'})):
+            with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[settings,display]) as api:
+                with self.assertRaises(RuntimeError):
+                    self.m.configure(2,4096,'1920x1080')
+                self.assertEqual(api.call_count, 2)
+
+    def test_status_distinguishes_refusal_from_unknown(self):
+        from urllib.error import URLError
+        with patch.object(self.m,'api',side_effect=URLError(ConnectionRefusedError())):
+            self.assertEqual(self.m.running(), {})
+        for failure in (TimeoutError(), URLError(TimeoutError()), ValueError(), RuntimeError()):
+            with patch.object(self.m,'api',side_effect=failure), self.assertRaises(RuntimeError):
+                self.m.running()
+
+    def test_http_no_redirects_bounded_reads_and_private_errors(self):
+        import io
+        from urllib.error import HTTPError
+        self.assertIsNone(self.m.LocalOnly().redirect_request(None,None,302,'',{},'https://example.invalid/'))
+        with patch.object(self.m.web, 'build_opener') as factory:
+            request = factory.return_value.open
+            for data in (b'not json', b' '*2**21+b'{}'):
+                request.return_value = io.BytesIO(data)
+                with self.assertRaises(RuntimeError):
+                    self.m.api('settings/resources')
+                self.assertEqual(request.call_args.kwargs['timeout'], 2)
+            request.side_effect = HTTPError('', 409, 'Conflict', {}, io.BytesIO(b'private name'))
+            with self.assertRaisesRegex(RuntimeError, '409') as exc:
+                self.m.api('apps/add-builtin','/Applications/Example.app')
+            self.assertNotIn('private', str(exc.exception))
+            self.assertEqual(request.call_args.kwargs['timeout'], 125)
+            request.side_effect = None
+            request.return_value = io.BytesIO(b'icon')
+            self.assertEqual(self.m.icon_data('id'), b'icon')
+            for call in factory.call_args_list:
+                self.assertEqual(call.args[0].proxies, {})
+                self.assertIsInstance(call.args[1], self.m.LocalOnly)
+
+
+class ApplicationCatalog(unittest.TestCase):
+    setUp = Manager.setUp
+
+    def test_optional_basic_catalog_and_supported_paths(self):
+        path = self.root/'src/wsm-manager/app.js'
+        self.assertEqual(self.m.catalog(), [])
+        path.parent.mkdir(parents=True)
+        path.write_text('const DIFFERENT = [];')
+        self.assertEqual(self.m.catalog(), [])
+        path.write_text('const SYSTEM_APPS=[\n'
+                        '{ path: "/Applications/One.app", name:"One", id:"example.One" },\n'
+                        '{ id: "example.one", name: "Duplicate", path: "/Applications/Two.app" },\n'
+                        '{ id: "x", name: "Unsafe", path: "/Applications/../X.app" },\n'
+                        '{ id: "id", name: "Finder", path: "/System/Library/CoreServices/Finder.app" }];')
+        self.assertEqual(self.m.catalog(), [('example.One','One','/Applications/One.app'),
+                                            ('id','Finder','/System/Library/CoreServices/Finder.app')])
+
+    def test_registered_path_wins_over_hidden_and_incomplete_duplicates(self):
+        raw = (b'/System/Library/CoreServices/Applications/One.app\0ID\0'
+               b'/Users/wsm/Applications/Copy.app\0Id\0'
+               b'/Applications/One.app\0\0/Applications/One.app\0id\0')
+        self.assertEqual(self.m.parse_scan(raw), [('id','One','/Applications/One.app')])
+        self.assertFalse(self.m.supported('/Users/wsm/Applications/Copy.app'))
+        self.assertFalse(self.m.supported('/System/Library/CoreServices/Applications/One.app'))
+
+    def test_bad_record_does_not_hide_valid_apps(self):
+        raw = (b'/Applications/\xff.app\0bad\0/Applications//Escaped.app\0bad2\0'
+               b'/Applications/Control\x7f.app\0bad3\0/Applications/One.app\0good\0'
+               b'/Applications/Two.app\0\xff\0')
+        self.assertEqual(self.m.parse_scan(raw), [('good','One','/Applications/One.app'),
+                                                  ('ruta:/Applications/Two.app','Two','/Applications/Two.app')])
+        for broken in (raw[:-1], raw+b'/unfinished.app\0'):
+            with self.assertRaises(ValueError):
+                self.m.parse_scan(broken)
+
+    def test_failed_cache_publication_keeps_previous_and_removes_own_temp(self):
+        cache = self.root/'catalogo.bin'
+        cache.write_bytes(b'/Applications/Old.app\0id\0')
+        current = [('id','Current','/Applications/Current.app')]
+        with patch.object(self.m,'scan',return_value=current), patch.object(self.m,'cache_file',cache), \
+                patch.object(os,'replace',side_effect=OSError('no space')):
+            self.assertEqual(self.m.scan_cached(), current)
+            self.assertEqual(self.m.cached_apps(), [('id','Old','/Applications/Old.app')])
+        self.assertEqual(list(self.root.iterdir()), [cache])
+
+    def test_cache_ignores_links_and_pipes(self):
+        cache = self.root/'catalogo.bin'
+        other = self.root/'other'
+        other.write_bytes(b'/Applications/Other.app\0id\0')
+        with patch.object(self.m,'cache_file',cache):
+            cache.symlink_to(other)
+            self.assertEqual(self.m.cached_apps(), [])
+            cache.unlink()
+            os.mkfifo(cache)
+            self.assertEqual(self.m.cached_apps(), [])
+
+    def test_cache_limit_never_replaces_readable_offline_list(self):
+        cache = self.root/'catalogo.bin'
+        cache.write_bytes(b'/Applications/Old.app\0id\0')
+        current = [('id','Current','/Applications/Current.app')]
+        with patch.object(self.m,'scan',return_value=current), patch.object(self.m,'cache_file',cache):
+            with patch.object(self.m,'CATALOG_LIMIT',26):
+                self.assertEqual(self.m.scan_cached(), current)
+                self.assertEqual(self.m.cached_apps(), [('id','Old','/Applications/Old.app')])
+            self.assertEqual(self.m.scan_cached(), current)
+            self.assertEqual(self.m.cached_apps(), current)
+
+    def test_scan_refuses_invalid_ssh_port_and_unsafe_pins(self):
+        vm = self.root/'vm'
+        vm.mkdir()
+        key = self.root/'runtime/config/guest/id_ed25519'
+        key.parent.mkdir(parents=True)
+        key.touch()
+        hosts = self.root/'known_hosts'
+        with patch.object(self.m,'vm',vm), patch.object(self.m,'check'), \
+                patch.object(self.m,'__file__',str(self.root/'motor.py')), \
+                patch.object(self.m,'running',return_value={'running':True}), \
+                patch.object(self.m.sp,'run') as run:
+            for port in ('true','"2222"','22.5'):
+                (vm/'vm.toml').write_text('ssh_port='+port)
+                with self.assertRaises(RuntimeError):
+                    self.m.scan()
+            (vm/'vm.toml').write_text('ssh_port=2222')
+            hosts.symlink_to(key)
+            with self.assertRaises(RuntimeError):
+                self.m.scan()
+            run.assert_not_called()
+            hosts.unlink()
+            run.return_value = subprocess.CompletedProcess([], 0, stdout=b'/Applications/App.app\0app\0')
+            self.m.scan()
+            self.assertIn('StrictHostKeyChecking=accept-new', run.call_args.args[0])
+            hosts.touch(mode=0o600)
+            hosts.write_text('fixture')
+            self.m.scan()
+            self.assertIn('StrictHostKeyChecking=yes', run.call_args.args[0])
+
+
 class RestartVM(unittest.TestCase):
     setUp = Manager.setUp
 
@@ -241,11 +453,12 @@ class RestartVM(unittest.TestCase):
         cfg = self.root/'runtime/config'
         cfg.mkdir(parents=True,exist_ok=True)
         pidfile.write_text('123')
-        (vm/'vm.toml').write_text('memory_mib = 1\n')
+        (vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib = 1\n')
         order = []
         def api(path):
             if path == 'settings/desktop-mode':
-                return {'gpu_desktop':mode != 'apps' if fault != 'mode' else mode == 'apps'}
+                return {'gpu_desktop':mode != 'apps' if fault != 'mode' else mode == 'apps',
+                        'enabled': fault == 'desktop_streaming'}
             self.assertEqual(path,'vm/status')
             if fault == 'offline_after_stop' and 'stop' in order:
                 raise OSError('offline')
@@ -277,7 +490,9 @@ class RestartVM(unittest.TestCase):
             if fault == 'busy':
                 raise RuntimeError('busy')
         disconnect = Mock(side_effect=unmount)
-        with patch.object(self.m,'check'), patch.object(self.m,'root',self.root), patch.object(self.m,'vm',vm), patch.object(self.m,'binario',self.root/'wsm'), patch.object(self.m,'api',side_effect=api), patch.object(self.m,'run',side_effect=command), patch.object(self.m.time,'monotonic',side_effect=[0,31]):
+        # The PID file is real. Simulate only /proc/<pid>/exe matching the expected QEMU.
+        with patch.object(Path, 'samefile', return_value=True), \
+                patch.object(self.m,'check'), patch.object(self.m,'root',self.root), patch.object(self.m,'vm',vm), patch.object(self.m,'binario',self.root/'wsm'), patch.object(self.m,'api',side_effect=api), patch.object(self.m,'run',side_effect=command), patch.object(self.m.time,'monotonic',side_effect=[0,31]):
             if fault:
                 with self.assertRaises((RuntimeError,OSError)):
                     self.m.restart_vm(mode,disconnect)
@@ -302,6 +517,20 @@ class RestartVM(unittest.TestCase):
         for fault in ('wrong_pid','off'):
             self.assertEqual(self.scenario(fault=fault),[])
 
+    def test_reused_pid_never_stops_another_process(self):
+        vm = self.root/'vm'
+        vm.mkdir()
+        (vm/'qemu.pid').write_text('42')
+        with patch.object(self.m,'check'), patch.object(self.m,'vm',vm), \
+                patch.object(self.m,'api',return_value={'pid':42}), patch.object(Path,'samefile',return_value=False), \
+                patch.object(self.m,'run') as command, self.assertRaises(RuntimeError):
+            self.m.restart_vm('window',lambda:self.fail('unexpected unmount'))
+        command.assert_not_called()
+
+    def test_changed_identity_after_unmount_prevents_stop(self):
+        with patch.object(self.m,'active_pid',side_effect=[123,None]):
+            self.assertEqual(self.scenario(fault='stale_after_unmount'), ['unmount'])
+
     def test_busy_mount_never_stops(self):
         self.assertEqual(self.scenario(fault='busy'),['unmount'])
 
@@ -312,6 +541,7 @@ class RestartVM(unittest.TestCase):
     def test_failed_boot_or_wrong_mode_not_success(self):
         for fault in ('boot_missing','mode'):
             self.assertEqual(self.scenario(fault=fault),['unmount','stop','boot'])
+        self.assertEqual(self.scenario('apps', 'desktop_streaming'), ['unmount','stop','boot'])
 
     def test_pending_restart_before_and_after_stop(self):
         with patch.object(equipo, 'mounts', return_value={}):
@@ -1041,6 +1271,35 @@ class StartupAndUSB(unittest.TestCase):
             (self.vm/'vm.toml').write_text('graphics="other"\n')
             self.m.check_startup(memory=False)
 
+    def test_legacy_graphics_defaults_and_alias_follow_reims_kernel_gate(self):
+        with patch.object(self.m.os,'uname') as uname:
+            for cfg in ('', 'graphics="apple-gfx"\n'):
+                (self.vm/'vm.toml').write_text(cfg+'memory_mib=5120\n')
+                uname.return_value.release = '7.1.9-arch1-1'
+                with self.assertRaisesRegex(RuntimeError,'7.2'):
+                    self.m.check_startup(memory=False)
+                uname.return_value.release = '7.2.0-23-generic'
+                self.m.check_startup(memory=False)
+
+    def test_invalid_or_unrelated_pid_does_not_skip_startup(self):
+        path = self.vm/'qemu.pid'
+        with patch.object(self.m,'check_startup') as startup, patch.object(Path,'samefile',return_value=True):
+            for invalid in ('1_23','-1','0','x','9'*120):
+                path.write_text(invalid)
+                self.m.check_launch()
+            path.unlink()
+            path.symlink_to(self.vm/'vm.toml')
+            self.m.check_launch()
+            path.unlink()
+            os.mkfifo(path)
+            self.m.check_launch()
+            self.assertEqual(startup.call_count, 7)
+        path.unlink()
+        path.write_text('42')
+        with patch.object(Path,'samefile',return_value=False), patch.object(self.m,'check_startup') as startup:
+            self.m.check_launch()
+            startup.assert_called_once_with()
+
     def test_available_ram_ignores_swap(self):
         original = Path.read_text
         with patch.object(self.m.os,'uname') as uname:
@@ -1064,7 +1323,8 @@ class StartupAndUSB(unittest.TestCase):
 
     def test_usb_attach_and_detach(self):
         (self.vm/'qemu.pid').write_text('42')
-        with patch.object(self.m,'api',side_effect=[dict(ok=True,devices=[self.bt]),dict(pid=42),dict(ok=True)]) as api:
+        with patch.object(Path, 'samefile', return_value=True), \
+                patch.object(self.m,'api',side_effect=[dict(ok=True,devices=[self.bt]),dict(pid=42),dict(ok=True)]) as api:
             self.m.change_usb(self.bt)
             api.assert_called_with('usb/attach','1 4 51 32903')
         apple = dict(bus=2,address=3,product=1234,attached=True,auto=True)
@@ -1079,6 +1339,36 @@ class StartupAndUSB(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.m.change_usb(self.bt)
                 api.assert_called_once_with('usb/devices')
+
+    def test_usb_incomplete_or_ambiguous_records_never_post(self):
+        missing_vendor = dict(self.bt)
+        del missing_vendor['vendor']
+        for devices in ([missing_vendor], [dict(self.bt,auto='false')], [dict(self.bt,problem=0)],
+                        [self.bt, dict(self.bt,product=9)]):
+            with patch.object(self.m,'api',return_value=dict(ok=True,devices=devices)) as api:
+                with self.assertRaises(RuntimeError):
+                    self.m.change_usb(self.bt)
+                api.assert_called_once_with('usb/devices')
+
+    def test_usb_attach_rejects_reused_pid_and_error_replies(self):
+        (self.vm/'qemu.pid').write_text('42')
+        for reply, active in (({'pid':42},False), ({'pid':42,'ok':False},True)):
+            with patch.object(self.m,'api',side_effect=[dict(ok=True,devices=[self.bt]),reply]) as api, \
+                    patch.object(Path,'samefile',return_value=active), self.assertRaises(RuntimeError):
+                self.m.change_usb(self.bt)
+            self.assertEqual(api.call_count, 2)
+
+    def test_usb_problem_translated_without_host_instructions(self):
+        for msg in ('Another program on this PC is using the device. private',
+                    "Linux doesn't let WSM open this USB device. private", 'Unrecognized message private'):
+            dev = dict(self.bt, problem=msg)
+            with patch.object(self.m,'api',return_value=dict(ok=True,devices=[dev])) as api:
+                device, = self.m.usb_devices()
+                self.assertTrue(device['problem'])
+                self.assertNotIn('private', device['problem'])
+                with self.assertRaises(RuntimeError):
+                    self.m.change_usb(device)
+                self.assertTrue(all(c.args==('usb/devices',) for c in api.call_args_list))
 
     def test_usb_problem_or_stopped_guest(self):
         bad=dict(self.bt,problem='busy')
@@ -1898,7 +2188,7 @@ class PendingRestore(unittest.TestCase):
         Manager.setUp(self)
         self.vm = self.root/'wsm-default'
         self.vm.mkdir()
-        (self.vm/'vm.toml').write_text('memory_mib=1')
+        (self.vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib=1')
         self.enterContext(patch.object(self.m, 'vm', self.vm))
         self.enterContext(patch.object(self.m, 'check'))
         self.enterContext(patch.object(equipo, 'mounts', return_value={}))

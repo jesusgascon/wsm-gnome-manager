@@ -18,6 +18,9 @@ def immediate(fn, done):
   done(value,None)
 class Test(Window):
  testing=True
+ def selection(self,*args,**kw):
+  with patch("gestor.worker",immediate):
+   super().selection(*args,**kw)
  def poll(self):return False
  def readcfg(self):pass
  def read_copies(self):
@@ -371,6 +374,24 @@ with TemporaryDirectory() as temp, patch.object(m,'back',Path(temp)):
   assert w.copyinfo.get_title().startswith(tr('Recuperación tras restauración'))
 w.selected_copy=None
 w.set_copies(saved_copies)
+# A late inventory must never authorize the wrong directory, even when it
+# completes after selection B. Invoke the real asynchronous implementation.
+w.set_copies([Path('/example/A'),Path('/example/B')])
+queue=[]
+with patch('gestor.worker',side_effect=lambda fn,done:queue.append(done)):
+ w.updating_copies=True
+ w.pick.set_selected(0)
+ w.updating_copies=False
+ Window.selection(w)
+ w.updating_copies=True
+ w.pick.set_selected(1)
+ w.updating_copies=False
+ Window.selection(w)
+ assert w.selected_copy is None and not w.restore_button.get_sensitive()
+ queue[1](((2,3),'B'),None)
+ queue[0](((1,2),'A'),None)
+ assert w.selected_copy==(Path('/example/B'),(2,3))
+w.set_copies(saved_copies)
 # Pending recovery must block launch requests without disabling stop or doctor.
 from unittest.mock import Mock
 def tool_action(title):
@@ -385,7 +406,7 @@ with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.obje
      patch.object(w,'refresh'), patch.object(w,'notify_completion'), \
      patch.object(Gio.AppInfo,'launch_default_for_uri') as web:
  m.vm.mkdir()
- (m.vm/'vm.toml').write_text('memory_mib=1')
+ (m.vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib=1')
  pending=m.back/'.restaurar-interrupted'
  pending.mkdir(parents=True)
  for mode in ('window','start','apps'):
@@ -419,11 +440,39 @@ with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.obje
   Window.poll(w)
   assert w.stop_button.get_sensitive()
  with patch.object(m,'probe_resources',return_value=({},True)):
-  (m.vm/'vm.toml').write_text('memory_mib=1\ncpus=2')
+  (m.vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib=1\ncpus=2')
   (m.vm/'disk.qcow2').touch()
   with patch.object(m,'base',m.vm):
    Window.poll(w)
    assert not w.stop_button.get_sensitive()
+ # Optional display failures must not erase a valid running state or invent a mode.
+ with patch.object(m,'base',m.vm), patch.object(m,'active_pid',return_value=90000001), \
+      patch.object(m,'probe_resources',return_value=({'running':True},False)):
+  for mode,expected in [({},None),({'gpu_desktop':True},None),
+                        ({'gpu_desktop':False,'enabled':True},None),
+                        ({'gpu_desktop':False,'enabled':False},'apps')]:
+   def partial(key):
+    if key=='vm/status':return {'state':'ready','pid':90000001}
+    if key=='settings/desktop-mode':return mode
+    if key=='settings/display':return {'resolution':False}
+    raise TimeoutError()
+   with patch.object(m,'api',side_effect=partial):
+    Window.poll(w)
+    assert w.restart_button.get_sensitive() and w.stop_button.get_sensitive()
+    assert tr('macOS en marcha') in w.state.get_text()
+    assert tr('Resolución sin confirmar') in w.gpu.get_subtitle()
+    assert [k for k,(b,_) in w.mode_buttons.items() if b.has_css_class('suggested-action')]==([expected] if expected else [])
+  for phase,identity,label in [('paused',90000001,'Máquina en pausa'),('waiting_for_guest',90000001,'Esperando a macOS…'),
+                               ('ready',2,'Estado de macOS sin confirmar'),([],90000001,'Estado de macOS sin confirmar')]:
+   with patch.object(m,'api',return_value={'state':phase,'pid':identity}):
+    Window.poll(w)
+    assert w.state.get_text()==tr(label)
+    assert not w.restart_button.get_sensitive() and w.stop_button.get_sensitive()
+ with patch.object(m,'base',m.vm), patch.object(m,'active_pid',return_value=None), \
+      patch.object(m,'probe_resources',return_value=({},False)):
+  Window.poll(w)
+  assert tr('Estado de macOS sin confirmar')==w.state.get_text()
+  assert not w.restart_button.get_sensitive() and w.stop_button.get_sensitive()
  disconnect.side_effect=pending.mkdir
  w.action('window')
  command.assert_not_called()
@@ -462,7 +511,11 @@ def progress_worker(fn, done):
  assert w.task_elapsed.get_label()=='00:00:45'
  w.paint_task_progress('Test', 'Next hash', .03, 46, 1)
  assert w.task_remaining.get_label()==tr('Sin estimación')
+ w.paint_task_progress('Test', 'Next hash', .998, 49, 4)
+ assert w.task_percent.get_label()==tr('Fase: ')+'99%'
+ assert w.task_remaining.get_label()=='00:00:01'
  w.paint_task_progress('Test', 'Next hash', 1, 50, 5)
+ assert w.task_percent.get_label()==tr('Fase: ')+'100%'
  assert w.task_remaining.get_label()=='00:00:00'
  assert w.task_elapsed.get_label()=='00:00:50'
  assert not w.body.get_sensitive()
@@ -526,6 +579,30 @@ with TemporaryDirectory() as temp:
   assert w.all_filter.get_active() and not w.favorites_filter.get_active()
   assert set(w.favorite_buttons)==before
   assert w.favorite_buttons['com.example.favorite'].get_icon_name()=='non-starred-symbolic'
+  # Resolve collision suffixes by bundle, retaining the actual file for removal.
+  filename='WSM.App.org.demo-2.desktop'
+  (base/'applications/WSM.App.broken.desktop').write_text('invalid')
+  (base/'applications/WSM.App.missing.desktop').write_text(
+      '[Desktop Entry]\nType=Application\nName=Missing\nExec=/invalid/executable\n')
+  (base/'applications'/filename).write_text(
+      '[Desktop Entry]\nType=Application\nName=Sample\nExec=/bin/true\nX-WSM-Bundle=org.demo\n')
+  w.found.extend([('org.demo','Sample','/Applications/Sample.app'),('ORG.DEMO','Dup','/Applications/Dup.app')])
+  w.listapps()
+  assert 'org.demo' in w.cards and 'org.demo-2' not in w.cards
+  assert 'broken' not in w.cards and 'missing' not in w.cards
+  card=w.cards['org.demo'][0]
+  with patch.object(w,'change_shortcut') as remove:
+   next(v for v in descendants(card.get_parent()) if isinstance(v,Gtk.Button) and v.get_icon_name()=='list-remove-symbolic').emit('clicked')
+   remove.assert_called_once_with(filename,'Sample')
+  with patch.object(w,'read_app_index',side_effect=AssertionError('filter must not read the file system')):
+   for query,match in [('ORG.DEMO',True),('missing',False),('Sample.app',True),('',True)]:
+    w.search.set_text(query)
+    w.filter_apps()
+    assert card is w.cards['org.demo'][0] and card.get_parent().get_parent().get_visible()==match
+    assert w.no_results.get_visible()!=match
+  w.icons.clear()
+  w.apply_icon('org.demo',b'invalid',w.icon_epoch-1)
+  assert not w.icons
  w.desktop_prefs,w.desktop_settings,w.found=old_prefs,old_settings,old_found
  w.listapps()
 with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'configure') as configure:
@@ -585,6 +662,22 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  fake_prefs.save.assert_called_once()
  w.desktop_prefs,w.desktop_settings=old_prefs,old_settings
 
+ for memory,display in ((5376,'5.25'),(5888,'5.75')):
+  w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=memory,running=False),'1920x1080')
+  assert w.ram.get_text().replace(',','.')==display and w.current_resources()[1]==memory
+ w.ram.set_value(5.30)
+ assert not w.save.get_sensitive() and w.ram_row.get_subtitle()==tr('Usa incrementos de 0,25 GiB (256 MiB).')
+ with patch.object(w,'confirm') as ask:
+  w.savecfg()
+  ask.assert_not_called()
+ w.ram.set_value(5.25)
+ assert w.save.get_sensitive() and not w.ram_row.get_subtitle()
+ for size in ('1280x800','1920x1200','1920x1080'):
+  w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),size)
+  assert w.cpu.get_sensitive() and w.current_resources()[2]==size and not w.resources_dirty()
+  w.cpu.set_value(4)
+  assert w.current_resources()[2]==size and w.resources_dirty()
+ assert '1280x800' not in w.sizes and '1920x1200' not in w.sizes
  w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'unsupported')
  assert not w.profile_choice.get_sensitive() and not w.save.get_sensitive()
  assert not w.cpu.get_sensitive()
@@ -635,6 +728,29 @@ with patch('gestor.notification_command',return_value=['notify-send','test']), p
  w.test_notification()
  send.assert_called_once()
  w.desktop_settings=old
+# A mismatch still permits a safe disconnect, never a successful access indicator.
+mismatch=dict(kind='owned',mode_mismatch=True,readonly=False,folders=['Desktop'],available=True,trusted=True)
+w.paint_reverse(mismatch)
+assert w.rev_connect.get_sensitive() and w.rev_connect.get_active()
+assert not w.rev_open.get_sensitive() and not w.rev_diag.get_sensitive()
+with patch.object(w.reverse,'status',return_value=mismatch), patch.object(w,'report') as warn, \
+     patch.object(Gio.AppInfo,'launch_default_for_uri') as launch:
+ w.reverse_open()
+ warn.assert_called_once()
+ launch.assert_not_called()
+dlg=w.assistant_dialog(dict(mismatch,dependencies=True,target='mounted',trust='registered',
+                            guest='running',ssh='unchecked',forward='off'))
+actions=[v.get_label() for v in descendants(dlg.get_content()) if isinstance(v,Gtk.Button)]
+assert tr('Desconectar') in actions and tr('Comprobar carpetas') not in actions
+dlg.destroy()
+w.paint_reverse(off)
+with patch.object(m,'api',side_effect=TimeoutError()):
+ data=m.compatibility()
+ assert data['integration']==tr('Sin comprobar')
+ dialog=w.compatibility_dialog(data)
+ labels={v.get_title() for v in descendants(dialog.get_content()) if isinstance(v,Adw.ActionRow)}
+ assert {'WSM GNOME Manager','WSM Linux-port','Reims vGPU','QEMU','Linux','GTK','Libadwaita',tr('Integración'),tr('Consultas confirmadas')}<=labels
+ dialog.destroy()
 # Check actionable assistant states without accessing a real guest.
 for target,kind,ssh,expected in [('ready','off','verified',True),('foreign','foreign','unchecked',False),
                                 ('mounted','owned','verified',False),('occupied','off','verified',False)]:
@@ -715,5 +831,10 @@ with patch('gestor.os.access',return_value=False), patch('gestor.subprocess.Pope
  assert w.ready_window is None
 for win in list(app.get_windows()):
  if win != w:win.destroy()
+w.release_catalog()
+assert w.update_closed and w.app_index is None and not w.icons
+assert not w.quick.get_first_child() and not w.applist.get_first_child()
+w.listapps()
+assert w.app_index is None
 w.destroy()
 print('Comprobación de las seis pestañas superada.')

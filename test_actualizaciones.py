@@ -34,6 +34,15 @@ def packed(payload,extra=()):
             archive.writestr(name,value)
     return output.getvalue()
 
+class ActivationChecks(unittest.TestCase):
+    def test_update_smoke_callback_error_stops_activation(self):
+        # GTK callbacks can fail while Python still exits with a zero status.
+        up=ManagerUpdate({'root':'lab'})
+        suite=subprocess.CompletedProcess([],0,'OK')
+        smoke=subprocess.CompletedProcess([],0,'Traceback (most recent call last):\nRuntimeError: test')
+        with patch('actualizaciones.sp.run',side_effect=[suite,smoke]), self.assertRaises(RuntimeError):
+            up.run_tests(Path('.'))
+
 class Monitor(unittest.TestCase):
     def test_initial_periodic_and_manual(self):
         monitor=UpdateMonitor(60,10,current='2.8.2')
@@ -171,6 +180,22 @@ class Updates(unittest.TestCase):
         self.assertEqual((self.cur/'known_hosts').read_text(),'2.9.6')
         self.assertFalse(migrate_previous_trust(self.cur))
 
+    def test_bootstrap_invalid_matching_identity_blocks_fallback(self):
+        from actualizaciones import migrate_previous_trust
+        old=self.local('2.8.0')
+        latest=self.local('2.9.7')
+        (old/'known_hosts').write_bytes(b'older')
+        (old/'known_hosts').chmod(0o600)
+        pin=latest/'known_hosts'
+        pin.write_bytes(b'unsafe')
+        pin.chmod(0o666)
+        with self.assertRaises(RuntimeError):
+            migrate_previous_trust(self.cur)
+        self.assertFalse((self.cur/'known_hosts').exists())
+        (latest/'equipo.json').write_text(json.dumps(dict(self.profile,uuid='other')))
+        self.assertTrue(migrate_previous_trust(self.cur))
+        self.assertEqual((self.cur/'known_hosts').read_bytes(),b'older')
+
     def test_bootstrap_recovery_refuses_links(self):
         # Only the recovery subcommand, isolated from the real HOME and XDG.
         env=dict(os.environ,HOME=str(self.home),XDG_DATA_HOME=str(self.base))
@@ -206,6 +231,87 @@ class Updates(unittest.TestCase):
                     dict(release,install=['gestor.py']),dict(release,notes={'es':'x'})):
             with self.assertRaises(RuntimeError): manifest(json.dumps(bad))
         with self.assertRaises(RuntimeError): manifest('{"schema":1,"schema":1}')
+
+    def test_trust_read_error_stops_activation(self):
+        previous=self.launcher.read_bytes()
+        pin=self.cur/'known_hosts'
+        pin.write_bytes(b'synthetic')
+        pin.chmod(0o600)
+        read=Path.read_bytes
+        def unreadable(path):
+            if path==pin:
+                raise OSError('cannot read pin')
+            return read(path)
+        with patch.object(Path,'read_bytes',unreadable), self.assertRaises(RuntimeError):
+            self.install()
+        self.assertEqual(self.launcher.read_bytes(),previous)
+        self.assertFalse(self.up.folder(NEW).exists())
+        self.assertEqual(pin.read_bytes(),b'synthetic')
+
+    def test_profile_read_error_does_not_reset_identity(self):
+        source=self.cur/'known_hosts'
+        source.write_bytes(b'synthetic')
+        source.chmod(0o600)
+        read=Path.read_text
+        def unreadable(path,*args,**kwargs):
+            if path==self.cur/'equipo.json':
+                raise OSError('cannot read profile')
+            return read(path,*args,**kwargs)
+        with patch.object(Path,'read_text',unreadable), self.assertRaises(RuntimeError):
+            self.install()
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertFalse(self.up.folder(NEW).exists())
+        self.assertEqual(source.read_bytes(),b'synthetic')
+
+    def test_unsafe_identity_must_not_reset_during_install(self):
+        source=self.cur/'known_hosts'
+        source.write_bytes(b'synthetic')
+        source.chmod(0o666)
+        with self.assertRaises(RuntimeError):
+            self.install()
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        self.assertFalse(self.up.folder(NEW).exists())
+
+    def test_rollback_keeps_existing_valid_identity_only(self):
+        place=self.local('2.4.3')
+        target=place/'known_hosts'
+        target.write_bytes(b'retained')
+        target.chmod(0o666)
+        with self.assertRaises(RuntimeError):
+            self.up.rollback('2.4.3')
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        target.chmod(0o600)
+        source=self.cur/'known_hosts'
+        source.write_bytes(b'synthetic')
+        source.chmod(0o600)
+        self.assertEqual(self.up.rollback('2.4.3'),'2.4.3')
+        self.assertEqual(target.read_bytes(),b'retained')
+
+    def test_manual_rollback_refuses_unsafe_lock(self):
+        lock=self.base/'.wsm-gnome-update.lock'
+        lock.touch()
+        lock.chmod(0o666)
+        cmd=['bash',Path(__file__).with_name('instalar.sh'),'revertir']
+        env=dict(os.environ,HOME=str(self.home),XDG_DATA_HOME=str(self.base))
+        p=subprocess.run(cmd,env=env,capture_output=True,timeout=10)
+        self.assertNotEqual(p.returncode,0)
+        self.assertTrue(self.cur.is_dir())
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+
+    def test_manual_rollback_respects_active_update(self):
+        saved=self.cur/'antes.desktop'
+        saved.write_bytes(b'previous')
+        cmd=['bash',Path(__file__).with_name('instalar.sh'),'revertir']
+        env=dict(os.environ,HOME=str(self.home),XDG_DATA_HOME=str(self.base))
+        with self.up.lock():
+            p=subprocess.run(cmd,env=env,capture_output=True,timeout=10)
+        self.assertNotEqual(p.returncode,0)
+        self.assertTrue(self.cur.is_dir())
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+        p=subprocess.run(cmd,env=env,capture_output=True,timeout=10)
+        self.assertEqual(p.returncode,0)
+        self.assertEqual(self.launcher.read_bytes(),b'previous')
+        self.assertFalse(self.cur.exists())
 
     def test_install_and_rollback(self):
         pin=self.cur/'known_hosts'

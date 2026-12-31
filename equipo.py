@@ -40,7 +40,7 @@ def binary(root, table=None):
 def device(path):
     p = subprocess.run(['findmnt', '-rn', '-o', 'UUID', '--target', str(path)],
                        capture_output=True, text=True, timeout=10)
-    if p.returncode or not p.stdout.strip():
+    if p.returncode or len(p.stdout.strip().splitlines()) != 1:
         raise RuntimeError(tr('No se pudo identificar el volumen de {path}. Comprueba el montaje.').format(path=path))
     return p.stdout.strip()
 
@@ -50,8 +50,19 @@ def mounts():
     try:
         p = subprocess.run(['findmnt', '--json', '--list', '-o', 'TARGET,FSTYPE'],
                            capture_output=True, text=True, check=True, timeout=10)
-        return {Path(m['target']): m['fstype']
-                for m in json.loads(p.stdout)['filesystems'] if m.get('target')}
+        entries = json.loads(p.stdout)['filesystems']
+        if not isinstance(entries, list) or not entries:
+            raise ValueError()
+        table = {}
+        for entry in entries:
+            target, fstype = entry['target'], entry['fstype']
+            if (not isinstance(target, str) or not Path(target).is_absolute()
+                    or not isinstance(fstype, str) or not fstype):
+                raise ValueError()
+            path = Path(target)
+            # A stacked mount with conflicting types is not provably local.
+            table[path] = fstype if table.get(path, fstype) == fstype else 'unknown'
+        return table
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         raise RuntimeError(tr('No se pudo consultar la tabla de montajes.') + '\n' + OVERRIDE) from e
 
@@ -66,13 +77,20 @@ def local_mount(path, table):
     return not parents or table[max(parents, key=lambda p: len(p.parts))] in LOCAL_TYPES
 
 
+def excluded(name):
+    return name.startswith('.') or name.casefold() in PRUNE
+
+
 def search_roots(home, table):
     # The home directory plus mounted data volumes in standard locations.
     # Do not scan /, system directories or remote/cloud mounts.
     locations = (home, Path('/media'), Path('/run/media'), Path('/mnt'))
     result = [home] if local_mount(home, table) else []
+    # A separate mount must not bypass exclusions applied during traversal.
     result.extend(p for p, fs in table.items()
-                  if fs in LOCAL_TYPES and any(is_under(p, base) for base in locations))
+                  if fs in LOCAL_TYPES and any(is_under(p, base) and
+                      not any(excluded(name) for name in p.relative_to(base).parts)
+                      for base in locations))
     return sorted(set(result), key=str)
 
 
@@ -109,15 +127,14 @@ def discover(roots, table):
                         child = path / name
                         if name == 'runtime':
                             has_runtime = True
-                        if (depth >= MAX_DEPTH or name.startswith('.') or
-                                name.casefold() in PRUNE or child in table):
+                        if depth >= MAX_DEPTH or excluded(name) or child in table:
                             continue
                         if entry.is_dir(follow_symlinks=False):
                             children.append((child, depth + 1))
                 if has_runtime and valid(path, table):
                     candidates.add(path.resolve())
-                else:
-                    pending.extend(children)
+                # A nested checkout can be a second live installation.
+                pending.extend(children)
             except OSError:
                 # A volume can disappear or a directory can be unreadable.
                 # Explicit selection remains available for unusual layouts.

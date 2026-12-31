@@ -82,6 +82,43 @@ class ReverseFiles(unittest.TestCase):
         self.mounts=[]
         self.assertEqual(self.m.status()['kind'],'off')
 
+    def test_mount_mode_change_keeps_safe_disconnect(self):
+        self.simulate()
+        self.m.connect(True,['Music'])
+        self.assertFalse(self.m.status().get('mode_mismatch'))
+        self.mounts[0]['readonly']=False
+        info=self.m.status()
+        self.assertTrue(info.get('mode_mismatch'))
+        self.assertEqual(info['kind'],'owned')
+        self.assertFalse(info['readonly'])
+        self.m.disconnect()
+        self.assertEqual(self.m.status()['kind'],'off')
+
+    def test_temporary_pin_prepare_failure_cleans_only_own_file(self):
+        self.simulate()
+        with patch.object(Path,'chmod',side_effect=OSError('permission error')), self.assertRaises(OSError):
+            self.m.connect(True,['Music'])
+        self.assertFalse(self.commands)
+        self.assertFalse(list(self.m.state.glob('*.hosts')))
+        existing=self.m.state/(TOKEN+'.hosts')
+        existing.write_bytes(b'keep')
+        with patch('archivos.secrets.token_hex',return_value='a'*24), self.assertRaises(FileExistsError):
+            self.m.connect(True,['Music'])
+        self.assertEqual(existing.read_bytes(),b'keep')
+
+    def test_mount_refuses_replaced_empty_target(self):
+        self.simulate()
+        def swap(cmd,*args,**kw):
+            self.m.target.rename(self.root/'original')
+            self.m.target.mkdir()
+            return self.fake_call(cmd,*args,**kw)
+        self.m.call=swap
+        with self.assertRaises(RuntimeError):
+            self.m.connect(True,['Music'])
+        self.assertFalse(self.mounts)
+        self.assertFalse((self.m.state/'mount.json').exists())
+        self.assertFalse(list(self.m.state.glob('*.hosts')))
+
     def test_mount_readonly_and_selection(self):
         self.simulate()
         self.m.connect(True,['Desktop','Music'])
@@ -299,11 +336,25 @@ class ReverseFiles(unittest.TestCase):
                 helper.assert_not_called()
                 read.assert_not_called()
 
+    def test_host_path_with_spaces_and_tokens_is_literal(self):
+        self.trust=self.trust.with_name('lab  path %h "A"')
+        self.m.trust=self.trust
+        def response(cmd,*args):
+            expected=str(self.trust).replace('"','\\"').replace('%','%%')
+            self.assertIn(f'UserKnownHostsFile="{expected}"',cmd)
+            return SimpleNamespace(stdout='ssh-ed25519 AAAA')
+        self.m.call=response
+        self.m.pins(2222,self.root/'key')
+        for name in ('${HOME}','bad\nname'):
+            self.m.trust=self.trust.with_name(name)
+            with self.assertRaises(ValueError):
+                self.m.pins(2222,self.root/'key')
+
     def test_authenticated_host_keys(self):
         def response(cmd,*args):
             self.assertIn('StrictHostKeyChecking=yes',cmd)
             self.assertIn('UpdateHostKeys=no',cmd)
-            self.assertIn('UserKnownHostsFile='+str(self.trust),cmd)
+            self.assertIn(f'UserKnownHostsFile="{self.trust}"',cmd)
             self.assertIn('-n',cmd)
             return SimpleNamespace(stdout='ssh-ed25519 AAAA comment\necdsa-sha2-nistp256 BBBB comment\n')
         self.m.call=response
@@ -334,6 +385,41 @@ class ReverseFiles(unittest.TestCase):
             with self.subTest(number=number), patch.object(self.m,'call',return_value=result):
                 self.assertEqual(self.m.diagnose()['Music'], expected)
 
+    def test_migrate_sync_failure_leaves_no_partial_pin(self):
+        old=self.root/'old'
+        new=self.root/'new'
+        for folder in (old,new):
+            folder.mkdir(mode=0o700)
+            (folder/'equipo.json').write_text(json.dumps(self.profile))
+        pin=old/'known_hosts'
+        pin.write_bytes(b'synthetic')
+        pin.chmod(0o600)
+        with patch('archivos.os.fsync',side_effect=OSError('sync failed')), self.assertRaises(RuntimeError):
+            migrate_trust(old,new)
+        self.assertEqual(list(new.iterdir()),[new/'equipo.json'])
+        self.assertEqual(pin.read_bytes(),b'synthetic')
+        self.assertTrue(migrate_trust(old,new))
+
+    def test_migrate_does_not_replace_newer_pin(self):
+        old=self.root/'old'
+        new=self.root/'new'
+        for folder in (old,new):
+            folder.mkdir(mode=0o700)
+            (folder/'equipo.json').write_text(json.dumps(self.profile))
+        pin=old/'known_hosts'
+        pin.write_bytes(b'synthetic')
+        pin.chmod(0o600)
+        target=new/'known_hosts'
+        read=Path.read_bytes
+        def new_pin(path):
+            if path==pin:
+                target.write_bytes(b'newer')
+            return read(path)
+        with patch.object(Path,'read_bytes',new_pin), self.assertRaises(RuntimeError):
+            migrate_trust(old,new)
+        self.assertEqual(target.read_bytes(),b'newer')
+        self.assertEqual(set(new.iterdir()),{new/'equipo.json',target})
+
     def test_migrate_only_same_profile(self):
         old=self.root/'old'
         new=self.root/'new'
@@ -349,6 +435,13 @@ class ReverseFiles(unittest.TestCase):
         (new/'equipo.json').write_text(json.dumps(dict(self.profile,vm_uuid='other')))
         self.assertFalse(migrate_trust(old,new))
         self.assertFalse((new/'known_hosts').exists())
+
+    def test_host_identity_rejects_hard_links(self):
+        link=self.root/'other'
+        link.hardlink_to(self.trust)
+        self.assertFalse(self.m.trusted())
+        link.unlink()
+        self.assertTrue(self.m.trusted())
 
     def test_insecure_host_pins_are_rejected(self):
         for mode in (0o600, 0o644, 0o664, 0o666):

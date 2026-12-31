@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.9.9 · Adaptive GNOME interface and WSM compatibility
+
+- Adapt navigation and secondary dialogs to small screens and larger text. Keep recovery paths and dialog actions accessible. Group resource controls first.
+- Distinguish VM readiness, pause, transitions and unconfirmed states. Verify local QEMU identity, tolerate partial optional responses and report local API capabilities.
+- Index desktop launchers by bundle, isolate broken entries and filter the existing cards. Keep valid upstream resolutions when editing resources.
+- Check backup selections off the GTK thread. Retain all disk integrity checks. Avoid reporting a completed phase too early.
+- Harden SSH identity migration, mount permissions, update locking and manual launcher replacement. Add offline and GTK regression coverage.
+
+Physical validation on GNOME Wayland, USB and SSH remains pending.
+
+
 ## 2.9.8 · Disk integrity and backup compatibility
 
 - Recognize two exact OVMF licence filenames as source-only auxiliaries. Keep the five-file restore contract.

@@ -1,6 +1,15 @@
 # Estado y hoja de ruta
 Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
 
+## 2.9.9 · interfaz adaptable y compatibilidad
+
+Base cd52968. El manifiesto se publica en un commit independiente. El gestor consulta capacidades sin parchear WSM ni Reims. Se contrastó Linux-port f809034 con su Reims fijado en 6f5b0c8. El código de Reims de la rama principal puede diferir. El campo running del servicio solo indica PID. No usarlo para afirmar que macOS está listo. El diálogo de compatibilidad distingue metadatos de fuentes, bibliotecas y API.
+
+Se mantienen el bloqueo de la instalación, la validación de la selección antes de operar, los cinco archivos restaurables y la conservación del original ante intercambios inciertos. Los informes de permisos de montaje divergentes deben permitir desconectar. Si se interrumpe una migración SSH, conserva la identidad registrada y revisa ambos perfiles.
+
+Pendiente en casa y oficina: comprobar la actualización y reversión en GNOME, USB, SSH, suspensión y la creación y verificación de una copia. Quedan fuera el redimensionamiento de discos, el cambio de fondo del invitado y los controladores USB. Véase [validación](../VALIDATION.md).
+
+
 ## 2.9.8 · compactación y compatibilidad de copias
 
 La información recibida de oficina indica que se instaló 2.9.7 mediante Actualizar y se ofreció volver a 2.9.6. No consta que se ejecutara esa reversión. La versión parte de `da0c6e2`. El canal se actualiza en un commit independiente.

@@ -21,7 +21,7 @@ DEFAULT_UPDATE_INTERVAL = 60
 def favorite_key(value):
     if (not isinstance(value, str) or not 1 <= len(value) <= MAX_FAVORITE_LENGTH
             or len(key := value.lower()) > MAX_FAVORITE_LENGTH
-            or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+            or any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in value)):
         raise ValueError(tr('Identificador de aplicación no válido.'))
     return key
 
@@ -148,11 +148,12 @@ def notification_command(title, message, icon):
 def sharing_check(reverse, forward_status):
     """Read-only preflight. Never mount, change sharing, accept keys or run sudo."""
     check_errors = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
-    result = dict(dependencies=False, kind='unknown', target='unknown',
+    result = dict(dependencies=False, kind='unknown', target='unknown', mode_mismatch=False,
                   trust='unknown', guest='unknown', ssh='unchecked', forward='unknown')
     try:
         info = reverse.status()
         result.update(dependencies=info['available'], kind=info['kind'],
+                      mode_mismatch=info.get('mode_mismatch', False),
                       trust='registered' if info['trusted'] else
                             'unsafe' if info.get('trust_present') else 'missing')
         if info['kind'] == 'off':
@@ -184,7 +185,7 @@ def sharing_check(reverse, forward_status):
             result['forward'] = 'on' if enabled else 'off'
     except check_errors:
         pass
-    if (result['dependencies'] and result['trust'] == 'registered'
+    if (not result['mode_mismatch'] and result['dependencies'] and result['trust'] == 'registered'
             and result['guest'] == 'running' and result['kind'] in ('off','owned')):
         try:
             port, key = reverse.endpoint()

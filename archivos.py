@@ -81,7 +81,29 @@ def helper_environment(cmd):
     return env
 
 
-def migrate_trust(old, new):
+def host_file_option(path):
+    """Pass one literal path through OpenSSH's option and token expansion."""
+    value = str(path)
+    if '${' in value or any(c in value for c in ('\0','\r','\n')):
+        raise ValueError(tr('La ruta del archivo known_hosts no es compatible con SSH.'))
+    value = value.replace('\\','\\\\').replace('"','\\"').replace('%','%%')
+    return f'UserKnownHostsFile="{value}"'
+
+
+def _trusted_host_stat(st):
+    return (stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and st.st_nlink == 1
+            and 0 < st.st_size <= 65536 and not (st.st_mode & 0o022))
+
+
+def trusted_host_file(path):
+    """Shared checks for existing catalog and reverse-sharing host pins."""
+    try:
+        return _trusted_host_stat(Path(path).lstat())
+    except OSError:
+        return False
+
+
+def migrate_trust(old, new, *, require_safe=False):
     """Copy public host pins only between installations of the same volume/root."""
     old, new = Path(old), Path(new)
     try:
@@ -89,18 +111,47 @@ def migrate_trust(old, new):
         b = json.loads((new/'equipo.json').read_text())
         src = old/'known_hosts'
         dest = new/'known_hosts'
-        st = src.lstat()
         if (not isinstance(a, dict) or not isinstance(b, dict)
-                or not all(a.get(k) and a.get(k) == b.get(k) for k in ('root','uuid','vm_uuid'))
-                or not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
-                or not 0 < st.st_size <= 65536 or st.st_mode & 0o022 or dest.exists() or dest.is_symlink()):
+                or not all(a.get(k) and a.get(k) == b.get(k) for k in ('root','uuid','vm_uuid'))):
             return False
-        with dest.open('xb') as f:
-            f.write(src.read_bytes())
-        dest.chmod(0o600)
-        return True
     except (OSError, ValueError, TypeError):
         return False
+    # A matched identity must transfer completely or stop the version change.
+    # Publishing by hard link never replaces a pin added during the copy.
+    try:
+        try:
+            existing = dest.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if require_safe and not _trusted_host_stat(existing):
+                raise OSError('unsafe destination')
+            return False
+        try:
+            st = src.lstat()
+        except FileNotFoundError:
+            return False
+        if not _trusted_host_stat(st):
+            if require_safe:
+                raise OSError('unsafe source')
+            return False
+        data = src.read_bytes()
+        current = src.lstat()
+        if (len(data) != st.st_size or not os.path.samestat(st, current)
+                or current.st_ctime_ns != st.st_ctime_ns):
+            raise OSError('changed')
+        with tempfile.NamedTemporaryFile(dir=new, delete=False) as f:
+            temp = Path(f.name)
+            try:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+                os.link(temp, dest)
+            finally:
+                temp.unlink(missing_ok=True)
+        return True
+    except OSError as exc:
+        raise RuntimeError(tr('No se pudo conservar la identidad SSH. Revisa los archivos known_hosts de ambas versiones.')) from exc
 
 
 class MountBusy(RuntimeError):
@@ -176,12 +227,7 @@ class MacFiles:
         return mounts_at(Path('/proc/self/mountinfo').read_text(), self.target)
 
     def trusted(self):
-        try:
-            st = self.trust.lstat()
-            return (stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and
-                    0 < st.st_size <= 65536 and not (st.st_mode & 0o022))
-        except OSError:
-            return False
+        return trusted_host_file(self.trust)
 
     def status(self):
         info = self.mount_entries()
@@ -194,6 +240,8 @@ class MacFiles:
                  info[0]['fs'] == 'fuse.rclone' and info[0]['source'] == marker['token'])
         return dict(kind='owned' if owned else 'foreign' if info else 'off',
                     readonly=info[0]['readonly'] if owned else None,
+                    # Keep ownership for safe disconnection, even on mode drift.
+                    mode_mismatch=bool(owned and marker.get('readonly',True) is not info[0]['readonly']),
                     folders=marker.get('folders', list(FOLDERS)) if owned else [],
                     available=all(shutil.which(x) for x in ('rclone','fusermount3','ssh','ss')),
                     trusted=self.trusted(), trust_present=self.trust.exists() or self.trust.is_symlink())
@@ -273,7 +321,7 @@ class MacFiles:
         args = ['ssh','-n','-F','/dev/null','-T','-o','BatchMode=yes',
                 '-o','ConnectTimeout=5','-o','IdentitiesOnly=yes','-o','IdentityAgent=none',
                 '-o','StrictHostKeyChecking=yes','-o','UpdateHostKeys=no',
-                '-o','GlobalKnownHostsFile=/dev/null','-o','UserKnownHostsFile='+str(self.trust),
+                '-o','GlobalKnownHostsFile=/dev/null','-o',host_file_option(self.trust),
                 '-i',str(key),'-p',str(port),'wsm@127.0.0.1',
                 'for f in /etc/ssh/ssh_host_*_key.pub; do if test -r "$f"; then cat "$f"; fi; done']
         return keys_from_guest(self.call(args, 15).stdout, port)
@@ -297,28 +345,32 @@ class MacFiles:
             if self.target.is_symlink() or (self.target.exists() and not self.target.is_dir()):
                 raise RuntimeError(tr('La ruta ~/Mac no es una carpeta segura.'))
             self.target.mkdir(mode=0o700, exist_ok=True)
+            target = self.target.lstat()
+            if not stat.S_ISDIR(target.st_mode):
+                raise RuntimeError(tr('La ruta ~/Mac no es una carpeta segura.'))
             if any(self.target.iterdir()):
                 raise RuntimeError(tr('La carpeta ~/Mac no está vacía. No se montará sobre tus archivos.'))
             port, key = self.endpoint()
             public = self.pins(port, key)
             token = 'wsm-gnome-'+secrets.token_hex(12)
             pin = self.state/(token+'.hosts')
-            with pin.open('x') as stream:
-                stream.write(public)
-            pin.chmod(0o600)
-            # Validate SFTP before mounting, discarding the list of private file names.
+            stream = pin.open('x')
             try:
+                with stream:
+                    stream.write(public)
+                pin.chmod(0o600)
+                # Validate SFTP without collecting private file names.
                 self.call(self.rclone_args('lsf','',port,key,pin) +
                           ['--max-depth','1','--retries','1','--low-level-retries','1','--contimeout','5s'],
                           25, quiet=True)
+                if (self.mount_entries() or not os.path.samestat(target, self.target.lstat())
+                        or any(self.target.iterdir())):
+                    raise RuntimeError(tr('La carpeta ~/Mac ha cambiado. Revisa antes de continuar.'))
+                self.write('mount.json', dict(identity=self.identity, token=token,
+                                              folders=list(folders), readonly=readonly))
             except Exception:
                 pin.unlink(missing_ok=True)
                 raise
-            if self.mount_entries() or self.target.is_symlink() or any(self.target.iterdir()):
-                pin.unlink(missing_ok=True)
-                raise RuntimeError(tr('La carpeta ~/Mac ha cambiado. Revisa antes de continuar.'))
-            self.write('mount.json', dict(identity=self.identity, token=token,
-                                          folders=list(folders), readonly=readonly))
             args = self.rclone_args('mount','',port,key,pin)+[
                 str(self.target),'--daemon','--daemon-wait','20s','--devname',token,
                 '--vfs-cache-mode','off','--log-file',str(self.state/'mount.log')]
