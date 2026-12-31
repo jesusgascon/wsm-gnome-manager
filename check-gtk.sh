@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
-export HOME=$(mktemp -d)
-export XDG_DATA_HOME="$HOME/.local/share" GTK_A11Y=none
+HOME=$(mktemp -d)
+export HOME XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" GTK_A11Y=none
 mkdir -p "$XDG_DATA_HOME/applications"
 cat > "$HOME/check.py" <<'PY'
 import os,sys
@@ -14,7 +14,19 @@ import motor
 motor.check=lambda: None
 motor.catalog=lambda: []
 motor.api=lambda *_: (_ for _ in ()).throw(AssertionError('Unexpected API call'))
+import idioma
+expected=os.getenv('LANGUAGE')
+if expected in ('es','en'):
+    assert idioma.active==expected, (idioma.active,expected)
+print('GTK language',idioma.active,flush=True)
+# PyGObject reports callback exceptions to sys.excepthook and can keep going.
+errors=[]
+def on_error(*args):
+    errors.append(args[0])
+    sys.__excepthook__(*args)
+sys.excepthook=on_error
 import comprobar
+assert not errors, errors
 (root/'passed').touch()
 PY
 cat > "$XDG_DATA_HOME/applications/wsm-mantenimiento-local.desktop" <<EOF

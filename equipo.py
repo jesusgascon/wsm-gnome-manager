@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from idioma import tr
 
 VM_REL = Path('runtime/reims-ctl/vms/wsm-default')
 MAX_DEPTH = 10
@@ -12,19 +13,35 @@ LOCAL_TYPES = {'ext2', 'ext3', 'ext4', 'btrfs', 'xfs', 'f2fs', 'jfs',
                'reiserfs', 'ntfs3', 'exfat', 'vfat', 'zfs', 'bcachefs'}
 PRUNE = {'backups', 'backup', 'snapshots', 'runtime', 'node_modules',
          '__pycache__', 'lost+found', 'trash'}
-OVERRIDE = 'Indica la ruta con WSM_ROOT=/ruta/a/WSM bash instalar.sh'
+OVERRIDE = tr('Indica la ruta con WSM_ROOT=/ruta/a/WSM bash instalar.sh')
 
 
-def binary(root):
-    return next((root/d/'wsm' for d in ('build/main/bin', 'build/bin', 'bin')
-                 if (root/d/'wsm').is_file() and os.access(root/d/'wsm', os.X_OK)), None)
+def discovery_path(root, path, table):
+    """Apply the automatic search policy before probing each required file."""
+    for part in path.relative_to(root).parts:
+        root = root/part
+        if (root in table and table[root] not in LOCAL_TYPES) or root.is_symlink():
+            return False
+    return True
+
+
+def binary(root, table=None):
+    for directory in ('build/main/bin', 'build/bin', 'bin'):
+        path = root/directory/'wsm'
+        # Runtime resolution would prefer this path. Do not silently select
+        # a different executable during automatic discovery.
+        if table is not None and not discovery_path(root, path, table):
+            return None
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
 
 
 def device(path):
     p = subprocess.run(['findmnt', '-rn', '-o', 'UUID', '--target', str(path)],
                        capture_output=True, text=True, timeout=10)
     if p.returncode or not p.stdout.strip():
-        raise RuntimeError(f'No se pudo identificar el volumen de {path}. Comprueba el montaje.')
+        raise RuntimeError(tr('No se pudo identificar el volumen de {path}. Comprueba el montaje.').format(path=path))
     return p.stdout.strip()
 
 
@@ -36,7 +53,7 @@ def mounts():
         return {Path(m['target']): m['fstype']
                 for m in json.loads(p.stdout)['filesystems'] if m.get('target')}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
-        raise RuntimeError('No se pudo consultar la tabla de montajes.\n' + OVERRIDE) from e
+        raise RuntimeError(tr('No se pudo consultar la tabla de montajes.') + '\n' + OVERRIDE) from e
 
 
 def is_under(path, parent):
@@ -59,9 +76,14 @@ def search_roots(home, table):
     return sorted(set(result), key=str)
 
 
-def valid(root):
+def valid(root, table=None):
     vm = root / VM_REL
-    return (vm/'vm.toml').is_file() and (vm/'disk.qcow2').is_file() and binary(root) is not None
+    for path in (vm/'vm.toml', vm/'disk.qcow2'):
+        if table is not None and not discovery_path(root, path, table):
+            return False
+        if not path.is_file():
+            return False
+    return binary(root, table) is not None
 
 
 def discover(roots, table):
@@ -75,7 +97,7 @@ def discover(roots, table):
             path, depth = pending.pop()
             seen += 1
             if seen > MAX_DIRS:
-                raise RuntimeError('Se alcanzó el límite de búsqueda automática.\n' + OVERRIDE)
+                raise RuntimeError(tr('Se alcanzó el límite de búsqueda automática.') + '\n' + OVERRIDE)
             try:
                 if path.is_symlink() or not path.is_dir():
                     continue
@@ -92,7 +114,7 @@ def discover(roots, table):
                             continue
                         if entry.is_dir(follow_symlinks=False):
                             children.append((child, depth + 1))
-                if has_runtime and valid(path):
+                if has_runtime and valid(path, table):
                     candidates.add(path.resolve())
                 else:
                     pending.extend(children)
@@ -108,19 +130,19 @@ def detect():
     if explicit:
         root = Path(explicit).expanduser().resolve()
         if not valid(root):
-            raise RuntimeError(f'WSM_ROOT no contiene una instalación WSM válida: {root}\n' + OVERRIDE)
+            raise RuntimeError(tr('WSM_ROOT no contiene una instalación WSM válida: {root}').format(root=root) + '\n' + OVERRIDE)
     else:
         table = mounts()
         home = Path.home().resolve()
         roots = search_roots(home, table)
         candidates = discover(roots, table)
         if not candidates:
-            checked = ', '.join(map(str, roots)) or '(ninguna)'
-            raise RuntimeError('No se encontró una instalación WSM válida. Monta el disco si es externo. '
-                               'Ubicaciones comprobadas: ' + checked + '\n' + OVERRIDE)
+            checked = ', '.join(map(str, roots)) or tr('(ninguna)')
+            raise RuntimeError(tr('No se encontró una instalación WSM válida. Monta el disco si es externo.') +
+                               '\n' + tr('Ubicaciones comprobadas: ') + checked + '\n' + OVERRIDE)
         if len(candidates) != 1:
-            raise RuntimeError('Se encontraron varias instalaciones WSM. Selecciona una mediante WSM_ROOT:\n'
-                               + '\n'.join(map(str, sorted(candidates))) + '\n' + OVERRIDE)
+            raise RuntimeError(tr('Se encontraron varias instalaciones WSM. Selecciona una mediante WSM_ROOT.') +
+                               '\n' + '\n'.join(map(str, sorted(candidates))) + '\n' + OVERRIDE)
         root = candidates.pop()
     vm = root / VM_REL
     return dict(root=str(root), uuid=device(root), vm_uuid=device(vm))

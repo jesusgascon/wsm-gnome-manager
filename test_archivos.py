@@ -108,6 +108,37 @@ class ReverseFiles(unittest.TestCase):
         self.assertNotIn('--read-only',args)
         self.assertEqual(args[args.index('--vfs-cache-mode')+1],'off')
 
+    def test_single_pass_selection_keeps_filters_and_ownership(self):
+        self.simulate()
+        self.m.save_preferences(False, iter(['Music']))
+        self.assertEqual(self.m.preferences()['folders'], ['Music'])
+        with self.assertRaises(ValueError):
+            self.m.connect(False, iter(()))
+        self.assertFalse(self.commands)
+        self.m.connect(False, iter(['Music']))
+        args = self.commands[-1][0]
+        self.assertEqual([args[i+1] for i,x in enumerate(args) if x=='--include'], ['/Music/**'])
+        self.assertEqual(self.m.status()['kind'], 'owned')
+        self.assertEqual(self.m.status()['folders'], ['Music'])
+        self.m.disconnect()
+
+    def test_private_rclone_settings_and_errors(self):
+        self.m.state.mkdir(mode=0o700)
+        failed = SimpleNamespace(returncode=1, stdout='private-stdout', stderr='private-stderr')
+        with patch.dict(os.environ, RCLONE_ALLOW_OTHER='true', RCLONE_INCLUDE='/other/**'), \
+                patch('archivos.sp.run',return_value=failed) as run:
+            for fn, cmd in ((self.m.call, ['rclone','lsf']), (self.m.launch_mount, ['rclone','mount']),
+                            (self.m.call, ['ssh','-n'])):
+                with self.subTest(command=cmd), self.assertRaises(RuntimeError) as err:
+                    fn(cmd)
+                self.assertNotIn('private-', str(err.exception))
+                env = run.call_args.kwargs['env']
+                if cmd[0] == 'rclone':
+                    self.assertNotIn('RCLONE_ALLOW_OTHER', env)
+                    self.assertNotIn('RCLONE_INCLUDE', env)
+                self.assertEqual(env['LC_ALL'], 'C')
+            self.assertEqual(os.environ['RCLONE_ALLOW_OTHER'],'true')
+
     def test_refuse_foreign_nonempty_symlink(self):
         self.simulate()
         self.mounts=[dict(id='2',fs='fuse.rclone',source='OneDrive:',readonly=False)]
@@ -134,7 +165,7 @@ class ReverseFiles(unittest.TestCase):
             if cmd[0]=='fuser':
                 return SimpleNamespace(returncode=0,stderr='private-name-not-in-report',
                                        stdout=f' {os.getpid()} invalid 0 {os.getpid()}')
-            return SimpleNamespace(returncode=1,stderr='Device or resource busy',stdout='')
+            return SimpleNamespace(returncode=1,stderr='private-name: Device or resource busy',stdout='')
         self.m.call=fail
         with patch('archivos.time.sleep') as sleep:
             with self.assertRaises(MountBusy) as exc: self.m.disconnect()
@@ -143,6 +174,7 @@ class ReverseFiles(unittest.TestCase):
         self.assertEqual([x.args for x in sleep.call_args_list],[(0.6,),(1.2,)])
         self.assertEqual([p for p,n in exc.exception.processes],[os.getpid()])
         self.assertNotIn('private-name',str(exc.exception))
+        self.assertNotIn('private-name',exc.exception.diagnostic)
         self.assertTrue(pin.is_file())
         self.assertTrue((self.m.state/'mount.json').is_file())
         self.assertEqual(self.m.status()['kind'],'owned')
@@ -258,6 +290,15 @@ class ReverseFiles(unittest.TestCase):
         self.trust.unlink()
         with self.assertRaises(RuntimeError): self.m.endpoint()
 
+    def test_endpoint_rejects_ambiguous_running_state_before_any_probe(self):
+        for status in (None, [], {}, {'running':1}, {'running':'false'}, {'running':False}):
+            with self.subTest(status=status), patch.object(self.m,'running',return_value=status), \
+                    patch.object(self.m,'call') as helper, patch.object(Path,'read_text') as read:
+                with self.assertRaises(RuntimeError):
+                    self.m.endpoint()
+                helper.assert_not_called()
+                read.assert_not_called()
+
     def test_authenticated_host_keys(self):
         def response(cmd,*args):
             self.assertIn('StrictHostKeyChecking=yes',cmd)
@@ -284,6 +325,14 @@ class ReverseFiles(unittest.TestCase):
         self.m.call=response
         self.assertEqual(self.m.diagnose(),dict(Desktop='protected',Documents='excluded',
             Downloads='excluded',Movies='excluded',Music='ok',Pictures='error'))
+
+    def test_timeout_is_not_a_mac_permission_error(self):
+        self.simulate()
+        self.m.connect(True, ['Music'])
+        for number, expected in ((1,'protected'), (13,'protected'), (11,'error'), (110,'error')):
+            result = SimpleNamespace(returncode=1, stderr=f'private-name (os error {number})')
+            with self.subTest(number=number), patch.object(self.m,'call',return_value=result):
+                self.assertEqual(self.m.diagnose()['Music'], expected)
 
     def test_migrate_only_same_profile(self):
         old=self.root/'old'

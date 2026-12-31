@@ -8,10 +8,21 @@ if not Gtk.init_check() or not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPL
  raise SystemExit('Ejecuta el instalador en una terminal de GNOME.')
 app=Adw.Application(application_id='io.github.jesusgascon.WsmPrueba',flags=Gio.ApplicationFlags.NON_UNIQUE)
 app.register(None)
+from unittest.mock import patch
+def immediate(fn, done):
+ try:
+  value=fn()
+ except Exception as err:
+  done(None,str(err) or type(err).__name__)
+ else:
+  done(value,None)
 class Test(Window):
  testing=True
  def poll(self):return False
  def readcfg(self):pass
+ def read_copies(self):
+  with patch('gestor.worker',immediate):
+   super().read_copies()
 w=Test(app)
 w.show_share(False,None)
 assert not w.finder.get_sensitive()
@@ -31,6 +42,10 @@ assert w.rev_mode.get_sensitive()
 w.paint_reverse(dict(kind='owned',readonly=True,folders=['Desktop'],available=True,trusted=True))
 assert w.rev_open.get_sensitive() and w.rev_diag.get_sensitive()
 assert w.rev_connect.get_active() and w.rev_connect.get_state()
+assert all(w.rev_rows[k].get_activatable_widget()==c for k,c in w.rev_checks.items())
+w.icons['removed-test-id'] = object()
+w.listapps()
+assert 'removed-test-id' not in w.icons
 assert w.rev_checks['Desktop'].get_active() and not w.rev_checks['Music'].get_active()
 assert not w.rev_mode.get_sensitive()
 w.paint_reverse(dict(kind='foreign',readonly=None,folders=[],available=True,trusted=True))
@@ -240,10 +255,38 @@ keyboard.destroy()
 # Exercise the backup delete UI with synthetic selection and no real deletion.
 from unittest.mock import patch
 saved_copies = w.copies
+w.set_copies([])
+assert w.copy_empty_group.get_visible() and not w.copy_controls.get_visible()
+assert w.copy_empty.get_title()==tr('Sin copias disponibles')
+w.set_copies([], failed=True)
+assert w.copy_empty.get_title()==tr('No se pudo consultar la lista de copias')
+w.set_copies([], excluded=True)
+assert w.copy_empty.get_title()==tr('Hay copias incompletas o elementos no admitidos')
+callbacks=[]
+with patch('gestor.worker',side_effect=lambda fn,done:callbacks.append(done)):
+ Window.read_copies(w)
+ Window.read_copies(w)
+ assert not w.copy_controls.get_sensitive()
+ callbacks[1](([],False),None)
+ callbacks[0](None,'late')
+ assert w.copy_controls.get_sensitive() and w.copy_empty.get_title()==tr('Sin copias disponibles')
+with patch.object(w,'listapps',side_effect=OSError('catalogue')), patch.object(m,'list_backups',return_value=([],False)):
+ w.refresh()
+ assert w.copy_empty.get_title()==tr('Sin copias disponibles')
 from pathlib import Path
 fake = [Path('/tmp/Tahoe-20261229-224758'), Path('/tmp/Tahoe-20261228-215511')]
 with patch.object(m,'copy_label',return_value='1 GiB'), patch.object(m,'backup_inventory',return_value=((1,2,3),())), patch.object(m,'delete_backup') as delete:
- w.copies=fake[:1]
+ w.set_copies(fake[:1])
+ assert w.copy_controls.get_visible() and not w.copy_empty_group.get_visible()
+ assert w.pick.get_factory() is not None
+ long_name='W'*40+'-20261231-230101'
+ w.set_copies([Path('/tmp')/long_name])
+ w.pick.set_selected(0)
+ assert w.pick.get_selected_item().get_string()==long_name
+ assert w.selected_copy[0].name==long_name
+ assert w.pick.measure(Gtk.Orientation.HORIZONTAL,-1).minimum < 450
+ w.selected_copy=None
+ w.set_copies(fake[:1])
  w.pick.set_model(Gtk.StringList.new([p.name for p in w.copies]))
  w.selection()
  assert not w.delete_button.get_sensitive()
@@ -330,13 +373,6 @@ w.selected_copy=None
 w.set_copies(saved_copies)
 # Pending recovery must block launch requests without disabling stop or doctor.
 from unittest.mock import Mock
-def immediate(fn, done):
- try:
-  value=fn()
- except RuntimeError as err:
-  done(None,str(err))
- else:
-  done(value,None)
 def tool_action(title):
  page=w.stack.get_child_by_name(tr('Herramientas'))
  item=next(v for v in descendants(page) if isinstance(v,Adw.ActionRow) and v.get_title()==tr(title))
@@ -376,6 +412,18 @@ with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.obje
   command.assert_called_once_with(m.root/'scripts/mac.sh','ui',timeout=600)
   startup.assert_not_called()
  command.reset_mock()
+ with patch.object(m,'check_library_launch',side_effect=RuntimeError('RAM')):
+  w.action('ui')
+  command.assert_not_called()
+ with patch.object(m,'probe_resources',side_effect=TimeoutError()):
+  Window.poll(w)
+  assert w.stop_button.get_sensitive()
+ with patch.object(m,'probe_resources',return_value=({},True)):
+  (m.vm/'vm.toml').write_text('memory_mib=1\ncpus=2')
+  (m.vm/'disk.qcow2').touch()
+  with patch.object(m,'base',m.vm):
+   Window.poll(w)
+   assert not w.stop_button.get_sensitive()
  disconnect.side_effect=pending.mkdir
  w.action('window')
  command.assert_not_called()
@@ -524,6 +572,13 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  assert not w.save.get_sensitive()
  w.cpu.set_value(maximum[0]-1)
  assert w.profile_choice.get_selected()==0
+ with patch.object(w,'confirm') as ask:
+  assert w.close_check() and w.resources_dirty()
+  ask.assert_called_once()
+ with patch.object(w,'task') as action, patch.object(w,'toast') as warning:
+  w.update_operation('test',lambda:None)
+  action.assert_not_called()
+  warning.assert_called_once()
  # Failed resource save must not overwrite the remembered profile.
  with patch.object(w,'confirm',side_effect=lambda title,msg,fn:fn()), patch.object(w,'task',side_effect=lambda title,fn,**kw:kw['finish'](None,'failed')), patch.object(w,'result'):
   w.savecfg()
@@ -588,6 +643,12 @@ for target,kind,ssh,expected in [('ready','off','verified',True),('foreign','for
  labels=[v.get_label() for v in descendants(dlg.get_content()) if isinstance(v,Gtk.Button)]
  assert (tr('Conectar en solo lectura') in labels)==expected
  assert (tr('Comprobar carpetas') in labels)==(kind=='owned')
+ if kind in ('foreign','owned'):
+  detail = ('Montaje ajeno en ~/Mac. No se modificará desde el gestor.' if kind=='foreign'
+            else 'Comprueba SFTP y los permisos de las carpetas seleccionadas.')
+  assert any(isinstance(v,Adw.ActionRow) and v.get_subtitle()==tr(detail) for v in descendants(dlg.get_content()))
+  if m.idioma.active=='en':
+   assert tr(detail)!=detail
  dlg.destroy()
 from gestor import Adw
 clamps=[v for v in descendants(w.stack) if isinstance(v,Adw.Clamp)]
@@ -619,7 +680,21 @@ w.result("Configuración","Ajustes guardados",None)
 w.result("Verificación",None,"Prueba de error\nDetalles de prueba")
 w.result("Diagnosticando","Prueba de informe",None)
 w.visual_report("",[dict(repo="WSM",branch="linux-port",state="same",detail="",local="abc",remote="abc",link="https://github.com")])
-w.visual_report("","[ok  ] KVM  ready")
+with patch.object(w,'get_clipboard') as clipboard:
+ existing=Gtk.Window.list_toplevels()
+ w.visual_report("","[ok  ] KVM  ready\n[note] Service /home/synthetic/private")
+ diag=next(v for v in Gtk.Window.list_toplevels() if v not in existing and v.get_title()==tr('Diagnóstico de WSM'))
+ next(v for v in descendants(diag.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Copiar resumen')).emit('clicked')
+ summary=clipboard.return_value.set.call_args.args[0]
+ assert '1 / 2' in summary and 'synthetic' not in summary
+late=[]
+with patch('gestor.worker',side_effect=lambda fn,done:late.append(done)), patch.object(w,'report') as dialog:
+ w.scan_apps()
+ w.update_closed=True
+ late[0](None,'late')
+ assert not Window.poll(w) and not w.auto_scan() and not w.reverse_tick()
+ dialog.assert_not_called()
+ w.update_closed=False
 # The prepared-version dialog is larger, does not actually restart in tests,
 # and can reopen from the header after being dismissed.
 ready=w.update_finished(newer,None)
@@ -630,8 +705,14 @@ ready.close()
 assert w.ready_window is None
 w.check_updates()
 assert w.ready_window is not None
-assert tr('Reiniciar gestor') in [v.get_label() for v in descendants(w.ready_window.get_content()) if isinstance(v,Gtk.Button)]
-w.ready_window.close()
+restart=next(v for v in descendants(w.ready_window.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Reiniciar gestor'))
+with patch('gestor.os.access',return_value=False), patch('gestor.subprocess.Popen') as spawn, \
+     patch.object(app,'quit') as quit_app, patch.object(w,'toast') as warning:
+ restart.emit('clicked')
+ spawn.assert_not_called()
+ quit_app.assert_not_called()
+ warning.assert_called_once()
+ assert w.ready_window is None
 for win in list(app.get_windows()):
  if win != w:win.destroy()
 w.destroy()

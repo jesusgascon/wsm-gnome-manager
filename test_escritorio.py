@@ -1,5 +1,6 @@
 """Offline desktop feature tests. No real preferences, VM or notifications."""
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -55,6 +56,14 @@ class Desktop(unittest.TestCase):
         self.prefs.save({'favorites':[str(x) for x in range(MAX_FAVORITES)]})
         with self.assertRaises(ValueError):
             self.prefs.toggle('new')
+
+    def test_maximum_utf8_favorites_round_trip(self):
+        favorites = ['🎧'*509 + str(i) for i in range(MAX_FAVORITES)]
+        self.prefs.save(dict(favorites=favorites, notifications=False))
+        self.assertEqual(self.prefs.load()['favorites'], favorites)
+        self.assertFalse(self.prefs.load()['notifications'])
+        with self.assertRaises(ValueError):
+            self.prefs.toggle('İ'*512)
 
     def test_bad_preferences_safe_defaults(self):
         self.prefs.path.write_text('{bad')
@@ -167,4 +176,12 @@ class Desktop(unittest.TestCase):
         reverse.running.return_value={}
         info=sharing_check(reverse,lambda:False)
         self.assertEqual(info['guest'],'offline')
+        reverse.endpoint.assert_not_called()
+
+    def test_assistant_volume_timeout_keeps_independent_checks(self):
+        reverse = self.reverse()
+        reverse.check.side_effect = subprocess.TimeoutExpired(['findmnt','private-path'],10)
+        info = sharing_check(reverse, lambda:False)
+        self.assertEqual((info['guest'],info['forward'],info['ssh']), ('unknown','off','unchecked'))
+        self.assertNotIn('private-path',str(info))
         reverse.endpoint.assert_not_called()

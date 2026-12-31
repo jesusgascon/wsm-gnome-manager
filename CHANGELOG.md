@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.8 · Disk integrity and backup compatibility
+
+- Recognize two exact OVMF licence filenames as source-only auxiliaries. Keep the five-file restore contract.
+- Distinguish an empty backup destination from a listing error. Keep shutdown available on ambiguous probes.
+- Check launch requirements for Finder and require an explicit success response when adding an application.
+- Confirm closing with pending resource settings, check the desktop launcher before restarting, label shared folders and evict obsolete catalogue icons.
+- Check the verified compaction output again before exchanging disks. Preserve uncertain exchanges for inspection, block starts and sync both parents when moving backups.
+- List backup layouts off the GTK thread. Flag incomplete folders, keep long names from widening the window and ignore stale results after closing.
+- Check WSM library auto-start conditions and the accepted job identifier for built-in apps. Use a single status probe and copy a diagnostic summary without raw output.
+- Recheck the update target before switching launchers, guard manual rollback and preserve matching SSH trust from retained installations.
+- Keep SFTP filters on every allowed folder, isolate rclone options, tighten automatic installation discovery and preserve long Unicode favorites.
+
 ## 2.9.7 · Backup and restore integrity
 
 - Coordinate launches and maintenance on the installation directory, even before the first backup or after moving the backup folder.

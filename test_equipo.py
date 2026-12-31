@@ -78,8 +78,26 @@ class Discovery(unittest.TestCase):
         self.table[cloud] = 'fuse.rclone'
         elsewhere = self.installation(self.base / 'Elsewhere' / 'WSM')
         (self.home / 'Alias').symlink_to(elsewhere, target_is_directory=True)
-        with self.assertRaisesRegex(RuntimeError, 'No se encontró'):
+        with self.assertRaisesRegex(RuntimeError, 'No se encontró|No valid WSM installation'):
             equipo.detect()
+
+    def test_auto_discovery_rejects_linked_required_paths(self):
+        for i, rel in enumerate(('runtime', equipo.VM_REL, equipo.VM_REL/'disk.qcow2',
+                                 'build/main/bin', 'build/main/bin/wsm')):
+            with self.subTest(path=rel):
+                root = self.installation(self.home/str(i))
+                path = root/rel
+                moved = self.base/str(i)
+                path.rename(moved)
+                path.symlink_to(moved)
+                self.assertFalse(equipo.discover([root], self.table))
+
+    def test_remote_mount_inside_required_paths(self):
+        root = self.installation(self.disk/'WSM')
+        for path in (root/'runtime', root/equipo.VM_REL, root/'build/main'):
+            with self.subTest(path=path):
+                self.assertFalse(equipo.discover([root], {**self.table, path:'fuse.rclone'}))
+        self.assertEqual(equipo.discover([root], {**self.table, root/equipo.VM_REL:'ext4'}), {root})
 
     def test_no_candidate(self):
         with self.assertRaisesRegex(RuntimeError, 'WSM_ROOT'):
@@ -88,7 +106,7 @@ class Discovery(unittest.TestCase):
     def test_search_limit(self):
         (self.home / 'a').mkdir()
         with patch.object(equipo, 'MAX_DIRS', 1):
-            with self.assertRaisesRegex(RuntimeError, 'límite'):
+            with self.assertRaisesRegex(RuntimeError, 'límite|search limit'):
                 equipo.detect()
 
     def test_mount_root_selection(self):

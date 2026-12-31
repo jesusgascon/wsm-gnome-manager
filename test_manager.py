@@ -339,8 +339,41 @@ class Sharing(unittest.TestCase):
     def test_finder_post(self):
         with patch.object(self.m, 'check'), patch.object(self.m, 'api',side_effect=[
                 {'enabled':True,'mac_path':'~/Linux'}, {'ok':True}]) as api:
-            self.m.open_finder()
+            with patch.object(self.m, 'check_launch') as guard:
+                self.m.open_finder()
+                guard.assert_called_once_with()
             api.assert_called_with('fs/open', '')
+
+    def test_finder_preflight_failure_blocks_open(self):
+        with patch.object(self.m, 'share_status', return_value=True), patch.object(
+                self.m, 'check_launch', side_effect=RuntimeError('RAM')), patch.object(self.m, 'api') as api:
+            with self.assertRaisesRegex(RuntimeError, 'RAM'):
+                self.m.open_finder()
+            api.assert_not_called()
+
+    def test_add_requires_confirmation(self):
+        app = '/Applications/Example.app'
+        found = [('example', 'Example', app)]
+        with patch.object(self.m, 'check'), patch.object(self.m, 'running', return_value={'running':True}), patch.object(self.m, 'api') as api:
+            for result in ({'ok':False}, {'ok':1,'job':5}, {}, None, {'ok':True},
+                           {'ok':True,'job':True}, {'ok':True,'job':0}):
+                api.return_value = result
+                with self.assertRaises(RuntimeError):
+                    self.m.add(app, found)
+            api.return_value = {'ok':True,'job':7}
+            self.m.add(app, found)
+            api.assert_called_with('apps/add-builtin', app)
+
+    def test_ambiguous_status_does_not_add_or_scan(self):
+        app = '/Applications/Example.app'
+        with patch.object(self.m, 'check'), patch.object(self.m, 'api') as api:
+            for result in (None, {}, {'running':1}, {'running':'false'}):
+                api.return_value = result
+                with self.assertRaises(RuntimeError):
+                    self.m.add(app, [('example','Example',app)])
+                with self.assertRaises(RuntimeError):
+                    self.m.scan()
+            self.assertTrue(all(call.args == ('settings/resources',) for call in api.call_args_list))
 
     def test_no_implicit_access(self):
         for state in (False, None, 'false'):
@@ -421,6 +454,27 @@ class BackupDeletion(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.backup()
             self.assertFalse(self.back.exists())
+
+    def test_move_sync_failure_reports_both_paths(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            parent = Path(temp)
+            target = parent/'backups'
+            sync = os.fsync
+            seen = []
+            def fail(fd):
+                for directory in (parent, self.root):
+                    if target.exists() and os.path.samestat(os.fstat(fd), directory.stat()):
+                        seen.append(directory)
+                        if directory == parent:
+                            raise OSError('destination sync failed')
+                return sync(fd)
+            with patch.object(os, 'fsync', side_effect=fail), self.assertRaises(RuntimeError) as error:
+                self.m.move_backups(parent)
+            self.assertEqual(seen, [parent, self.root])
+            for path in (self.back, target):
+                self.assertIn(str(path), str(error.exception))
+            self.assertEqual(self.m.stored_location(), target)
+            self.m.verify(target/self.old.name)
 
     def test_launch_excludes_maintenance_after_move(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
@@ -755,6 +809,124 @@ class DiskCompaction(unittest.TestCase):
         self.assertFalse(self.perform()['changed'])
         self.assertEqual(self.disk.stat().st_ino,inode)
 
+    def test_compaction_rejects_late_edits_even_without_savings(self):
+        expected = self.m.compact_analysis()['identity']
+        for phase, self.failure in (('Comparando ambos discos', 'no_saving'),
+                                    ('Sustituyendo el disco comprobado', None)):
+            def edit(message, *_):
+                if message == idioma.tr(phase):
+                    new, = self.vm.glob('.compactando-*/disk.qcow2')
+                    new.write_bytes(b'changed')
+            with self.subTest(phase=phase), patch.object(self.m, 'compact_exchange') as exchange:
+                with self.assertRaises(RuntimeError):
+                    self.m.compact_disk(expected, self.copy, edit)
+                exchange.assert_not_called()
+                self.assertEqual(self.m.compact_identity(self.disk), expected)
+
+    def test_compaction_never_writes_or_removes_replaced_target(self):
+        expected = self.m.compact_analysis()['identity']
+        def replace(message, *_):
+            if message == idioma.tr('Compactando el disco QCOW2'):
+                new, = self.vm.glob('.compactando-*/disk.qcow2')
+                new.rename(self.root/'held')
+                new.write_bytes(b'foreign')
+        with self.assertRaises(RuntimeError) as error:
+            self.m.compact_disk(expected, self.copy, replace)
+        new, = self.vm.glob('.compactando-*/disk.qcow2')
+        self.assertIn(str(new.parent), str(error.exception))
+        self.assertEqual(new.read_bytes(), b'foreign')
+        self.assertEqual((self.root/'held').read_bytes(), b'compact')
+        self.assertEqual(self.m.compact_identity(self.disk), expected)
+
+    def test_compaction_ambiguous_exchange_keeps_original(self):
+        original = self.disk.stat().st_ino
+        exchange = self.m.compact_exchange
+        def interrupted(disk, new):
+            exchange(disk, new)
+            raise OSError('exchange completed, reply lost')
+        with patch.object(self.m, 'compact_exchange', side_effect=interrupted), self.assertRaises(RuntimeError):
+            self.perform()
+        previous, = self.vm.glob('.compactando-*/disk.qcow2')
+        self.assertEqual(previous.stat().st_ino, original)
+        self.assertEqual(self.disk.read_bytes(), b'compact')
+
+    def test_compaction_preserves_original_if_stage_changes_after_exchange(self):
+        exchange = self.m.compact_exchange
+        original = self.disk.read_bytes()
+
+        def unexpected_entry(active, temporary):
+            exchange(active, temporary)
+            (temporary.parent/'extra').write_bytes(b'external')
+
+        with patch.object(self.m, 'compact_exchange', side_effect=unexpected_entry):
+            with self.assertRaises(RuntimeError):
+                self.perform()
+        stage, = self.vm.glob('.compactando-*')
+        self.assertEqual((stage/'extra').read_bytes(), b'external')
+        self.assertEqual((stage/'disk.qcow2').read_bytes(), original)
+        self.assertEqual(self.disk.read_bytes(), b'compact')
+        with self.assertRaises(RuntimeError):
+            self.m.check_pending_restore()
+
+    def test_compaction_keeps_original_if_entry_arrives_after_listing(self):
+        original = self.disk.stat()
+        data = self.disk.read_bytes()
+        iterdir = Path.iterdir
+        def late_entry(folder):
+            yield from iterdir(folder)
+            if folder.name.startswith('.compactando-') and self.disk.read_bytes() == b'compact':
+                (folder/'late').write_bytes(b'external')
+        with patch.object(Path, 'iterdir', late_entry), self.assertRaises(RuntimeError) as err:
+            self.perform()
+        late, = self.vm.glob('.compactando-*/late')
+        self.assertEqual(late.read_bytes(), b'external')
+        self.assertEqual(self.disk.read_bytes(), b'compact')
+        kept, = [p for p in self.vm.rglob('*') if p.is_file() and os.path.samestat(p.stat(), original)]
+        self.assertEqual(kept.read_bytes(), data)
+        self.assertIn(str(kept), str(err.exception))
+        with self.assertRaises(RuntimeError):
+            self.m.check_pending_restore()
+
+    def test_compaction_never_overwrites_retained_disk_name(self):
+        original = self.disk.stat()
+        exchange = self.m.compact_exchange
+        def collision(active, temporary):
+            exchange(active, temporary)
+            temporary.parent.with_suffix('.original').write_bytes(b'external')
+        with patch.object(self.m, 'compact_exchange', collision), self.assertRaises(RuntimeError):
+            self.perform()
+        previous, = self.vm.glob('.compactando-*/disk.qcow2')
+        self.assertTrue(os.path.samestat(previous.stat(), original))
+        self.assertEqual(previous.parent.with_suffix('.original').read_bytes(), b'external')
+
+    def test_compaction_keeps_original_if_cleanup_sync_fails(self):
+        original = self.disk.stat()
+        sync = os.fsync
+        def fail_after_rmdir(fd):
+            if (os.path.samestat(os.fstat(fd), self.vm.stat()) and
+                    any(self.vm.glob('.compactando-*.original')) and
+                    not any(p.is_dir() for p in self.vm.glob('.compactando-*'))):
+                raise OSError('cleanup sync failed')
+            sync(fd)
+        with patch.object(os, 'fsync', fail_after_rmdir), self.assertRaises(RuntimeError) as err:
+            self.perform()
+        kept, = self.vm.glob('.compactando-*.original')
+        self.assertTrue(os.path.samestat(kept.stat(), original))
+        self.assertIn(str(kept), str(err.exception))
+        with self.assertRaises(RuntimeError):
+            self.m.check_launch()
+
+    def test_compaction_checks_office_auxiliaries(self):
+        for name in ('OVMF-License.txt', 'OVMF-OvmfPkg-License.txt'):
+            (self.vm/name).write_text('fixture')
+        self.m.compact_analysis()
+        (self.vm/'OVMF-Other-License.txt').touch()
+        with self.assertRaises(ValueError):
+            self.perform()
+        self.assertNotIn('convert', [c[1] for c in self.commands])
+        for name in ('OVMF-License.txt', 'OVMF-OvmfPkg-License.txt'):
+            self.assertEqual((self.vm/name).read_text(), 'fixture')
+
     def test_space_changed_and_bad_backup(self):
         expected=self.m.compact_analysis()['identity']
         self.free=1
@@ -822,7 +994,7 @@ class DiskCompaction(unittest.TestCase):
         # Use Popen directly, which is not patched by the fuser fixture.
         def qemu(*args,timeout=60,**kwargs):
             if kwargs.get('progress') is not None:
-                return self.m.run_progress(args,timeout,(0,),kwargs['progress'])
+                return self.m.run_progress(args,timeout,(0,),kwargs['progress'],pass_fds=kwargs.get('pass_fds', ()))
             with subprocess.Popen([str(x) for x in args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as p:
                 out,_=p.communicate(timeout=timeout)
                 if p.returncode: raise RuntimeError(out)
@@ -1519,6 +1691,83 @@ print(mask())
         self.m.verify(previous)
         self.assertTrue((previous/'wsm-default/logs/serial.4.log').is_file())
 
+    def test_ovmf_office_layout_and_legacy_restore(self):
+        self.simulated()
+        licences = ('OVMF-License.txt', 'OVMF-OvmfPkg-License.txt')
+        for folder in (self.vm, self.source):
+            (folder/'logs').mkdir()
+            for name in (*licences, 'wsm-profile', 'qemu.pid.stale-123', 'logs/qemu.4.log', 'logs/serial.log'):
+                (folder/name).write_text('auxiliary')
+        self.m.backup('Office')
+        saved, = self.back.glob('Office-*')
+        self.assertEqual(set(p.name for p in (saved/'wsm-default').iterdir()), set(self.m.files))
+        self.m.verify(saved)
+        self.m.restore(self.selected)
+        old, = self.back.glob('Anterior-*')
+        self.m.verify(old)
+        for name in licences:
+            self.assertFalse((self.vm/name).exists())
+            for folder in (self.source, old/'wsm-default'):
+                self.assertEqual((folder/name).read_text(), 'auxiliary')
+
+    def test_ovmf_invalid_items_before_copy(self):
+        self.simulated()
+        for name in ('OVMF-License.txt', 'OVMF-OvmfPkg-License.txt'):
+            item = self.vm/name
+            for create in (lambda: item.symlink_to(self.vm/'vm.toml'), lambda: os.mkfifo(item), item.mkdir):
+                create()
+                with self.assertRaises(ValueError):
+                    self.m.backup()
+                item.rmdir() if item.is_dir() else item.unlink()
+            target = self.root/'outside'
+            target.touch()
+            os.link(target, item)
+            with self.assertRaises(ValueError):
+                self.m.backup()
+            item.unlink()
+        (self.vm/'OVMF-Other-License.txt').touch()
+        with self.assertRaises(ValueError):
+            self.m.backup()
+        self.assertEqual(list(self.back.iterdir()), [self.selected])
+
+    def test_confirmed_offline_requires_evidence(self):
+        self.assertEqual(self.m.probe_resources(), ({},True))
+        with patch.object(Path, 'lstat', side_effect=PermissionError()):
+            with self.assertRaises(PermissionError):
+                self.m.probe_resources()
+        (self.vm/'qemu.pid').touch()
+        self.assertEqual(self.m.probe_resources(), ({},False))
+        self.api.side_effect = TimeoutError()
+        with self.assertRaises(RuntimeError):
+            self.m.probe_resources()
+        self.api.side_effect = None
+        self.api.return_value = {'running':False}
+        self.assertEqual(self.m.probe_resources(), ({'running':False},False))
+
+    def test_backup_listing_distinguishes_errors(self):
+        self.assertEqual(self.m.list_backups(), ([self.selected],False))
+        with patch.object(Path, 'iterdir', side_effect=PermissionError()):
+            with self.assertRaises(PermissionError):
+                self.m.list_backups()
+        self.back.rename(self.root/'old')
+        self.assertEqual(self.m.list_backups(), ([],False))
+        self.assertFalse(self.back.exists())
+
+    def test_incomplete_or_linked_backups_are_not_empty_or_selectable(self):
+        extra = self.back/'Partial'
+        (extra/'wsm-default').mkdir(parents=True)
+        (extra/'wsm-default/disk.qcow2').touch()
+        self.assertEqual(self.m.list_backups(), ([self.selected],True))
+        sums = self.selected/'SHA256SUMS'
+        original = self.root/'manifest'
+        sums.rename(original)
+        sums.symlink_to(original)
+        self.assertEqual(self.m.list_backups(), ([],True))
+        sums.unlink()
+        sums.write_text('broken')
+        self.assertEqual(self.m.list_backups(), ([],True))
+        self.assertTrue(original.is_file())
+
     def test_unsafe_wsm_auxiliaries_refused(self):
         self.simulated()
         (self.source/'logs').mkdir()
@@ -1655,6 +1904,35 @@ class PendingRestore(unittest.TestCase):
         self.enterContext(patch.object(equipo, 'mounts', return_value={}))
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'preferences')))
         self.pending = self.m.back/'.restaurar-interrupted'
+
+    def test_interrupted_compaction_blocks_launch_before_first_backup(self):
+        stage = self.vm/'.compactando-123'
+        stage.mkdir()
+        original = stage/'disk.qcow2'
+        original.write_bytes(b'original')
+        with self.assertRaises(RuntimeError) as err:
+            self.m.check_launch()
+        self.assertIn(str(stage), str(err.exception))
+        with self.assertRaises(RuntimeError), self.m.backup_lock(launch=True):
+            self.fail('launch after uncertain compaction')
+        self.assertEqual(original.read_bytes(), b'original')
+        self.assertFalse(self.m.back.exists())
+
+    def test_library_preflight_only_for_possible_cold_autostart(self):
+        flags = self.root/'runtime/config'
+        flags.mkdir(parents=True)
+        with patch.object(self.m,'check_startup',side_effect=RuntimeError('RAM')) as startup, \
+                patch.object(self.m,'running',return_value={}) as status:
+            self.m.check_library_launch()
+            (flags/'auto-start').touch()
+            self.m.check_library_launch()
+            status.assert_not_called()
+            (flags/'runtime-ready.json').touch()
+            with self.assertRaisesRegex(RuntimeError,'RAM'):
+                self.m.check_library_launch()
+            status.return_value = {'running':False}
+            self.m.check_library_launch()
+            startup.assert_called_once_with()
 
     def test_same_block_for_maintenance_launch_and_active_pid(self):
         self.pending.mkdir(parents=True)
