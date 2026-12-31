@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "version": "2.9.7",
-  "commit": "712c54d4718d09a9ece9c458dded9b4c068314e6",
+  "version": "2.9.8",
+  "commit": "e427cddd513959bf40a8b1bcb34c0d0bb288fded",
   "files": {
-    "CHANGELOG.md": "e7b8d9f17f8709db9af86a6de637f0cf839efe8cae8add2075536481e791f616",
+    "CHANGELOG.md": "6d86b91b035f4fb52b423857c00f98a1e8ac0bc9e00dd6170af742e8b3f1bb34",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "9caeb3ea2606413b032323875195429bf672178ec56e9891cdf902c8cda5fa2f",
+    "GUIA.md": "373b292c717846527bd65d616c1248ae446bae21465687047edb677ed0570d7f",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "73ddcae016600c15f837be9b363d47907d3beed84ef4e2ac5a7a81940d13da6f",
+    "README.md": "771441528d970b517481d12a4d70e19394fbdbdef18919e23b5fd8e2ceec27a9",
     "SECURITY.md": "dbaa7ef49420ff6778754211c6772ed1b7340ee3fb686a34818d5f26c694ee9a",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "cedfabdee8520dd81408feb28d6c5739b110d1b2a0625124ce70a82eb7db36c3",
-    "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
-    "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "c3b39a06efe2ddf477bc72707d6a5cb5984fe84e1fd6b790f718c969139ea80d",
-    "docs/VALIDATION.md": "b38e7e5c104f8ab5c8b9e33924db623b1f8c28fa1cfef8cc82610023e5fdc159",
+    "actualizaciones.py": "4c412efebfc9205b982b696c48e69ec59c54b4292eed06687997369ceeb677a2",
+    "archivos.py": "c122ed24f3f41551552f4596ef52c6d4bd9b471319ba17ce7dbbd6c7db184b81",
+    "check-gtk.sh": "72ae6d49ee4d7061dff7128ed1a63230453e6702b2e0f564b532c67975c076a3",
+    "comprobar.py": "d94addaabaa54173bdd008627c5d12345cb41e8ace5984b07c0961f018f3825e",
+    "docs/VALIDATION.md": "f92f521429beb6ee2e0a448b7b68678bfd8ee4f9092d2f06866e6300a3eec0c2",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
@@ -24,20 +24,20 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "b03b5a6a7c5b4240eff1825a918a8ed2bce0f7150400b9d196a1d8a9447188b1",
-    "equipo.py": "3d6a865aebf8f4efcb2fe3d246b11c9059f206c57051853e9ed2d068ac11e922",
-    "escritorio.py": "0fae0499da11a6758747b3121b623283a194eba6609fc6984b41a53bbf112a41",
-    "gestor.py": "898a06d3a1536004758c3fe764bf7c5e858921497ed0611de8f8aa4a8bbebc04",
+    "en.json": "0a5e4e749e5cfbec3432069d8e4d309ff49eb44a676033d59a436eddd6a7f5f9",
+    "equipo.py": "58c4114c50efbe70762b631f22557520ee362002e8f55f60554f22ca4afbfbc8",
+    "escritorio.py": "db674f8ef54c14c9b7ea8a20f8598e3e6e09b497e0f63e88d2beac0eca4e5ff4",
+    "gestor.py": "7fa1b2e51c11dbdfb2aa37a7f8529a918a73b1476dc8d86dfb19ffda4c330df4",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "63d2ba29cf434c66b7b249f279eca806c57b1eaaad9d715e51a9ed6d3b2b5083",
+    "instalar.sh": "230a70c4c6f8c023ee844e3f8eab6d670b83e94a5dfee6b09a2af3e99fc1bce5",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
-    "motor.py": "c6ac627491f87ee7c251e791c7e19e3b39b7ef6ad9c0e7cb2f092a4565bc031d",
-    "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
-    "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
-    "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
-    "test_escritorio.py": "16c4cea9e7c160400b5b0cd96bd25d00195a966848c29402a70fbd83ae9e83b7",
-    "test_manager.py": "891b95a6304ed01257f69a2ce80179f73ea2c9619f4480c5e04715339bc6959b"
+    "motor.py": "cb0946d454174c262eea87f0c0b05841726d0fc95407f8cc5a2df331e2106f93",
+    "test_actualizaciones.py": "092ca4e59bbc1708745452d5603e39a5d8e7f43d67c960328801e10b9ffa4ff6",
+    "test_archivos.py": "dc5481bd74617f4443340951241ebaa4e47a89ed57a54bc3b1721ce1c462a639",
+    "test_equipo.py": "399751e7285f8c1976c655e3ffea189334350cdb6b2b9be4788ac7e6282d04b3",
+    "test_escritorio.py": "88adf332488be78700af435c80bf99552f53fbddd6c2bcd0df5b2033adf46cf2",
+    "test_manager.py": "5fa9e59f9d3e63ef79a2706b932b7393928c8638ecbeaf7bd766fe7aa12475c7"
   },
   "install": [
     "CHANGELOG.md",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Copias y restauración más seguras. Se conserva la selección al refrescar, se muestra el progreso de la verificación final y se bloquea el arranque desde el gestor si hay una restauración pendiente. Apaga macOS y cierra WSM antes del mantenimiento.",
-    "en": "Safer backups and restores. The manager keeps your selection on refresh, shows final verification progress and blocks launches during unresolved restores. Shut down macOS and close WSM before maintenance."
+    "es": "Admite las licencias OVMF, mejora la detección de copias incompletas y protege el disco original durante la compactación. Refuerza la actualización y la reversión del gestor y mejora la accesibilidad.",
+    "en": "Recognizes OVMF licences, improves incomplete backup detection and protects the original disk during compaction. Strengthens manager updates and rollback and improves accessibility."
   }
 }
