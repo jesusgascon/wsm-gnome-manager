@@ -6,9 +6,15 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.5, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
+**Versión 2.9.6, proyecto experimental.** Consulta el disco activo, identifica las copias de recuperación y sigue el progreso por fase. La ayuda se abre en el gestor.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
+
+## Arranque y dispositivos USB
+
+Antes de arrancar, el gestor comprueba el kernel activo para Reims vGPU (Linux 7.2 o posterior) y compara MemAvailable con la RAM configurada. Si falta RAM, cierra aplicaciones y vuelve a intentarlo. En un reinicio se comprueba la memoria después de parar la máquina. Si falta memoria, quedará apagada.
+
+En **Configuración → iPhone, iPad y Bluetooth**, pulsa **Actualizar** con WSM activo. Usa Conectar con macOS en marcha o Desconectar para devolver el dispositivo a Linux. Confirma solo después de terminar las transferencias. WSM puede conectar automáticamente un iPhone o iPad. Para Bluetooth, ten a mano un teclado o ratón por cable. Que WSM detecte un adaptador no garantiza su compatibilidad con macOS. El gestor no cambia permisos USB ni instala controladores.
 
 ## Antes de instalar
 

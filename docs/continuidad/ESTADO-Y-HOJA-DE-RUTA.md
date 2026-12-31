@@ -1,6 +1,9 @@
 # Estado y hoja de ruta
 Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
 
+## 2.9.6 · Arranque y USB
+El mantenedor confirmó el arranque en la oficina con 2.9.5 y Linux 7.3 tras el rechazo de Linux 7.0 por Reims vGPU. El panel de progreso se comprobó visualmente en casa. Validar 2.9.6 en ambos equipos. Pendientes las pruebas con USB físico, permisos, devolución a Linux y compatibilidad del invitado.
+
 ## 2.9.5 · Panel de progreso
 Tarjeta común de operaciones con fase, porcentaje medido, tiempo transcurrido total y estimación restante de la fase. Animación y Sin estimación cuando no hay datos suficientes. La prueba GTK cubre el ciclo de tarea y las transiciones entre porcentajes y fases indeterminadas. Pendiente comprobar la apariencia en ambos equipos.
 

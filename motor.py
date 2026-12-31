@@ -129,6 +129,81 @@ def configure(cpu, ram, display):
         return tr('Ajustes guardados. Apaga y vuelve a arrancar macOS para aplicar los recursos.')
     return tr('Ajustes guardados. Se aplicarán al próximo arranque de macOS.')
 
+def check_startup(memory=True):
+    """Check the running host, never an installed but inactive kernel."""
+    import tomllib
+    cfg = tomllib.loads((vm/'vm.toml').read_text())
+    release = os.uname().release
+    version = re.match(r'^(\d+)\.(\d+)', release)
+    if cfg.get('graphics') == 'reims-vgpu' and (
+            not version or tuple(map(int, version.groups())) < (7, 2)):
+        raise RuntimeError(tr('Kernel activo: {kernel}. Reims vGPU necesita Linux 7.2 o posterior. Reinicia Ubuntu con un kernel compatible.').format(kernel=release))
+    if not memory:
+        return
+    required = cfg.get('memory_mib')
+    available = re.search(r'^MemAvailable:\s+(\d+) kB', P('/proc/meminfo').read_text(), re.M)
+    if not available or type(required) is not int or required <= 0:
+        raise RuntimeError(tr('No se pudo comprobar la memoria. Revisa los recursos de macOS.'))
+    free = int(available[1]) // 1024
+    if free < required:
+        raise RuntimeError(tr('RAM insuficiente. Disponibles {free} MiB de los {required} MiB necesarios. Cierra aplicaciones o reduce la memoria de macOS en Configuración.').format(free=free, required=required))
+
+
+def check_launch():
+    # A running VM already holds its RAM. A stale PID file is not proof.
+    try:
+        pid = int((vm/'qemu.pid').read_text())
+        active = pid > 0 and (P('/proc')/str(pid)/'exe').samefile(
+            root/'runtime/reims-ctl/qemu/current/bin/qemu-system-x86_64')
+    except (OSError, ValueError):
+        active = False
+    if not active:
+        check_startup()
+
+
+def usb_devices():
+    check()
+    try:
+        result = api('usb/devices')
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise RuntimeError(tr('No se pudo consultar USB. Comprueba el servicio y la versión de WSM.')) from exc
+    if not isinstance(result, dict) or result.get('ok') is not True or not isinstance(result.get('devices'), list):
+        raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+    devices = []
+    for item in result['devices']:
+        if not isinstance(item, dict):
+            raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+        d = dict(item)
+        d.setdefault('vendor', 1452)  # Legacy Apple-only API
+        if (any(type(d.get(k)) is not int or not 1 <= d[k] <= limit for k, limit in
+                [('vendor',65535), ('product',65535), ('bus',255), ('address',127)])
+                or type(d.get('attached')) is not bool
+                or (d.get('problem') and not isinstance(d['problem'], str))):
+            raise RuntimeError(tr('Respuesta de WSM incompatible.'))
+        if d['vendor'] == 1452 or (d.get('kind') == 'bluetooth' and 'vendor' in item):
+            devices.append(d)
+    return devices
+
+
+def change_usb(device):
+    # Revalidate the exact enumeration and ownership after user confirmation.
+    if usb_devices().count(device) != 1:
+        raise RuntimeError(tr('El dispositivo USB ha cambiado. Actualiza la lista.'))
+    attach = not device['attached']
+    if attach and device.get('problem'):
+        raise RuntimeError(device['problem'])
+    if attach:
+        status = api('vm/status')
+        if not isinstance(status, dict) or type(status.get('pid')) is not int or status['pid'] <= 0 or (
+                not (vm/'qemu.pid').is_file() or (vm/'qemu.pid').read_text().strip() != str(status['pid'])):
+            raise RuntimeError(tr('Arranca macOS y espera a que esté listo.'))
+    body = ' '.join(str(device[k]) for k in ('bus','address','product','vendor'))
+    result = api('usb/attach' if attach else 'usb/detach', body)
+    if not isinstance(result, dict) or result.get('ok') is not True:
+        detail = result.get('error', '') if isinstance(result, dict) else ''
+        raise RuntimeError(tr('WSM no pudo cambiar la conexión USB.') + ' ' + str(detail))
+
+
 def restart_vm(mode, disconnect):
     """Use WSM's normal guest shutdown, retaining the daemon for the selected boot."""
     if mode not in ('window', 'start', 'apps'):
@@ -146,6 +221,7 @@ def restart_vm(mode, disconnect):
         local_pid = None
     if pid != local_pid:
         raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
+    check_startup(memory=False)
     disconnect()
     check()
     current = api('vm/status')
@@ -166,6 +242,7 @@ def restart_vm(mode, disconnect):
             raise RuntimeError(tr('No se pudo confirmar el apagado. No se iniciará otra máquina.'))
         time.sleep(0.5)
     check()
+    check_startup()
     run(root/'scripts/mac.sh', mode, timeout=600)
     final = api('vm/status')
     if not isinstance(final,dict) or type(final.get('pid')) is not int or final['pid'] <= 0 or final['pid'] == pid:

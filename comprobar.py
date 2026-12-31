@@ -72,6 +72,20 @@ def descendants(widget):
  while child is not None:
   yield from descendants(child)
   child=child.get_next_sibling()
+# USB controls must ask before changing host ownership.
+bt = dict(kind='bluetooth',vendor=0x8087,product=0x33,bus=1,address=4,attached=False)
+w.show_usb([bt])
+with patch.object(w,'confirm') as ask, patch.object(w,'task') as run_usb:
+ connect_usb = next(v for v in descendants(w.usb_box) if isinstance(v,Gtk.Button) and v.get_label()==tr('Conectar'))
+ connect_usb.emit('clicked')
+ ask.assert_called_once()
+ assert '8087:0033' in ask.call_args.args[0] and 'Bluetooth' in ask.call_args.args[1]
+ run_usb.assert_not_called()
+w.show_usb([dict(bt,problem='busy')])
+assert not next(v for v in descendants(w.usb_box) if isinstance(v,Gtk.Button) and v.get_label()==tr('Conectar')).get_sensitive()
+w.show_usb([])
+w.show_usb(None,'offline')
+w.show_usb(None)
 launch_actions = w.mode_buttons['window'][0].get_parent()
 assert all(btn.get_parent() == launch_actions for btn, _ in w.mode_buttons.values())
 launch_heading = launch_actions.get_parent().get_first_child()

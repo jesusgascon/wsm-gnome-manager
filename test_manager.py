@@ -216,6 +216,7 @@ class RestartVM(unittest.TestCase):
         cfg = self.root/'runtime/config'
         cfg.mkdir(parents=True,exist_ok=True)
         pidfile.write_text('123')
+        (vm/'vm.toml').write_text('memory_mib = 1\n')
         order = []
         def api(path):
             if path == 'settings/desktop-mode':
@@ -780,3 +781,84 @@ class DiskCompaction(unittest.TestCase):
         self.assertGreater(result['recovered'],8*2**20)
         qemu(img,'compare','-f','qcow2','-F','qcow2',self.disk,self.copy/'wsm-default/disk.qcow2')
         qemu(img,'check','-f','qcow2',self.disk)
+
+
+class StartupAndUSB(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.vm = self.root/'guest'
+        self.vm.mkdir()
+        (self.vm/'vm.toml').write_text('graphics="reims-vgpu"\nmemory_mib=5120\n')
+        for p in (patch.object(self.m,'vm',self.vm), patch.object(self.m,'check')):
+            p.start()
+            self.addCleanup(p.stop)
+        self.bt = dict(bus=1, address=4, vendor=0x8087, product=0x33,
+                       kind='bluetooth', attached=False)
+
+    def test_running_kernel_gate(self):
+        with patch.object(self.m.os,'uname') as uname:
+            for release in ('7.0.0-56-generic','7.1.9','unknown'):
+                uname.return_value.release=release
+                with self.assertRaisesRegex(RuntimeError,'7.2'):
+                    self.m.check_startup(memory=False)
+            for release in ('7.2.0','7.3.0-23-generic','7.10.1','8.0'):
+                uname.return_value.release=release
+                self.m.check_startup(memory=False)
+            uname.return_value.release='7.0.0'
+            (self.vm/'vm.toml').write_text('graphics="other"\n')
+            self.m.check_startup(memory=False)
+
+    def test_available_ram_ignores_swap(self):
+        original = Path.read_text
+        with patch.object(self.m.os,'uname') as uname:
+            uname.return_value.release='7.3.0'
+            for mib in (2900, 5119, 5120, 7500):
+                def read(path):
+                    return ('MemAvailable: %d kB\nSwapFree: 9999999 kB' % (mib*1024)
+                            if str(path)=='/proc/meminfo' else original(path))
+                with patch.object(Path,'read_text',read):
+                    if mib < 5120:
+                        with self.assertRaisesRegex(RuntimeError,'5120'):
+                            self.m.check_launch()
+                    else:
+                        self.m.check_launch()
+
+    def test_active_guest_does_not_count_twice(self):
+        (self.vm/'qemu.pid').write_text('123')
+        with patch.object(Path,'samefile',return_value=True), patch.object(self.m,'check_startup') as gate:
+            self.m.check_launch()
+            gate.assert_not_called()
+
+    def test_usb_attach_and_detach(self):
+        (self.vm/'qemu.pid').write_text('42')
+        with patch.object(self.m,'api',side_effect=[dict(ok=True,devices=[self.bt]),dict(pid=42),dict(ok=True)]) as api:
+            self.m.change_usb(self.bt)
+            api.assert_called_with('usb/attach','1 4 51 32903')
+        apple = dict(bus=2,address=3,product=1234,attached=True,auto=True)
+        with patch.object(self.m,'api',side_effect=[dict(ok=True,devices=[apple]),dict(ok=True)]) as api:
+            self.m.change_usb(dict(apple,vendor=1452))
+            api.assert_called_with('usb/detach','2 3 1234 1452')
+
+    def test_usb_reject_changed_or_ambiguous(self):
+        for devices in ([], [dict(self.bt,address=7)], [self.bt,self.bt],
+                        [dict(self.bt,address=True)], [dict(self.bt,attached=True)]):
+            with patch.object(self.m,'api',return_value=dict(ok=True,devices=devices)) as api:
+                with self.assertRaises(RuntimeError):
+                    self.m.change_usb(self.bt)
+                api.assert_called_once_with('usb/devices')
+
+    def test_usb_problem_or_stopped_guest(self):
+        bad=dict(self.bt,problem='busy')
+        with patch.object(self.m,'api',return_value=dict(ok=True,devices=[bad])) as api:
+            with self.assertRaisesRegex(RuntimeError,'busy'):
+                self.m.change_usb(bad)
+            api.assert_called_once_with('usb/devices')
+        with patch.object(self.m,'api',side_effect=[dict(ok=True,devices=[self.bt]),dict(pid=0)]) as api:
+            with self.assertRaises(RuntimeError):
+                self.m.change_usb(self.bt)
+            self.assertEqual(api.call_count,2)
+
+    def test_usb_offline(self):
+        with patch.object(self.m,'api',side_effect=OSError):
+            with self.assertRaisesRegex(RuntimeError,'USB'):
+                self.m.usb_devices()

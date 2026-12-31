@@ -6,9 +6,15 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.5 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
+**Version 2.9.6 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
+
+## Startup and USB devices
+
+Cold starts check the running kernel for Reims vGPU (Linux 7.2 or newer) and compare MemAvailable with configured guest RAM. On restart, RAM is checked after shutdown. The VM stays off if insufficient memory is available.
+
+In **Settings → iPhone, iPad and Bluetooth**, refresh the device list while WSM is running. Connect to a running guest or disconnect to return the device to Linux. Finish transfers first. WSM may attach Apple mobile devices automatically. Keep wired input available before transferring Bluetooth. Detection does not guarantee macOS driver support. The manager does not change host permissions.
 
 ## Before you install
 

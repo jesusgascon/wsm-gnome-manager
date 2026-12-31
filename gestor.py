@@ -243,6 +243,9 @@ class Window(Adw.ApplicationWindow):
         row(updates,tr('Comprobación automática'),tr('Solo busca versiones mientras el gestor está abierto. No instala nada.'),self.update_interval)
         self.update_interval.connect('notify::selected',self.change_update_interval)
         self.update_status_row = row(updates,tr('Estado del canal estable'),tr('Todavía no se ha consultado GitHub.'),button(tr('Comprobar'),self.check_updates))
+        self.usb_box = box()
+        prefs.append(self.usb_box)
+        self.show_usb(None)
         self.share_controls(prefs)
         self.reverse_controls(prefs)
         prefs.append(label(tr('Recursos de macOS'), 'title-1'))
@@ -843,6 +846,50 @@ class Window(Adw.ApplicationWindow):
         outer.append(buttons)
         win.present()
         return win
+
+    def show_usb(self, devices, error=None):
+        while self.usb_box.get_first_child():
+            self.usb_box.remove(self.usb_box.get_first_child())
+        g = group(self.usb_box, tr('iPhone, iPad y Bluetooth'))
+        row(g, tr('Dispositivos USB'), tr('WSM puede conectar el iPhone o iPad automáticamente. Actualiza la lista tras enchufar o retirar un dispositivo.'),
+            button(tr('Actualizar'), self.refresh_usb))
+        if error or devices is None:
+            row(g, str(error) if error else tr('Pulsa Actualizar para consultar los dispositivos de WSM.'))
+            return
+        if not devices:
+            row(g, tr('No se han detectado dispositivos compatibles.'))
+        for d in devices:
+            bluetooth = d.get('kind') == 'bluetooth'
+            name = tr('Adaptador Bluetooth') if bluetooth else (
+                tr('iPhone o iPad') if d.get('auto') else tr('Dispositivo Apple'))
+            name += f" · {d['vendor']:04x}:{d['product']:04x} · USB {d['bus']}/{d['address']}"
+            action = tr('Desconectar') if d['attached'] else tr('Conectar')
+            status = tr('Conectado a macOS') if d['attached'] else tr('Sin conectar a macOS')
+            if d.get('problem'):
+                status += ' · ' + d['problem']
+            control = button(action, lambda item=d, title=name, verb=action: self.confirm_usb(item, title, verb))
+            control.set_sensitive(d['attached'] or not d.get('problem'))
+            row(g, name, status, control)
+
+    def refresh_usb(self):
+        self.task(tr('Dispositivos USB'), m.usb_devices, finish=self.show_usb)
+
+    def confirm_usb(self, device, name, action):
+        if device['attached']:
+            warning = tr('Finaliza las transferencias antes de devolver el dispositivo a Linux.')
+        elif device.get('kind') == 'bluetooth':
+            warning = tr('Linux puede perder el teclado, ratón y audio Bluetooth. Ten a mano controles por cable. macOS podría no reconocer este adaptador.')
+        else:
+            warning = tr('El dispositivo pasará a macOS y dejará de estar disponible en Linux. Finaliza antes las transferencias.')
+        def change():
+            m.change_usb(device)
+            return m.usb_devices()
+        def done(devices, error):
+            self.show_usb(devices, error)
+            if error:
+                self.report('Error', error)
+        self.confirm(action + ' · ' + name, warning,
+                     lambda: self.task(action, change, finish=done))
 
     def share_controls(self, prefs):
         g = group(prefs, tr('Archivos compartidos · Ubuntu → macOS'))
@@ -1972,6 +2019,8 @@ class Window(Adw.ApplicationWindow):
                 self.rev_next_auto = time.monotonic() + 30
 
             def launch():
+                if k in ('window', 'start', 'apps'):
+                    m.check_launch()
                 if k != 'ui':
                     self.reverse.disconnect()
                 if k == 'stop':
@@ -2388,6 +2437,7 @@ class Window(Adw.ApplicationWindow):
 
         def send():
             m.check()
+            m.check_launch()
             if not a.launch([], None):
                 raise RuntimeError(tr('No se pudo iniciar ') + name)
         worker(send, sent)

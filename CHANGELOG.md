@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.9.6 · Startup checks and USB devices
+
+- Check host kernel and available RAM before cold launches. Check RAM again after stopping for restart.
+- List and switch WSM Apple and Bluetooth USB devices with confirmation and a fresh device check.
+
 ## 2.9.5 · Operation progress
 
 - Present task progress in a native card with separate operation and phase labels, phase percentage, elapsed time and estimated phase time remaining.
