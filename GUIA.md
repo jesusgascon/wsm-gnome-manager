@@ -143,7 +143,7 @@ Se ha demostrado manualmente la conexión SFTP y el acceso a las seis carpetas e
 
 ## Capturas
 
-Capturas de la candidata de desarrollo en GTK4 y Xvfb. La versión interna sigue siendo 2.9.8. El equipo, las aplicaciones, los recursos, las rutas y las respuestas de actualización son ficticios. El ejemplo histórico de Finder se conserva aparte.
+Estas capturas muestran la interfaz GTK4 de la 2.9.9 en el laboratorio. La compilación de prueba aún mostraba 2.9.8. El estado de la máquina, las rutas y las respuestas del actualizador son simulados.
 
 [![Resumen con macOS en marcha](docs/overview.webp)](docs/overview.webp)
 
@@ -154,6 +154,14 @@ Capturas de la candidata de desarrollo en GTK4 y Xvfb. La versión interna sigue
 | Copias de seguridad | Herramientas |
 | --- | --- |
 | [![Controles de copia y restauración](docs/backups.webp)](docs/backups.webp) | [![Instalación WSM detectada y herramientas](docs/tools.webp)](docs/tools.webp) |
+
+### Ventanas pequeñas
+
+| Menú Secciones con la barra lateral oculta | Comprobación de compatibilidad de WSM y componentes locales |
+| --- | --- |
+| [![Menú Secciones con la barra lateral oculta](docs/screenshots/sections.webp)](docs/screenshots/sections.webp) | [![Comprobación de compatibilidad de WSM y componentes locales](docs/screenshots/compatibility.webp)](docs/screenshots/compatibility.webp) |
+
+[Ver las ocho capturas de ventanas pequeñas, incluidas las de modo oscuro y alto contraste](docs/screenshots/README.md)
 
 ### Actualización integrada en el laboratorio
 
