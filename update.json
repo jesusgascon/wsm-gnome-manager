@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "version": "2.9.5",
-  "commit": "4a352d5d80ffa5caae3ca1dd4a6307fc369d2420",
+  "version": "2.9.6",
+  "commit": "adf11373579a64c4ddfc0a38d8c0609af3aa6067",
   "files": {
-    "CHANGELOG.md": "498afa59d5bb8b759dc6a0239d012221bd40af9c8a6846b0f3445e08d145216b",
+    "CHANGELOG.md": "d35991643166828c51179ba7d9fc845f0fc19da41dfda2a0b641394fe6a5bfee",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "a0607dc0df1483156aa3b4f853f38b014a348df809f05329578920ad245dc979",
+    "GUIA.md": "ce4b93f5702d73e871477445c0ff4f8f1e9af3fe9a06c6fc2d0e6376eb582dc7",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "efec5ba54ce419f29db7ffd2152ac8e6deaf70b1c35f61b203db8af4620e8a80",
+    "README.md": "8db79e04966959de12e012d5a22874aba22c7fd494d60870d6e123f706f4843b",
     "SECURITY.md": "08ba25ca90c8a44674d25f09a0be58d6284ad792b138f9dc79fd8cecd7665363",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "f5c6bddfa230bcb636f8f91a0c002d70c004d82b97e3d46d15e9150600a2100f",
+    "actualizaciones.py": "54ec893313004973afa3d2ee6da6393fa630156a7c578abf15bde2b0e2adcb5c",
     "archivos.py": "9088cff3877eb20efe9fcfc19ce202ed803fb237addc6a74ad37573193294d8a",
     "check-gtk.sh": "b638b3d117215d25cfbe549967a8b5128c81165c95d49912b10a93e0bdc8e09f",
-    "comprobar.py": "e401d0b92968dbe62f59f8ca180527727a2c6951eb1d11bf99248eafafc498c2",
+    "comprobar.py": "374d4c98d339d05431256a88129a19794d245cd3ee4d8f72ab658d36cf26e739",
     "docs/VALIDATION.md": "280fbc96051460af1b9872ac3d04c2c18fd91d6910537bab902befc78f148394",
     "docs/apps.webp": "ce06f9f845106bc2928645ee453fa82e35e61d3cb797bd6f0db75d4884326986",
     "docs/backups.webp": "58823a36566970e57dac951b29c305c6b16da0cad9255ad953b596900384d561",
@@ -24,20 +24,20 @@
     "docs/tools.webp": "fe1eb399c54fb046d31c43131cb64cb33c9bff254208afd25a3a6a1fbed6516b",
     "docs/updates-available.webp": "5d7700f061994c4694ec6fa00bbf41f86c22c76f73e7cca6b75bb604e28d58ce",
     "docs/updates-current.webp": "56e0e7efa8edea7ff97a464b4971c2183174226f2db38200e668afc02e4ca207",
-    "en.json": "c8c2c6b2a6c05a65759d1d3eeab7f7ecf3fe802f9387e4da81916b9ffa9e1a5f",
+    "en.json": "c67ca7f29467acf3067838e334e53f572e1f51c742137f18586038a47398063b",
     "equipo.py": "98a8dd0d0c9cc6a4fb940c8751569645326cd8d7a6db054d947dc9169b23c660",
     "escritorio.py": "0fae0499da11a6758747b3121b623283a194eba6609fc6984b41a53bbf112a41",
-    "gestor.py": "2f563237dbb95a3238d578fee765f2ce94d6d13ff239bc8671225b4dd872445f",
+    "gestor.py": "5937e3197c4386fad58681423581e4c8590d40c1dffe329957d550a28a296b61",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "84ac48cf0e5f362afccbdd31e072242fd95ca340a825ddd46b5fee32cb117143",
-    "instalar.sh": "3d0000fa7c6197523a220721100d787a94fba043d7e8d056c0505b01fe60c4c6",
+    "instalar.sh": "60e6782c67a7cd1e3e8bf38c5d98b5134ea38ecff79c5643025e45194f1cc471",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
-    "motor.py": "840797cd88a46c1b296a705161606738c2ed5ac471c46f8c158a2992e8cb5644",
+    "motor.py": "6deabbe043191d3a9e727148e5a0eb7cd7cd721bcf86c0bb7fb8e430122f6246",
     "test_actualizaciones.py": "0b936a70befb277c811fefb18b9e41203a2b7bf07c1f62b1d4e661fe2f4e3615",
     "test_archivos.py": "4fb30e6d1d5d7cd0c2ec894b5fe5fad39541853c69dcd4de6c22b2e4098570bc",
     "test_equipo.py": "e6fba1162c2df5346e8a3a63b59362bfca2ad1f3cdd0fc18e23668e502dbf92f",
     "test_escritorio.py": "16c4cea9e7c160400b5b0cd96bd25d00195a966848c29402a70fbd83ae9e83b7",
-    "test_manager.py": "b81f281af5d4cc103769cf1907f452bb478ffc7b238933920420a524a12c49df"
+    "test_manager.py": "caec07104c4094a791d4e0501b26e11b34ec347004ef5a17bfb258d9f22c0240"
   },
   "install": [
     "CHANGELOG.md",
@@ -66,7 +66,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Nuevo panel de progreso con fase, porcentaje, tiempo transcurrido y estimación restante de la fase.",
-    "en": "New task progress card with phase, percentage, elapsed time and estimated phase time remaining."
+    "es": "Comprueba el kernel y la RAM antes de arrancar. Gestiona iPhone, iPad y adaptadores Bluetooth USB desde Configuración.",
+    "en": "Check the running kernel and available RAM before startup. Manage iPhone, iPad and USB Bluetooth adapters in Settings."
   }
 }
