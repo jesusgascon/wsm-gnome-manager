@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.9.7 · Backup and restore integrity
+
+- Coordinate launches and maintenance on the installation directory, even before the first backup or after moving the backup folder.
+- Block manager-initiated starts and restarts during unresolved restores, including launch requests through the app catalogue, Finder, library and local web UI. Keep shutdown and diagnostics available.
+- Retain a pending marker across the final rename. Show byte progress for the final integrity read before checking identities and exchanging directories.
+- Accept identified WSM runtime files without activating them. Recognize historical recovery folders and verify or restore manually renamed backups without relaxing deletion checks.
+
+- Pin the selected backup across refreshes and confirmations. Require a fresh selection if it changes or disappears.
+- Copy only the five verified VM files. Leave known legacy metadata and stale PID files in the original backup. Refuse unknown objects, links, nested mounts, ambiguous service state and busy files.
+- Recheck hashes and identities before exchanging directories, sync data and parents, and retain the previous VM in recoverable staging until publication without replacement.
+- Apply private permissions at application entry points without changing the importing process's umask. Exercise real descriptors, sparse copies, QCOW2 restores, interruption handling and GTK selection in the lab.
+
 ## 2.9.6 · Startup checks and USB devices
 
 - Check host kernel and available RAM before cold launches. Check RAM again after stopping for restart.

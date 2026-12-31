@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.6 (experimental project).** Locate the active disk, identify recovery backups and follow phase progress. Help opens inside the manager.
+**Version 2.9.7 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -44,7 +44,7 @@ Target environment: Ubuntu GNOME, Bash, Python 3.12 or later, GTK 4, Libadwaita 
 ```bash
 sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     desktop-file-utils libgtk-3-bin openssh-client git \
-    qemu-utils xdg-user-dirs util-linux procps curl unzip
+    qemu-utils xdg-user-dirs util-linux procps psmisc curl unzip
 ```
 
 For a first installation without the integrated updater, use the exact approved commit in [the stable channel manifest](update.json) (ZIP: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). If you already have 2.5.0 or later, use **Update**. Close the previous manager and disconnect its `~/Mac` mount before installing. Do not install an arbitrary ZIP of `main` as a stable release.
@@ -162,6 +162,18 @@ Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Som
 - **Compare versions** contacts GitHub for WSM and [Reims vGPU](https://github.com/steelbrain/reims-vgpu). It compares source commits, not binaries. Missing local history can prevent ordering revisions. It does not update upstream projects; use **Update** for this manager only.
 - **Delete a backup (2.5.2):** stop macOS and WSM, select the exact backup in Backups and click **Delete…**. Check the name and size and confirm permanent deletion. Another independent complete copy must pass the five SHA-256 and QCOW2 checks first. The last backup cannot be deleted here. The selected folder must be a complete, direct child of the WSM backups directory on the original volume, without links or nested mounts. Since 2.5.3, the recognized legacy auxiliary entries `config/`, `kernel.txt` and `version-wsm.txt` are also allowed; they are deleted with the selected backup, not with the live WSM installation. Other top-level entries and non-VM backups are rejected. If deletion is interrupted, inspect the reported hidden `.eliminando-*` directory. Do not manipulate backups concurrently from another tool.
 - **Before backup or restore**, stop macOS and the WSM service. Keep other launchers closed. Keep an independent backup. Restore requires a filesystem supporting `renameat2` exchange on the same volume. The backup covers the VM directory only. Global WSM configuration, SSH keys, launchers and installers are outside its scope.
+
+### Backup integrity and recovery · 2.9.7
+
+Select a backup explicitly. Refresh keeps the same path and file identities even when a new backup or a recovery directory sorts first. If the selection changes or disappears, select again. Check the source and destination in the restore dialog.
+
+Stop WSM and the guest, close disk viewers and keep an independently verified backup on another device. Copy and restore require GNU cp, fuser (psmisc), the same local mount and enough free space for the five logical file sizes plus 5 GiB. Restore requires atomic directory exchange. Only `disk.qcow2`, `opencore.qcow2`, `vm.toml`, `OVMF_CODE.fd` and `OVMF_VARS.fd` are activated. The checks accept complete 2.9.6 backups with the documented layout. Known legacy extras, an empty snapshots directory and a regular stale `qemu.pid` in a backup stay in the source. Never remove a live PID to bypass a check. Unknown items, links, special files and nested mounts stop the operation.
+
+A manually renamed, visible backup can be verified and restored. Deletion retains the dated-name requirement. Recognized WSM state includes `wsm-profile`, `wsm-welcome-restart`, `qemu.pid.stale-<digits>`, `qemu.log` and `logs/` containing only QEMU or serial logs and rotations 1–4. These remain in the source. WSM can regenerate the profile marker and reapply NVMe settings. Check the trusted VM configuration and disk paths first. The five-file layout does not cover additional disk images.
+
+The final verification phase measures bytes read across all five files. Once the read is complete, the manager rechecks identities and exchanges directories without further progress callbacks. Wait for a confirmed result.
+
+**If interrupted, keep WSM stopped.** The manager blocks starts, restarts and indirect launch requests while a restore is pending. Shutdown and diagnostics remain available. Direct WSM launches, external shortcuts and existing browser sessions are outside this protection. Keep the selected backup, active directory, `.parcial-*`, `.restaurar-*`, `.pendiente-Anterior-*` and `Anterior-*` intact. A pending marker requires inspection even after the final rename. A new restore stage is named `.restaurar-<previous-directory-inode>-<random>`. Its checksum list, when complete, describes the previous machine. Before exchange that machine is active. After exchange it is under the stage, then under `Anterior-*`. Check the volume, directory identities, all five hashes and both images before moving anything or restarting. Older 2.9.6 stages use a different layout. Never infer success from names alone. See the [recovery procedure](GUIA.md#recuperación-de-una-restauración-interrumpida).
 
 ## Local files
 

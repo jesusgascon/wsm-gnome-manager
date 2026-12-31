@@ -4,6 +4,10 @@
 
 ## English
 
+**Backup and restore checks for 2.9.7.** In Codex Cloud, 194 tests passed under each of `0000`, `0002`, `0022` and `0077` with no skips. The 48 new cases include interprocess locking before the first backup and after a directory move, pending restore launch guards, final read progress, legacy layouts, open files, permissions, unexpected contents, stale PIDs, replacement during confirmation and transfer, insufficient space, failed writes, sync, exchange and recovery. The suite uses real open descriptors, disposable QCOW2 images, GNU cp and Linux `renameat2`. A separate local experiment restored a backup created by the original `d755b1c` code and verified both sets of five files. Xvfb and D-Bus exercised all six GTK tabs, selection changes and a temporary launcher in Spanish and English.
+
+Use the [offline commands](../AGENTS.md) with QEMU utilities and psmisc. The real restore test needs 5 GiB plus 64 MiB free. The local profile, volume type and WSM state are simulated. Ubuntu hardware, actual WSM and macOS startup and power loss remain unverified for this change.
+
 **2.9.0:** Offline regression fixtures exercise profile matching and persistence, compaction preflight, backup integrity, busy disks, snapshots, space checks, unchanged and failing conversions, atomic exchange and original retention on errors. A disposable real-QCOW2 test runs when QEMU utilities are present. GTK checks cover pending resource edits, profile reload and compaction dialog states. These tests do not operate on a real macOS VM. Actual host compaction, resource persistence and startup after compaction require validation on the user's hardware. Wallpaper preservation and virtual capacity resize are not implemented.
 
 **2.8.2:** Offline fixtures cover update intervals, manual/background check coalescing, failures, version indication and preference validation. GTK checks exercise both filter states, update dialogs and restart action, Help, About and keyboard guidance. No actual VM or GNOME shortcut permission is modified in these tests. Real-host validation of 2.8.2 remains pending.
@@ -41,6 +45,10 @@ This remains an experimental manager for an existing authorized WSM installation
 - Test backup verification and restoration only with a stopped VM, a trusted copy and sufficient disk space.
 
 ## Español
+
+**Copias y restauración en 2.9.7.** En Codex Cloud pasaron 194 pruebas con cada máscara `0000`, `0002`, `0022` y `0077`, sin omisiones. Los 48 casos nuevos cubren la exclusión entre procesos antes de la primera copia, el bloqueo tras un traslado, arranques bloqueados por restauración pendiente, progreso final, formatos históricos, archivos abiertos, permisos, inventario, PID residual, sustituciones durante la confirmación y transferencia, espacio, errores de escritura, sincronización, intercambio y recuperación. Se usaron descriptores reales, imágenes QCOW2 desechables, GNU cp y `renameat2` de Linux. En un ensayo aparte se restauró una copia creada con el código original de `d755b1c` y se verificaron los dos conjuntos de cinco archivos. Xvfb y D-Bus ejercitaron las seis pestañas GTK, los cambios de selección y un lanzador temporal en español e inglés.
+
+Ejecutar la [secuencia sin conexión](../AGENTS.md) con las herramientas QEMU y psmisc. La restauración real de laboratorio requiere 5 GiB más 64 MiB libres. Se simulan el perfil, el tipo de volumen y el estado de WSM. Quedan pendientes las pruebas de este cambio en Ubuntu físico, el arranque real de WSM y macOS y el comportamiento ante un corte eléctrico.
 
 **2.9.0:** Pruebas sin conexión de perfiles, preanálisis, copia, disco ocupado, instantáneas, espacio, fallos, intercambio atómico y conservación del original. Se prueba una imagen QCOW2 desechable si están disponibles las herramientas QEMU. Las comprobaciones GTK cubren cambios pendientes, recarga del perfil y ventanas de compactación. No se modifica una VM real durante las pruebas. Pendiente comprobar compactación y arranque en el equipo real. El fondo y la capacidad virtual se documentan; no se modifican.
 

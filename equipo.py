@@ -132,6 +132,7 @@ def profile():
 
 
 if __name__ == '__main__':
+    os.umask(0o077)
     try:
         cfg = detect()
     except (OSError, RuntimeError, subprocess.SubprocessError) as e:
