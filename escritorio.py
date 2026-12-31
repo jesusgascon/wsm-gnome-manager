@@ -5,20 +5,25 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import subprocess
 import tempfile
 
 from idioma import tr
 
 PROFILES = ('eco', 'balanced', 'maximum')
 MAX_FAVORITES = 128
+MAX_FAVORITE_LENGTH = 512
+# UTF-8 can use four bytes per character. Leave room for JSON and preferences.
+MAX_PREFERENCES_BYTES = MAX_FAVORITES * MAX_FAVORITE_LENGTH * 4 + 2048
 UPDATE_INTERVALS = (0, 30, 60, 360, 1440)
 DEFAULT_UPDATE_INTERVAL = 60
 
 def favorite_key(value):
-    if (not isinstance(value, str) or not 1 <= len(value) <= 512
+    if (not isinstance(value, str) or not 1 <= len(value) <= MAX_FAVORITE_LENGTH
+            or len(key := value.lower()) > MAX_FAVORITE_LENGTH
             or any(ord(c) < 32 or ord(c) == 127 for c in value)):
         raise ValueError(tr('Identificador de aplicación no válido.'))
-    return value.lower()
+    return key
 
 def normalize(data):
     if not isinstance(data, dict):
@@ -54,7 +59,7 @@ class DesktopPreferences:
     def check_file(self):
         st = self.path.lstat()
         if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
-                or st.st_mode & 0o022 or st.st_size > 131072):
+                or st.st_mode & 0o022 or st.st_size > MAX_PREFERENCES_BYTES):
             raise RuntimeError(tr('Las preferencias de escritorio no son seguras.'))
 
     def load(self):
@@ -142,6 +147,7 @@ def notification_command(title, message, icon):
 
 def sharing_check(reverse, forward_status):
     """Read-only preflight. Never mount, change sharing, accept keys or run sudo."""
+    check_errors = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
     result = dict(dependencies=False, kind='unknown', target='unknown',
                   trust='unknown', guest='unknown', ssh='unchecked', forward='unknown')
     try:
@@ -161,7 +167,7 @@ def sharing_check(reverse, forward_status):
             result['target'] = 'mounted'
         else:
             result['target'] = 'foreign'
-    except (OSError, RuntimeError, ValueError):
+    except check_errors:
         pass
     try:
         reverse.check()
@@ -170,13 +176,13 @@ def sharing_check(reverse, forward_status):
             result['guest'] = ('running' if running.get('running') is True else
                                'stopped' if running.get('running') is False else
                                'offline' if not running else 'unknown')
-    except (OSError, RuntimeError, ValueError):
+    except check_errors:
         pass
     try:
         enabled = forward_status()
         if type(enabled) is bool:
             result['forward'] = 'on' if enabled else 'off'
-    except (OSError, RuntimeError, ValueError):
+    except check_errors:
         pass
     if (result['dependencies'] and result['trust'] == 'registered'
             and result['guest'] == 'running' and result['kind'] in ('off','owned')):
@@ -184,6 +190,6 @@ def sharing_check(reverse, forward_status):
             port, key = reverse.endpoint()
             reverse.pins(port, key)
             result['ssh'] = 'verified'
-        except (OSError, RuntimeError, ValueError):
+        except check_errors:
             result['ssh'] = 'failed'
     return result

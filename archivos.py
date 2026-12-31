@@ -63,6 +63,24 @@ def config_for(data, identity):
     return dict(auto=data.get('auto') is True, folders=[x for x in FOLDERS if x in fs])
 
 
+def selected_folders(folders):
+    # Keep the validated set for the marker and every --include. Consuming an
+    # iterator twice would give rclone an unfiltered view of the guest home.
+    selected = tuple(folders or ())
+    if not selected or any(x not in FOLDERS for x in selected):
+        raise ValueError(tr('Selecciona al menos una carpeta.'))
+    return selected
+
+
+def helper_environment(cmd):
+    # --config /dev/null does not disable rclone's environment options.
+    env = os.environ.copy()
+    if cmd[0] == 'rclone':
+        env = {k:v for k,v in env.items() if not k.startswith('RCLONE_')}
+    env['LC_ALL'] = 'C'
+    return env
+
+
 def migrate_trust(old, new):
     """Copy public host pins only between installations of the same volume/root."""
     old, new = Path(old), Path(new)
@@ -147,7 +165,8 @@ class MacFiles:
         return config_for(self.read('preferences.json'), self.identity)
 
     def save_preferences(self, auto, folders):
-        if type(auto) is not bool or not folders or any(x not in FOLDERS for x in folders):
+        folders = selected_folders(folders)
+        if type(auto) is not bool:
             raise ValueError(tr('Selecciona al menos una carpeta.'))
         with self.lock():
             self.write('preferences.json', dict(identity=self.identity, auto=auto,
@@ -183,29 +202,26 @@ class MacFiles:
         try:
             p = sp.run(cmd, stdin=sp.DEVNULL, stdout=sp.DEVNULL if quiet else sp.PIPE,
                        stderr=sp.PIPE, text=True, errors='replace', timeout=timeout,
-                       env={**os.environ, 'LC_ALL':'C'})
+                       env=helper_environment(cmd))
         except sp.TimeoutExpired:
             raise RuntimeError(tr('Tiempo de espera agotado. Comprueba macOS.')) from None
         if ok and p.returncode:
-            raise RuntimeError(tr('No se pudo completar la conexión de archivos.') + '\n' +
-                               (p.stderr or p.stdout or str(p.returncode))[-1000:])
+            # Helper output may contain private filenames or local host details.
+            message = (tr('No se verificó la conexión SSH. Revisa WSM, el puerto local y la identidad.')
+                       if cmd[0] == 'ssh' else tr('No se pudo completar la conexión de archivos.'))
+            raise RuntimeError(f'{message} ({p.returncode})')
         return p
 
     def launch_mount(self, args):
         """Wait for the daemon launcher, not for pipes kept open by descendants."""
-        # Real file descriptors let subprocess.run wait on the launcher PID only.
-        # rclone's long-lived daemon writes its own private mount.log.
-        with tempfile.TemporaryFile(dir=self.state) as output:
-            try:
-                result = sp.run(args, stdin=sp.DEVNULL, stdout=output, stderr=sp.STDOUT,
-                                timeout=35, env={**os.environ, 'LC_ALL':'C'})
-            except sp.TimeoutExpired:
-                raise RuntimeError(tr('El lanzador de rclone agotó el tiempo de espera.')) from None
-            if result.returncode:
-                output.seek(max(0, output.seek(0, os.SEEK_END)-1000))
-                detail = output.read(1000).decode(errors='replace').strip()
-                raise RuntimeError(tr('rclone no pudo completar el montaje.')+
-                                   ('\n'+detail if detail else ''))
+        # The long-lived daemon writes its own private mount.log.
+        try:
+            result = sp.run(args, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+                            timeout=35, env=helper_environment(args))
+        except sp.TimeoutExpired:
+            raise RuntimeError(tr('El lanzador de rclone agotó el tiempo de espera.')) from None
+        if result.returncode:
+            raise RuntimeError(tr('rclone no pudo completar el montaje.') + f' ({result.returncode})')
 
     def confirm_mount(self, token, readonly, failure=None, grace=3):
         """Reconcile the launcher result with the exact mount observed by Linux."""
@@ -232,7 +248,8 @@ class MacFiles:
 
     def endpoint(self):
         self.check()
-        if not self.running().get('running'):
+        status = self.running()
+        if not isinstance(status, dict) or status.get('running') is not True:
             raise RuntimeError(tr('Arranca macOS y espera a que esté listo.'))
         port = tomllib.loads((self.root/'runtime/reims-ctl/vms/wsm-default/vm.toml').read_text()).get('ssh_port', 2222)
         key = self.root/'runtime/config/guest/id_ed25519'
@@ -268,7 +285,8 @@ class MacFiles:
                 '--sftp-known-hosts-file',str(pin),'--sftp-shell-type','unix']
 
     def connect(self, readonly=True, folders=FOLDERS):
-        if type(readonly) is not bool or not folders or any(x not in FOLDERS for x in folders):
+        folders = selected_folders(folders)
+        if type(readonly) is not bool:
             raise ValueError(tr('Selecciona al menos una carpeta.'))
         with self.lock():
             info = self.status()
@@ -396,9 +414,9 @@ class MacFiles:
                     processes = self.busy_processes(before)
                     if not check_remaining():
                         break
-                    raise MountBusy(before, processes, error[-1000:])
+                    raise MountBusy(before, processes, f'{helper} ({result.returncode})')
                 if result.returncode:
-                    raise RuntimeError(tr('No se pudo desmontar ~/Mac. Cierra los archivos abiertos y verifica el montaje con findmnt. No se forzará la desconexión.')+'\n'+error[-1000:])
+                    raise RuntimeError(tr('No se pudo desmontar ~/Mac. Cierra los archivos abiertos y verifica el montaje con findmnt. No se forzará la desconexión.') + f'\n{helper} ({result.returncode})')
                 raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
             if check_remaining():
                 raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
@@ -424,8 +442,9 @@ class MacFiles:
                         '--max-depth','1','--retries','1','--low-level-retries','1',
                         '--contimeout','5s','--timeout','8s'], 15, ok=False, quiet=True)
                     detail = (p.stderr or '').lower()
-                    results[folder] = ('ok' if not p.returncode else
-                        'protected' if any(s in detail for s in ('operation not permitted','permission denied','os error 1')) else 'error')
+                    denied = ('operation not permitted' in detail or 'permission denied' in detail
+                              or re.search(r'\bos error (?:1|13)\b', detail))
+                    results[folder] = 'ok' if not p.returncode else 'protected' if denied else 'error'
                 except RuntimeError:
                     results[folder] = 'error'
             return results

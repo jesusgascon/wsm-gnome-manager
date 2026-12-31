@@ -1,6 +1,14 @@
 # Estado y hoja de ruta
 Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
 
+## 2.9.8 · compactación y compatibilidad de copias
+
+La información recibida de oficina indica que se instaló 2.9.7 mediante Actualizar y se ofreció volver a 2.9.6. No consta que se ejecutara esa reversión. La versión parte de `da0c6e2`. El canal se actualiza en un commit independiente.
+
+El inventario comunicado de ext4 incluye dos licencias OVMF regulares. Se reprodujo el rechazo de la primera en laboratorio. Se aceptan ambos nombres exactos como auxiliares y se mantienen las cinco entradas verificadas. Se corrigieron también la sustitución del disco temporal tras la comparación, la conservación del original en un intercambio incierto, el bloqueo ante compactaciones pendientes y la sincronización de ambos padres al mover copias.
+
+Seguir la [matriz de aceptación](VALIDACION-Y-RELEASE.md#matriz-manual-de-aceptación). En casa y oficina, empezar por crear y verificar una copia independiente. Pendientes la integración con la versión instalada de WSM, Finder, el alta de aplicaciones, el cierre con ajustes pendientes, la compartición, la accesibilidad y la reversión real. Mantener aplazado el redimensionamiento.
+
 ## 2.9.7 · integridad de las copias
 
 Base auditada `d755b1c`. El canal se actualiza en un commit independiente. Se han implementado comprobaciones de uso y montaje (A1), identidad y revalidación antes del intercambio (A2), inventario restaurable (A3), bloqueo de arranques con restauración pendiente (A4), exclusión entre arranque y mantenimiento desde la primera copia (A5), selección explícita en GTK (M1), aislamiento de la umask (M2) y conservación de la máquina anterior ante interrupciones (M8). Consultar la [arquitectura](ARQUITECTURA-Y-DECISIONES.md) y el [procedimiento de recuperación](../../GUIA.md#recuperación-de-una-restauración-interrumpida).

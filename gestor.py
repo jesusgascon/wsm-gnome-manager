@@ -217,6 +217,7 @@ class Window(Adw.ApplicationWindow):
         lang_group=group(prefs,tr('Idioma del gestor'))
         options=[tr('Idioma de Ubuntu')+' ('+{'es':'Español','en':'English'}[idioma.detect(os.environ)]+')','Español','English']
         self.language=Gtk.DropDown.new_from_strings(options)
+        self.language.update_property([Gtk.AccessibleProperty.LABEL], [tr('Idioma del gestor')])
         self.language.set_selected(idioma.codes.index(idioma.choice))
         lang_group.add(self.language)
         def select_language(widget,*args):
@@ -258,6 +259,7 @@ class Window(Adw.ApplicationWindow):
         self.resource_state = row(g, tr('Estado de los recursos'), tr('Consultando WSM…'), self.resource_service)
         self.profile_choice = Gtk.DropDown.new_from_strings([tr('Personalizado'), tr('Ahorro'), tr('Equilibrado'), tr('Máximo')])
         self.profile_choice.set_valign(Gtk.Align.CENTER)
+        self.profile_choice.update_property([Gtk.AccessibleProperty.LABEL], [tr('Perfil de rendimiento')])
         self.profile_choice.set_sensitive(False)
         self.profile_row = row(g, tr('Perfil de rendimiento'), tr('Lee los ajustes de WSM para calcular recomendaciones.'), self.profile_choice)
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
@@ -266,6 +268,7 @@ class Window(Adw.ApplicationWindow):
         self.res = Gtk.DropDown.new_from_strings(self.sizes)
         for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
             w.set_valign(Gtk.Align.CENTER)
+            w.update_property([Gtk.AccessibleProperty.LABEL], [name])
             row(g, name, '', w)
         self.profile_choice.connect('notify::selected', self.apply_profile)
         self.cpu.connect('value-changed', self.custom_profile)
@@ -286,16 +289,34 @@ class Window(Adw.ApplicationWindow):
         b.append(label(tr('Cierra WSM antes de copiar o restaurar. No abras aplicaciones de Mac durante la operación. Las copias contienen la máquina, sin la configuración global de WSM.')))
         self.active_location(b, backups=True)
         g = group(b, tr('Máquina completa'))
-        b.append(label(tr('Al restaurar se conserva la máquina sustituida en una copia Anterior. La copia elegida no se elimina y la ubicación activa no cambia.'), 'dim-label'))
         self.copyname = Gtk.Entry(placeholder_text=tr('Nombre opcional, por ejemplo, Antes de actualizar'), max_length=40)
+        self.copyname.update_property([Gtk.AccessibleProperty.LABEL], [tr('Nombre de la copia (opcional)')])
         namebox = box(space=6)
         namebox.append(label(tr('Nombre de la copia (opcional)'), 'heading'))
         namebox.append(self.copyname)
         b.append(namebox)
         row(g, tr('Crear copia verificada'), tr('Conserva el disco disperso, firmware y configuración de la VM.'), button(tr('Crear'), self.newcopy))
+        self.copy_empty_group = group(b, '')
+        self.copy_empty = row(self.copy_empty_group, tr('Consultando copias…'))
+        self.copy_generation = 0
+        self.copy_controls = box(space=12)
+        self.copy_controls.set_visible(False)
+        b.append(self.copy_controls)
         self.pick = Gtk.DropDown()
-        b.append(self.pick)
-        self.copyinfo = row(group(b, tr('Copia seleccionada')), tr('Sin copias disponibles'))
+        self.pick.update_property([Gtk.AccessibleProperty.LABEL], [tr('Copia seleccionada')])
+        # Keep the distinguishing timestamp and the full accessible string.
+        # A long filename must not set the minimum width of the whole window.
+        names = Gtk.SignalListItemFactory()
+        def bind_name(_, item):
+            name = item.get_item().get_string()
+            item.get_child().set_label(name)
+            item.get_child().set_tooltip_text(name)
+        names.connect('setup', lambda _, item: item.set_child(Gtk.Label(
+            xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=32)))
+        names.connect('bind', bind_name)
+        self.pick.set_factory(names)
+        self.copy_controls.append(self.pick)
+        self.copyinfo = row(group(self.copy_controls, tr('Copia seleccionada')), tr('Sin copias disponibles'))
         self.copyinfo.set_subtitle_lines(1)
         self.copy_path_button = Gtk.Button(icon_name='edit-copy-symbolic', valign=Gtk.Align.CENTER)
         self.copy_path_button.add_css_class('flat')
@@ -315,20 +336,22 @@ class Window(Adw.ApplicationWindow):
         self.copy_folder_button.connect('clicked', lambda btn: selected_path(btn, self.openpath))
         self.copies = []
         bar = box(False)
-        b.append(bar)
+        self.copy_controls.append(bar)
         self.verify_button = button(tr('Verificar'), lambda: self.copyaction(False))
         self.restore_button = button(tr('Restaurar…'), lambda: self.copyaction(True), 'destructive-action')
         self.delete_button = button(tr('Eliminar…'), self.delete_copy, 'destructive-action')
         bar.append(self.verify_button)
         bar.append(self.restore_button)
         bar.append(self.delete_button)
-        b.append(label(tr('Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.'), 'dim-label'))
+        self.copy_controls.append(label(tr('Para eliminar una copia debe quedar otra verificada. Apaga macOS y WSM antes de continuar.'), 'dim-label'))
+        self.copy_controls.append(label(tr('Al restaurar se conserva la máquina sustituida en una copia Anterior. La copia elegida no se elimina y la ubicación activa no cambia.'), 'dim-label'))
         storage = group(b, tr('Mantenimiento del disco'))
         self.compact_button = button(tr('Analizar disco'), self.analyze_disk)
         row(storage, tr('Compactar disco QCOW2'),
             tr('Recupera espacio físico sin reducir la capacidad de macOS. Requiere una copia verificada y WSM cerrado.'),
             self.compact_button)
-        b.append(label(tr('Selecciona una copia de seguridad reciente antes de compactar. El análisis no modifica archivos.'), 'dim-label'))
+        self.disk_hint = label('', 'dim-label')
+        b.append(self.disk_hint)
 
         self.selected_copy = None
         self.updating_copies = False
@@ -544,6 +567,9 @@ class Window(Adw.ApplicationWindow):
         return win
 
     def update_operation(self, title, action):
+        if self.resources_dirty():
+            self.toast(tr('Guarda o descarta los cambios de configuración antes de actualizar o revertir.'), 'dialog-information-symbolic')
+            return
         if self.scanning or self.launches:
             self.toast(tr('Espera a que termine el catálogo o la apertura de aplicaciones.'),'dialog-information-symbolic')
             return
@@ -803,6 +829,8 @@ class Window(Adw.ApplicationWindow):
         def restart():
             # The next instance must wait for the old GApplication to release D-Bus.
             try:
+                if not os.path.isfile('/usr/bin/gtk-launch') or not os.access('/usr/bin/gtk-launch', os.X_OK):
+                    raise FileNotFoundError('gtk-launch')
                 fd=os.pidfd_open(os.getpid())
                 try:
                     code=("import os,select,sys; p=select.poll(); p.register(int(sys.argv[1]),select.POLLIN); "
@@ -904,6 +932,8 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def show_share(self, enabled, error):
+        if self.update_closed or self.update_restart_required:
+            return
         self.share_reading = False
         self.share_sync = True
         try:
@@ -961,7 +991,9 @@ class Window(Adw.ApplicationWindow):
         for folder, name in zip(FOLDERS, names):
             c = Gtk.CheckButton(active=folder in settings['folders'], valign=Gtk.Align.CENTER)
             r = Adw.ActionRow(title=tr(name), subtitle=tr('Sin comprobar'))
+            c.update_property([Gtk.AccessibleProperty.LABEL], [tr(name)])
             r.add_suffix(c)
+            r.set_activatable_widget(c)
             self.rev_expander.add_row(r)
             self.rev_checks[folder], self.rev_rows[folder] = c, r
             c.connect('toggled', self.reverse_preferences)
@@ -1320,11 +1352,10 @@ class Window(Adw.ApplicationWindow):
         buttons.set_margin_bottom(16)
 
         def copy_details():
-            details = [str(error), *[f'{name} (PID {pid})' for pid,name in error.processes],
-                       error.diagnostic, command]
+            details = [tr('El volumen sigue conectado'), error.diagnostic, command]
             win.get_clipboard().set('\n'.join(details))
             copy_all.set_label(tr('Copiado'))
-        copy_all = button(tr('Copiar detalles'), copy_details)
+        copy_all = button(tr('Copiar resumen'), copy_details)
         close = button(tr('Cerrar'), win.close, '' if retry else 'suggested-action')
         buttons.append(copy_all)
         buttons.append(close)
@@ -1477,7 +1508,9 @@ class Window(Adw.ApplicationWindow):
             self.rev_diag.set_sensitive(False)
 
     def reverse_tick(self):
-        if self.busy or self.rev_auto_busy or self.update_restart_required:
+        if self.update_closed or self.update_restart_required:
+            return False
+        if self.busy or self.rev_auto_busy:
             return True
         self.reverse_refresh()
         settings = self.reverse.preferences()
@@ -1630,10 +1663,19 @@ class Window(Adw.ApplicationWindow):
     def close_check(self, *_):
         if self.busy or self.rev_auto_busy:
             self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
-        blocked=self.busy or self.rev_auto_busy
-        if not blocked:
-            self.update_closed=True
-        return blocked
+            return True
+        if self.resources_dirty():
+            def discard():
+                if self.busy or self.rev_auto_busy:
+                    self.notice.set_label(tr('Espera a que termine la operación antes de cerrar.'))
+                    return
+                self.update_closed = True
+                self.destroy()
+            self.confirm(tr('¿Cerrar sin guardar los cambios?'),
+                         tr('Se perderán los ajustes pendientes de procesadores, memoria o pantalla.'), discard)
+            return True
+        self.update_closed = True
+        return False
 
     def confirm(self, title, msg, fn, destructive=False):
         modern = hasattr(Adw, 'AlertDialog')
@@ -1689,7 +1731,7 @@ class Window(Adw.ApplicationWindow):
                 detail=tr('Local')+'  '+item['local'][:10]+'     GitHub  '+item['remote'][:10]
                 link=button(tr('Ver historial') if item['remote']!='—' else 'GitHub',lambda url=item['link']:Gio.AppInfo.launch_default_for_uri(url,None))
                 entry(g,status,detail,kind,link)
-                lines.append('\n'.join([item['repo'],status,item['local'],item['remote'],item['detail']]))
+                lines.append('\n'.join([item['repo'],status,item['local'],item['remote']]))
                 if item['detail']:
                     exp=Gtk.Expander(label=tr('Detalles técnicos'))
                     exp.set_child(label(item['detail'],'caption'))
@@ -1710,10 +1752,13 @@ class Window(Adw.ApplicationWindow):
             raw.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             exp.set_child(raw)
             body.append(exp)
+            # Keep raw doctor output on screen. Copy only aggregate results.
+            text = heading + '\n' + (f'{count} / {len(rows)} ' + tr('comprobaciones correctas')
+                                    if rows else tr('Sin resultados.'))
         buttons=box(False,10)
         buttons.set_halign(Gtk.Align.END)
         buttons.set_margin_end(18);buttons.set_margin_bottom(16)
-        copier=button(tr('Copiar detalles'),lambda:(self.get_clipboard().set(text),copier.set_label(tr('Copiado'))))
+        copier=button(tr('Copiar resumen'),lambda:(self.get_clipboard().set(text),copier.set_label(tr('Copiado'))))
         buttons.append(copier);buttons.append(button(tr('Cerrar'),win.close,'suggested-action'))
         outer.append(buttons)
         win.present()
@@ -2008,6 +2053,8 @@ class Window(Adw.ApplicationWindow):
                     m.run(m.binario, 'stop', '--service', timeout=300)
                 else:
                     with m.backup_lock(launch=True):
+                        if k == 'ui':
+                            m.check_library_launch()
                         m.run(m.root / 'scripts/mac.sh', k, timeout=600)
                 return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
             def done(out, err):
@@ -2067,7 +2114,20 @@ class Window(Adw.ApplicationWindow):
         self.delete_button.set_sensitive(valid and not manual and len(self.copies) > 1)
         self.delete_button.set_tooltip_text(tr('Solo se pueden eliminar copias con fecha y hora en el nombre.') if manual else None)
 
-    def set_copies(self, paths):
+    def set_copies(self, paths, *, failed=False, excluded=False):
+        self.disk_hint.set_label(tr('Selecciona una copia de seguridad reciente antes de compactar. El análisis no modifica archivos.') if paths else
+                                 tr('Puedes analizar el disco sin modificarlo. Para compactarlo necesitas una copia verificada.'))
+        self.copy_controls.set_visible(bool(paths))
+        self.copy_empty_group.set_visible(not paths or excluded)
+        if failed:
+            self.copy_empty.set_title(tr('No se pudo consultar la lista de copias'))
+            self.copy_empty.set_subtitle(tr('Revisa el destino y pulsa Refrescar datos.'))
+        elif excluded:
+            self.copy_empty.set_title(tr('Hay copias incompletas o elementos no admitidos'))
+            self.copy_empty.set_subtitle(tr('Solo se muestran las copias con estructura y manifiesto válidos. Revisa el destino sin borrar archivos.'))
+        elif not paths:
+            self.copy_empty.set_title(tr('Sin copias disponibles'))
+            self.copy_empty.set_subtitle(tr('Pulsa Crear para guardar tu primera copia verificada de macOS.'))
         # Gtk.DropDown selects index 0 as soon as its model changes. Never let
         # that transient choice authorize an operation, even with one item left.
         previous = self.selected_copy
@@ -2083,6 +2143,8 @@ class Window(Adw.ApplicationWindow):
         if previous and self.selected_copy != previous:
             self.pick.set_selected(len(paths))
             self.notice.set_label(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
+            if not paths and not failed and not excluded:
+                self.copy_empty.set_subtitle(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
 
     def confirmed_copy(self):
         if not self.selected_copy:
@@ -2095,23 +2157,38 @@ class Window(Adw.ApplicationWindow):
             return None
         return self.selected_copy
 
+    def read_copies(self):
+        # Inventory walks and mount checks can take seconds on removable disks.
+        self.copy_generation += 1
+        generation = self.copy_generation
+        self.copy_controls.set_sensitive(False)
+        def read():
+            m.check()
+            return m.list_backups()
+        def done(data, err):
+            if (generation != self.copy_generation or self.update_closed
+                    or self.update_restart_required or self.busy):
+                return
+            self.copy_controls.set_sensitive(True)
+            if err:
+                self.set_copies([], failed=True)
+                self.notice.set_label(str(err))
+            else:
+                paths, excluded = data
+                self.set_copies(paths, excluded=excluded)
+        worker(read, done)
+
     def refresh(self):
-        if self.busy or self.update_restart_required:
+        if self.busy or self.update_restart_required or self.update_closed:
             return
         self.read_share()
         self.reverse_refresh()
         self.poll()
+        self.read_copies()
         try:
-            m.check()
             self.listapps()
-            m.check_location()
-            copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and not p.is_symlink() and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
-            copies.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
-            self.set_copies(copies)
         except Exception as e:
-            self.set_copies([])
             self.notice.set_label(str(e))
-            return
         if not self.resources_dirty():
             self.readcfg()
 
@@ -2412,7 +2489,7 @@ class Window(Adw.ApplicationWindow):
         self.cfg_generation += 1
         generation = self.cfg_generation
         def done(data, err):
-            if generation != self.cfg_generation:
+            if generation != self.cfg_generation or self.update_closed or self.update_restart_required:
                 return
             if not err and data:
                 self.load_resources(*data)
@@ -2468,6 +2545,8 @@ class Window(Adw.ApplicationWindow):
                 self.toast(message, 'dialog-information-symbolic')
 
         def sent(_, err):
+            if self.update_closed or self.update_restart_required:
+                return
             if err:
                 finish()
                 self.report('Error', err)
@@ -2475,10 +2554,14 @@ class Window(Adw.ApplicationWindow):
             deadline = time.monotonic() + 60
 
             def check_window():
+                if self.update_closed or self.update_restart_required:
+                    return False
                 worker(lambda: m.api('windows'), received)
                 return False
 
             def received(rows, error):
+                if self.update_closed or self.update_restart_required:
+                    return
                 if isinstance(rows, list) and any((isinstance(w, dict) and str(w.get('title', '')).strip().casefold() == name.strip().casefold() for w in rows)):
                     finish()
                 elif time.monotonic() >= deadline:
@@ -2502,8 +2585,8 @@ class Window(Adw.ApplicationWindow):
         self.confirm(tr('Crear copia de ') + (name or 'Tahoe'), tr('Mantén apagado macOS y cerrado el servicio de WSM. La fecha se añade automáticamente.'), lambda: self.task(tr('Copiando y verificando'), lambda report: self.reverse_before(m.backup, name, report), tracked=True))
 
     def auto_scan(self, *_):
-        if self.update_restart_required:
-            return True
+        if self.update_closed or self.update_restart_required:
+            return False
         if self.stack.get_visible_child_name() == tr('Aplicaciones') and time.monotonic() >= self.nextscan:
             self.scan_apps(True)
         return True
@@ -2518,6 +2601,8 @@ class Window(Adw.ApplicationWindow):
 
         def done(data, err):
             self.scanning = False
+            if self.update_closed or self.update_restart_required:
+                return
             self.explore.set_sensitive(True)
             if err:
                 self.nextscan = time.monotonic() + 30
@@ -2653,6 +2738,8 @@ class Window(Adw.ApplicationWindow):
             saved[key] = (p.name, old)
             if key not in known:
                 catalog.append((ident, old.get_name() if old else ident, '/Applications/'))
+        self.catalog_ids = {ident for ident, _, _ in catalog}
+        self.icons = {key: value for key, value in self.icons.items() if key in self.catalog_ids}
         self.images = {}
         self.cards = {}
         folder = m.section
@@ -2754,6 +2841,10 @@ class Window(Adw.ApplicationWindow):
                 if not ids or not m.running():
                     return
                 for i in ids:
+                    if self.update_closed or self.update_restart_required:
+                        return
+                    if i not in self.catalog_ids:
+                        continue
                     try:
                         data = m.icon_data(i)
                         if data:
@@ -2763,11 +2854,15 @@ class Window(Adw.ApplicationWindow):
 
             def finish(*_):
                 self.loading = False
+                if self.update_closed or self.update_restart_required:
+                    return
                 if any((i not in ids and i not in self.icons and (not i.startswith('ruta:')) for i in self.images)):
                     self.listapps()
             worker(load, finish)
 
     def apply_icon(self, ident, data):
+        if self.update_closed or self.update_restart_required or ident not in self.catalog_ids:
+            return
         try:
             texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
         except Exception:
@@ -2780,6 +2875,8 @@ class Window(Adw.ApplicationWindow):
         self.state.set_markup('<span foreground="' + color + '">●</span>  ' + GLib.markup_escape_text(text))
 
     def poll(self):
+        if self.update_closed or self.update_restart_required:
+            return False
         if self.polling or self.busy:
             return True
         self.polling = True
@@ -2787,7 +2884,7 @@ class Window(Adw.ApplicationWindow):
 
         def read():
             m.check()
-            r = m.running()
+            r, stopped = m.probe_resources()
             g = m.api('settings/graphics') if r else {}
             d = m.api('settings/display')['resolution'] if r else ''
             import tomllib
@@ -2830,13 +2927,16 @@ class Window(Adw.ApplicationWindow):
             if g.get('vram_mb'):
                 gpu += f" · {g['vram_mb']} MiB VRAM"
             vals = [f"{cfg['cpus']} CPU · {cfg['memory_mib'] / 1024:g}{tr(' GiB configurados')}", gpu, usage, f"{lines['MemAvailable'] / 1048576:.1f}{tr(' GiB libres de ')}{lines['MemTotal'] / 1048576:.1f} GiB", f"{fs.free / 2 ** 30:.1f}{tr(' GiB libres · macOS ocupa ')}{disk.stat().st_blocks / 2 ** 21:.1f} GiB"]
-            return (state, '#26a269' if active else '#e5a50a', vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], active is True, mode)
+            return (state, '#26a269' if active else '#e5a50a', vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], active is True, mode, not stopped)
 
         def done(data, err):
             self.polling = False
+            if self.update_closed or self.update_restart_required:
+                return
             if epoch != self.mode_epoch:
                 self.poll()
                 return
+            self.stop_button.set_sensitive(True if err else data[6])
             self.mark_mode(None if err else data[5])
             if err:
                 self.restart_button.set_sensitive(False)

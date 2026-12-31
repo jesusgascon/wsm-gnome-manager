@@ -6,7 +6,7 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.7 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
+**Version 2.9.8 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
@@ -163,13 +163,23 @@ Real screenshots from Ubuntu 26.04, captured with 2.5.1 on 29 December 2026. Som
 - **Delete a backup (2.5.2):** stop macOS and WSM, select the exact backup in Backups and click **Delete…**. Check the name and size and confirm permanent deletion. Another independent complete copy must pass the five SHA-256 and QCOW2 checks first. The last backup cannot be deleted here. The selected folder must be a complete, direct child of the WSM backups directory on the original volume, without links or nested mounts. Since 2.5.3, the recognized legacy auxiliary entries `config/`, `kernel.txt` and `version-wsm.txt` are also allowed; they are deleted with the selected backup, not with the live WSM installation. Other top-level entries and non-VM backups are rejected. If deletion is interrupted, inspect the reported hidden `.eliminando-*` directory. Do not manipulate backups concurrently from another tool.
 - **Before backup or restore**, stop macOS and the WSM service. Keep other launchers closed. Keep an independent backup. Restore requires a filesystem supporting `renameat2` exchange on the same volume. The backup covers the VM directory only. Global WSM configuration, SSH keys, launchers and installers are outside its scope.
 
+### Changes in 2.9.8
+
+The manager now accepts the two OVMF licence filenames listed below. Keep both files in place.
+
+An unreadable location, an empty destination and incomplete backup folders have separate messages. Listing checks the layout and manifest. Use **Verify** for the five hashes and both disk images. Recheck the full path if a selection changes.
+
+If a `.compactando-*` directory or a `.compactando-*.original` file remains, keep WSM and the guest stopped, including external launchers. Preserve the active machine and all these entries separately. The original disk may be inside the directory or in the adjacent file, even if the directory is gone. Check both images without repair and compare their contents and virtual capacity against an appropriate reference. Seek review before moving any uncertain state.
+
+**Copy summary** omits raw doctor output. Review local details before sharing them. SFTP via rclone and FUSE ignores inherited `RCLONE_*` options and retains explicit confirmation for manual write access.
+
 ### Backup integrity and recovery · 2.9.7
 
 Select a backup explicitly. Refresh keeps the same path and file identities even when a new backup or a recovery directory sorts first. If the selection changes or disappears, select again. Check the source and destination in the restore dialog.
 
 Stop WSM and the guest, close disk viewers and keep an independently verified backup on another device. Copy and restore require GNU cp, fuser (psmisc), the same local mount and enough free space for the five logical file sizes plus 5 GiB. Restore requires atomic directory exchange. Only `disk.qcow2`, `opencore.qcow2`, `vm.toml`, `OVMF_CODE.fd` and `OVMF_VARS.fd` are activated. The checks accept complete 2.9.6 backups with the documented layout. Known legacy extras, an empty snapshots directory and a regular stale `qemu.pid` in a backup stay in the source. Never remove a live PID to bypass a check. Unknown items, links, special files and nested mounts stop the operation.
 
-A manually renamed, visible backup can be verified and restored. Deletion retains the dated-name requirement. Recognized WSM state includes `wsm-profile`, `wsm-welcome-restart`, `qemu.pid.stale-<digits>`, `qemu.log` and `logs/` containing only QEMU or serial logs and rotations 1–4. These remain in the source. WSM can regenerate the profile marker and reapply NVMe settings. Check the trusted VM configuration and disk paths first. The five-file layout does not cover additional disk images.
+A manually renamed, visible backup can be verified and restored. Deletion retains the dated-name requirement. Recognized WSM state includes `OVMF-License.txt`, `OVMF-OvmfPkg-License.txt`, `wsm-profile`, `wsm-welcome-restart`, `qemu.pid.stale-<digits>`, `qemu.log` and `logs/` containing only QEMU or serial logs and rotations 1–4. These remain in the source. WSM can regenerate the profile marker and reapply NVMe settings. Check the trusted VM configuration and disk paths first. The five-file layout does not cover additional disk images.
 
 The final verification phase measures bytes read across all five files. Once the read is complete, the manager rechecks identities and exchanges directories without further progress callbacks. Wait for a confirmed result.
 
@@ -217,8 +227,8 @@ from psmisc. It converts the original to a temporary sparse image, checks it
 and compares every guest-visible sector before an atomic exchange. The original
 is kept until the exchange is confirmed and synced. If no reduction is possible,
 it is kept unchanged. An interrupted or uncertain exchange leaves a hidden
-`.compactando-*` directory for inspection; do not delete it or start macOS
-until its contents and the active image are understood. No snapshots are removed.
+`.compactando-*` file or directory for inspection. Keep every such entry and leave
+macOS stopped until the retained and active images have been checked. No snapshots are removed.
 Actual host free space can differ from the change in allocated image blocks,
 for example on a CoW filesystem with snapshots.
 

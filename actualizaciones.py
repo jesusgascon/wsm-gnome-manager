@@ -16,7 +16,7 @@ import zipfile
 from idioma import tr
 from archivos import migrate_trust, mounts_at
 
-VERSION = '2.9.7'
+VERSION = '2.9.8'
 REPO = 'jesusgascon/wsm-gnome-manager'
 CHANNEL = 'https://raw.githubusercontent.com/' + REPO + '/main/update.json'
 ARCHIVE = 'https://codeload.github.com/' + REPO + '/zip/'
@@ -33,6 +33,21 @@ def version_key(value):
     if not isinstance(value, str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})', value):
         raise ValueError(tr('Versión no válida.'))
     return tuple(map(int,value.split('.')))
+
+def migrate_previous_trust(staged):
+    """Bootstrap from the newest matching retained installation, never an archive."""
+    candidates = []
+    for place in Path(staged).parent.glob('wsm-gtk-*'):
+        try:
+            version = version_key(place.name.removeprefix('wsm-gtk-'))
+            st = place.lstat()
+        except (ValueError, OSError):
+            continue
+        if ((2,3,0) <= version < version_key(VERSION) and stat.S_ISDIR(st.st_mode)
+                and st.st_uid == os.getuid() and not st.st_mode & 0o022):
+            candidates.append((version, place))
+    return any(migrate_trust(place, staged) for _, place in sorted(candidates, reverse=True))
+
 
 class UpdateMonitor:
     """In-memory check scheduler; only requests the channel, never installs."""
@@ -175,7 +190,7 @@ class ManagerUpdate:
         version_key(version)
         return self.base/('wsm-gtk-'+version)
 
-    def verify_local(self, place, version):
+    def verify_local(self, place, version, snapshot=None):
         if place!=self.folder(version) or not all(self.profile.values()):
             raise RuntimeError(tr('El gestor debe estar instalado para actualizarse.'))
         st=place.lstat()
@@ -184,12 +199,15 @@ class ManagerUpdate:
         cfg=json.loads(safe_regular(place/'equipo.json'))
         if any(cfg.get(k)!=v for k,v in self.profile.items()):
             raise RuntimeError(tr('La versión corresponde a otra instalación de WSM.'))
-        for name in ('gestor.py','motor.py','equipo.py','archivos.py','idioma.py','en.json'):
-            safe_regular(place/name)
+        modules=['gestor.py','motor.py','equipo.py','archivos.py','idioma.py','en.json']
         if version_key(version)>=(2,5,0):
-            safe_regular(place/'actualizaciones.py')
+            modules.append('actualizaciones.py')
         if version_key(version)>=(2,8,0):
-            safe_regular(place/'escritorio.py')
+            modules.append('escritorio.py')
+        for name in modules:
+            data=safe_regular(place/name)
+            if snapshot is not None:
+                snapshot[name]=hashlib.sha256(data).hexdigest()
         docs=place/'docs'
         if docs.is_symlink() or not docs.is_dir():
             raise RuntimeError(tr('La instalación local no es segura o ha cambiado.'))
@@ -237,7 +255,7 @@ class ManagerUpdate:
                 continue
         return sorted(choices,key=version_key,reverse=True)
 
-    def switch(self, target, original):
+    def switch(self, target, original, version, hashes):
         # A same-directory atomic replacement changes only the GNOME launcher.
         if self.current_launcher()!=original:
             raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
@@ -249,6 +267,12 @@ class ManagerUpdate:
                 os.fsync(f.fileno())
                 # Revalidate immediately before activation.
                 self.ensure_unmounted()
+                place=self.folder(version)
+                if self.verify_local(place,version)!=target or safe_regular(temp)!=target:
+                    raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
+                for name,digest in hashes.items():
+                    if hashlib.sha256(safe_regular(place/name)).hexdigest()!=digest:
+                        raise RuntimeError(tr('La versión ya instalada no coincide con el paquete verificado.'))
                 if self.current_launcher()!=original:
                     raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
                 os.replace(temp,self.launcher)
@@ -262,18 +286,24 @@ class ManagerUpdate:
             self.ensure_unmounted()
             original=self.current_launcher()
             place=self.folder(version)
-            target=self.verify_local(place,version)
+            # Older installations have no separate manifest. Pin the local
+            # modules across this operation as well as checking the profile.
+            hashes={}
+            target=self.verify_local(place,version,hashes)
             # Copy public pins only if the previous version has no pin already.
             migrate_trust(self.current,place)
-            self.switch(target,original)
+            self.switch(target,original,version,hashes)
             return version
 
     def reactivate(self, source):
         """Recover the bootstrap version from the original trusted checkout."""
         target=self.verify_local(self.current,self.version)
+        hashes={}
         for name in REQUIRED:
-            if safe_regular(self.current/name)!=safe_regular(Path(source)/name):
+            trusted=safe_regular(Path(source)/name)
+            if safe_regular(self.current/name)!=trusted:
                 raise RuntimeError(tr('La versión ya instalada no coincide con el paquete verificado.'))
+            hashes[name]=hashlib.sha256(trusted).hexdigest()
         with self.lock():
             self.ensure_unmounted()
             original=safe_regular(self.launcher)
@@ -284,7 +314,7 @@ class ManagerUpdate:
                 old=ManagerUpdate(self.profile,place,self.home,self.launcher.parent.parent,v)
                 if old.verify_local(place,v)==original:
                     migrate_trust(place,self.current)
-                    old.switch(target,original)
+                    old.switch(target,original,self.version,hashes)
                     return self.version
             raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
 
@@ -325,8 +355,9 @@ class ManagerUpdate:
                 (source/'equipo.json').write_text(json.dumps(self.profile))
                 self.run_tests(source)
                 # Our smoke tests must not have changed the files to be installed.
-                for name in release['install']:
-                    if hashlib.sha256(safe_regular(source/name)).hexdigest()!=release['files'][name]:
+                hashes={name:release['files'][name] for name in release['install']}
+                for name,digest in hashes.items():
+                    if hashlib.sha256(safe_regular(source/name)).hexdigest()!=digest:
                         raise RuntimeError(tr('La verificación SHA-256 del paquete ha fallado.'))
                 # Reinstalling after rollback: reuse only an identical verified package.
                 if place.exists() or place.is_symlink():
@@ -355,5 +386,5 @@ class ManagerUpdate:
                     if place.exists() or place.is_symlink():
                         raise RuntimeError(tr('La versión ya instalada no coincide con el paquete verificado.'))
                     os.rename(staged,place)
-                self.switch(target,original)
+                self.switch(target,original,v,hashes)
             return v

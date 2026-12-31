@@ -6,7 +6,7 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.7, proyecto experimental.** El gestor conserva la copia seleccionada, muestra el progreso de la verificación final y bloquea el arranque si queda una restauración pendiente.
+**Versión 2.9.8, proyecto experimental.** El gestor conserva la copia seleccionada, muestra el progreso de la verificación final y bloquea el arranque si queda una restauración pendiente.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
@@ -173,6 +173,16 @@ Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac 
 
 **Verificar** comprueba las sumas SHA-256 de `disk.qcow2`, `opencore.qcow2`, `vm.toml` y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y compatibilidad con `renameat2`. La máquina anterior se conserva en `Anterior-*`. Si aparece un error, conserva las carpetas temporales y revisa el mensaje antes de repetir.
 
+### Cambios en 2.9.8
+
+El gestor admite los dos nombres de licencia OVMF de la tabla de inventario. Conserva ambos archivos en su ubicación original.
+
+En **Copias**, un destino vacío permite crear la primera copia. Si no se puede leer el destino, revisa el montaje y la ubicación antes de refrescar. Una advertencia de elementos incompletos puede coexistir con copias seleccionables. La lista comprueba la estructura y el manifiesto. Usa **Verificar** para contrastar las cinco sumas y los dos discos. Si cambia la selección, vuelve a comprobar la ruta completa antes de confirmar.
+
+Si aparece una carpeta `.compactando-*` o un archivo `.compactando-*.original`, mantén WSM y macOS apagados. Conserva por separado la máquina y todos esos elementos. El disco original puede estar dentro de la carpeta o en el archivo contiguo, incluso si la carpeta ya no existe. Comprueba los discos con `qemu-img check` sin reparación y compara el contenido y la capacidad virtual con la referencia adecuada. Si no se puede determinar el estado, pide revisión antes de mover nada. El gestor no limpia una compactación pendiente de otra sesión. Tampoco inicies WSM por fuera del gestor.
+
+**Copiar resumen** evita incluir el texto completo de `wsm doctor`. Revisa cualquier detalle local antes de compartirlo. La conexión de archivos usa SFTP mediante rclone y FUSE. El gestor ignora las opciones `RCLONE_*` del entorno y mantiene la confirmación de escritura manual.
+
 ### Integridad de las copias · 2.9.7
 
 Selecciona una copia en la lista y revisa las rutas de origen y destino. Al refrescar, verificar o crear otra copia, el gestor conserva la selección si coinciden la ruta y el inventario. Restaurar también conserva la copia elegida. Si se elimina, desaparece o cambia, hay que volver a elegir. Nunca se autoriza otra copia por ocupar el mismo puesto en la lista.
@@ -185,7 +195,7 @@ Para copiar o restaurar, cierra WSM, macOS y los programas que tengan abiertos l
 |---|---|
 | Raíz de la copia | `SHA256SUMS` y `wsm-default/` obligatorios. Se reconocen también `config/` con directorios y archivos regulares, `kernel.txt` y `version-wsm.txt`. |
 | `wsm-default/` · archivos que se activan | Solo `disk.qcow2`, `opencore.qcow2`, `vm.toml`, `OVMF_CODE.fd` y `OVMF_VARS.fd`. Cada uno debe figurar una sola vez en las cinco entradas SHA-256. Los dos discos deben ser QCOW2 independientes. |
-| `wsm-default/` · auxiliares que permanecen en origen | `wsm-profile`, `wsm-welcome-restart`, `qemu.log`, `qemu.pid.stale-` seguido de dígitos, `snapshots/` vacío y `logs/` según la fila siguiente. Un `qemu.pid` regular solo se tolera en la copia almacenada. Nunca retires el de la máquina activa para forzar una operación. |
+| `wsm-default/` · auxiliares que permanecen en origen | `OVMF-License.txt`, `OVMF-OvmfPkg-License.txt`, `wsm-profile`, `wsm-welcome-restart`, `qemu.log`, `qemu.pid.stale-` seguido de dígitos, `snapshots/` vacío y `logs/` según la fila siguiente. Un `qemu.pid` regular solo se tolera en la copia almacenada. Nunca retires el de la máquina activa para forzar una operación. |
 | `wsm-default/logs/` | Vacío o con `qemu.log`, `serial.log` y sus rotaciones `qemu.1.log` a `qemu.4.log` y `serial.1.log` a `serial.4.log`. |
 
 Los archivos de la máquina deben ser regulares, propios y sin enlaces. Los directorios han de ser reales. Se rechazan archivos especiales, montajes internos, enlaces duros o simbólicos, elementos desconocidos e instantáneas con contenido. El perfil de referencia de WSM para Linux regenera `wsm-profile` y puede volver a configurar NVMe. Antes de restaurar, confirma que `vm.toml` usa los discos previstos. Las máquinas con discos de trabajo o imágenes adicionales, instalaciones en curso y configuraciones con dependencias externas requieren revisión específica.
@@ -260,7 +270,7 @@ Evita publicar registros completos, perfiles, rutas personales o capturas de otr
 2. En **Copias**, crea una copia completa reciente y selecciona esa copia.
 3. En **Mantenimiento del disco**, pulsa **Analizar disco**. Consulta la capacidad virtual, espacio físico asignado al archivo, espacio libre y margen temporal recomendado.
 4. Si hay espacio suficiente, pulsa **Compactar…** y confirma. Se verifica la copia de seguridad, se comprueba el disco, se convierte a una imagen temporal dispersa y se compara su contenido con el original. Solo se intercambia de forma atómica si el nuevo disco es válido y ocupa menos. No se modifican las instantáneas ni el tamaño virtual.
-5. Comprueba el resultado e inicia macOS normalmente. Si hay una interrupción o aviso de recuperación, no borres la carpeta oculta `.compactando-*` ni arranques macOS hasta revisar el disco activo y el disco conservado.
+5. Comprueba el resultado e inicia macOS normalmente. Si hay una interrupción o aviso de recuperación, no borres ninguna entrada oculta `.compactando-*` ni arranques macOS hasta revisar el disco activo y el disco conservado.
 
 Se exige un sistema de archivos Linux local compatible, sin montajes internos,
 sin enlaces y con espacio temporal más 2 GiB. Se comprueba que macOS y WSM están

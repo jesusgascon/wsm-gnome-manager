@@ -2,6 +2,9 @@
 import hashlib
 import io
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -120,6 +123,74 @@ class Updates(unittest.TestCase):
         release,payload=fixture()
         with patch('actualizaciones.download',return_value=packed(payload)):
             return self.up.install(release)
+
+    def assert_activation_refused(self, action, change):
+        """Change the destination after writing the new launcher, before activation."""
+        old=self.launcher.read_bytes()
+        fsync=os.fsync
+        def during_sync(fd):
+            fsync(fd)
+            if Path(os.readlink(f'/proc/self/fd/{fd}')).name.startswith('.wsm-launcher-'):
+                change()
+        with patch('actualizaciones.os.fsync',side_effect=during_sync):
+            with self.assertRaises(RuntimeError):
+                action()
+        self.assertEqual(self.launcher.read_bytes(),old)
+        self.assertFalse(list(self.launcher.parent.glob('.wsm-launcher-*')))
+
+    def test_changed_install_before_activation(self):
+        target=self.up.folder(NEW)
+        self.assert_activation_refused(self.install,lambda:(target/'gestor.py').write_text('changed'))
+        self.assertEqual((target/'gestor.py').read_text(),'changed')
+
+    def test_changed_rollback_before_activation(self):
+        old=self.local('2.4.3')
+        action=lambda:self.up.rollback('2.4.3')
+        self.assert_activation_refused(action,lambda:(old/'motor.py').write_text('changed'))
+        other=dict(self.profile,vm_uuid='other')
+        self.assert_activation_refused(action,lambda:(old/'equipo.json').write_text(json.dumps(other)))
+
+    def test_changed_reactivation_before_activation(self):
+        self.local('2.4.3')
+        self.up.rollback('2.4.3')
+        source=self.home/'trusted'
+        shutil.copytree(self.cur,source)
+        self.assert_activation_refused(lambda:self.up.reactivate(source),
+                                       lambda:(self.cur/'gestor.py').write_text('changed'))
+
+    def test_bootstrap_uses_latest_compatible_pin(self):
+        from actualizaciones import migrate_previous_trust
+        for v in ('2.9.5','2.9.6','2.9.6.anterior-1',NEW):
+            place=self.base/('wsm-gtk-'+v)
+            place.mkdir(mode=0o700)
+            shutil.copyfile(self.cur/'equipo.json',place/'equipo.json')
+            pin=place/'known_hosts'
+            pin.write_text(v)
+            pin.chmod(0o600)
+        self.assertTrue(migrate_previous_trust(self.cur))
+        self.assertEqual((self.cur/'known_hosts').read_text(),'2.9.6')
+        self.assertFalse(migrate_previous_trust(self.cur))
+
+    def test_bootstrap_recovery_refuses_links(self):
+        # Only the recovery subcommand, isolated from the real HOME and XDG.
+        env=dict(os.environ,HOME=str(self.home),XDG_DATA_HOME=str(self.base))
+        cmd=['bash',Path(__file__).with_name('instalar.sh'),'revertir']
+        saved=self.cur/'antes.desktop'
+        saved.write_bytes(b'previous')
+        other=self.launcher.with_name('other')
+        self.launcher.rename(other)
+        self.launcher.symlink_to(other)
+        for kind in ('linked-launcher','broken-previous'):
+            with self.subTest(kind=kind):
+                if kind=='broken-previous':
+                    self.launcher.unlink()
+                    other.rename(self.launcher)
+                    saved.unlink()
+                    saved.symlink_to(self.home/'missing')
+                p=subprocess.run(cmd,env=env,capture_output=True,timeout=10)
+                self.assertNotEqual(p.returncode,0)
+                self.assertTrue(self.cur.is_dir())
+                self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
 
     def test_numeric_version_order(self):
         self.assertGreater(version_key('2.10.0'),version_key('2.9.9'))

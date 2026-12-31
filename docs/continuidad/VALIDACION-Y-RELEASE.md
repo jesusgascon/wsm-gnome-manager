@@ -20,10 +20,14 @@ Ejecutar la matriz de `AGENTS.md` en un directorio de laboratorio con GNU cp, `/
 Antes de publicar, repetir en un laboratorio aislado de casa y después de oficina. Confirmar la selección por teclado en español e inglés, recuperar una copia anterior de prueba y contrastar la activa, el origen y `Anterior-*`. Ensayar una interrupción controlada en un entorno desechable y medir la fase de lectura final con discos de tamaño representativo. Registrar por separado cada entorno. La CI y el laboratorio Cloud no acreditan el arranque de macOS ni el comportamiento ante un corte eléctrico.
 
 ## Matriz manual de aceptación
+Para la versión 2.9.8, empezar en casa y repetir en oficina con una instalación autorizada y una copia independiente ya a salvo. Con macOS y WSM apagados, confirmar el volumen, el inventario y el espacio disponible. Crear una copia con nombre propio, seleccionarla y pulsar Verificar. Contrastar las cinco entradas y ambos discos. En oficina, confirmar la conservación de ambas licencias en origen. Detenerse ante cualquier aviso. Este primer ensayo excluye restaurar la máquina activa, compactar y redimensionar.
+
+En el laboratorio, repetir `check-gtk.sh` con `LANGUAGE=es` y `LANGUAGE=en` y comprobar el idioma que imprime. La candidata mantiene la versión publicada. La prueba del actualizador con una versión de origen simulada solo acredita la preparación y el cambio local del lanzador. Repetir con el paquete definitivo cuando se autorice su versión.
+
 Registrar versión del gestor y upstream, SO, DE/Wayland/X11, tipo de FS/resolución/escalado, fecha y estado, sin IP/usuario/UUID/ruta personal. No publicar evidencia sin revisar.
 | Prueba | Casa | Oficina | Criterio |
 |---|---|---|---|
-| Actualizar desde 2.8.2 | Pendiente | Pendiente si instalada 2.8.2; comprobar versión | Se ofrece 2.9.0, hash y tests OK, launcher actualizado, preferencias y VM intactas |
+| Comprobar el salto desde 2.9.7 | Pendiente | Pendiente | Solo con versión posterior aprobada, verificar hashes, pruebas, lanzador, preferencias y VM intactas |
 | Favoritas y filtros | Pendiente | Pendiente | No desaparece tarjeta, cambio claro y acceso rápido persistente |
 | Guardado y recursos | Pendiente | Pendiente | Perfil correcto, Guardar deshabilitado sin cambios, confirmar descarte, CPU/RAM reales tras reinicio |
 | GNOME/UI escalada | Pendiente | Pendiente | 4K y ventana estrecha legibles, filtros juntos, ayuda y botones sin solape |
