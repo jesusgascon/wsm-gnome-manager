@@ -6,13 +6,15 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.9 (experimental project).** The manager remembers your selected backup, shows final verification progress and blocks launches during unresolved restores.
+**Version 2.9.10 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
-## Startup and USB devices
+## Changes in 2.9.10
 
-### Changes in 2.9.9
+If WSM saves only some settings, compare the previous, requested and observed values. Reload from WSM before editing. The manager keeps accepted resources and asks for confirmation before saving again.
+
+## Changes in 2.9.9
 
 Use Tools to check local compatibility after updating WSM. The manager does not modify WSM or Reims.
 
@@ -22,6 +24,12 @@ Use Tools to check local compatibility after updating WSM. The manager does not 
 - Shutdown remains available when the status is uncertain. After host suspend, refresh local data and check sharing. If mount permissions differ from the request, close files, disconnect and verify the host identity before reconnecting.
 - Name a backup before clicking **Create**. Actions wait for the identity check. Percentages and time remaining refer to the current phase. Elapsed time spans the operation. Wait for the final message. On a pending operation, keep every indicated path and avoid direct launches via WSM or its shortcuts until recovery is complete.
 
+
+## Startup and USB devices
+
+WSM may restart macOS when switching modes. The manager checks guest and stream status while waiting. A running QEMU process does not confirm a usable session. Avoid starting another instance.
+
+If **USB permissions** appears, identify the device before passing it through. Linux may depend on the Apple Bluetooth controller 05ac:828d. The manager neither installs udev rules nor disconnects peripherals automatically.
 
 Cold starts check the running kernel for Reims vGPU (Linux 7.2 or newer) and compare MemAvailable with configured guest RAM. On restart, RAM is checked after shutdown. The VM stays off if insufficient memory is available.
 
@@ -99,6 +107,10 @@ If a newly announced release is not displayed immediately, compare the installed
 ### Resource changes and VM restart
 
 The WSM service must respond to read and save resources, but macOS itself does not have to be running. When the service is offline, use **Open WSM service** in Settings. It opens the original library and respects WSM’s existing automatic-start setting. Save changes while the VM is stopped, or save them while running and shut down/start again. CPU and RAM are not hot-plugged by this manager.
+
+**Settings partially applied** means WSM accepted the CPU and RAM settings and the latest read shows those resources with a different resolution. **Settings unconfirmed** means the manager could not verify the full save. Compare the previous and requested values with the last read from WSM. Unavailable fields are marked **Unconfirmed**. These are stored settings. The running session and visible picture may differ.
+
+Select **Reload from WSM** or close the warning and use **Reload saved settings**. Reloading only reads settings. Editing stays disabled until the read succeeds. Review all three values, select **Save changes** and confirm any manual correction. The manager does not automatically revert resources or restart macOS. Avoid simultaneous edits from other clients. WSM stores resources and display separately and another client can write between a read and a save.
 
 In Overview, **Restart…** opens a boot-mode selector (window, fullscreen or apps). Save work and close shared files first. The manager disconnects its own Mac mount without forcing it, asks WSM to shut down the guest normally (keeping the service running), verifies the old VM has stopped and starts the chosen mode. It checks the new VM PID and WSM mode; guest applications may still be loading. If shutdown cannot be verified or the mount is busy, the new boot is not requested. Automatic read-only file connection, if enabled, may reconnect after boot.
 
@@ -218,6 +230,8 @@ bash instalar.sh revertir
 
 This legacy command restores the launcher that existed immediately before the manual bootstrap if present and archives this manager directory under ~/.local/share. It is not the normal integrated rollback. It does not roll back guest changes. Restore any removed shortcuts first.
 
+If another application edits the launcher during activation, the operation may stop. Keep the indicated files, including hidden `.wsm-launcher-*` files. Check the launcher target in `applications` and both version directories before retrying. Keep temporary files and older versions until the conflict is resolved. The file system must support Linux atomic exchange and rename without replacement.
+
 ## Local checks
 
 ```bash
@@ -280,8 +294,14 @@ An ellipsis in Overview indicates a pending request. A check mark appears on App
 
 Overview distinguishes the detected active machine (`runtime/reims-ctl/vms/wsm-default`), its `disk.qcow2` and the separate backup directory. Restore retains the selected backup and keeps the previous active VM in an `Anterior-date-time` recovery folder; verify it before relying on it. The progress card shows the operation, current phase, progress bar and separate time fields. Elapsed time covers the whole operation; only SHA-256, conversion and comparison expose measured phase progress/estimated remaining time. Sparse copy and checks remain indeterminate (No estimate); the observed destination QCOW2 allocation is shown during copying. A zero-saving compaction is valid and retains the original; the result also shows the temporary image allocation.
 
-If integrated app windows become blank or clipped after changing resolution within macOS, return to the last working desktop resolution, shut down macOS and WSM fully, then retry app mode. Record the guest resolution, GNOME scale and WSM revision. The [upstream window streamer](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp) crops frames using reported screen geometry; the suspected mismatch still requires reproduction. No automatic guest changes or upstream patch are included.
+### Black, blank or clipped app windows
 
-If all windows stay blank, note the current resolution. You can select 1080p in WSM and review settings before saving. Changes apply at next boot. To revert, select the previous resolution and save again.
+Open **Check windows** or the **Recovery guide** in Help or Settings. The check is read-only. The guide never saves settings or restarts WSM. A connected reporter, a global frame count, a ready guest or a working SFTP mount cannot verify the picture. Finder sizes use macOS points. WSM window scaling and GNOME display scaling are separate settings.
+
+1. Try Super and drag inside a window. Compare Finder and Calculator. Save work and finish transfers before switching modes, which may restart macOS. Compare the windowed desktop at the same GNOME scale. **Avoid the X on the GPU desktop**. It may cut VM power. Shut down from macOS or the manager.
+2. Record both the saved setting and the actual macOS display size. Keep 1920×1080 if it works. To try it, select 1080p in Settings, review CPU and memory too, then explicitly save. Shut down macOS and WSM fully and gracefully before testing apps mode again. To revert, save the previous setting and repeat the shutdown.
+3. After booting with the setting and testing the picture, clicks and dragging in apps mode, choose **Confirm picture**. The manager remembers your confirmation for this installation only. A setting read from WSM may still be pending. Saving preferences after reverting to 2.9.9 can erase this reminder.
+
+The [WSM crop](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp) depends on reported screen geometry and framebuffer dimensions. The physical cause is still under investigation. External launchers and direct WSM commands bypass manager locks. Avoid them during maintenance or pending recovery. Keep host Bluetooth controllers used by Linux (HCI) attached to Linux.
 
 Copy full paths in Overview and Backups. The selected backup folder button opens that backup. Backup directory opens the parent folder.

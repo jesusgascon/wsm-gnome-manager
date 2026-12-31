@@ -104,3 +104,29 @@ El [port Linux](https://github.com/kekurttel/WSM/tree/linux-port) documenta zona
 ## 31/12/2026 · fix/active-location-rows
 
 Resumen y Copias usan filas Adw.ActionRow para las tres rutas. Subtítulo de una línea, ruta completa al pasar el puntero y copia al portapapeles. La fila del disco solo copia la ruta. La copia seleccionada tiene su propia fila y acciones. Pendiente comprobar el aspecto en Ubuntu con rutas largas y escalado 4K.
+
+## Revisión local posterior a 2.9.9
+
+En casa se observó una solicitud en ventana de 2 min 11 s con el resumen anterior aún visible. Falta identificar la fase que consumió ese tiempo. Durante el arranque se consultan en segundo plano el PID de QEMU, vm/status y stream/status. Una transmisión activa no demuestra que macOS haya iniciado sesión. Revisar la interfaz al cambiar de modo y al recibir respuestas tardías.
+
+Probar el controlador Bluetooth Apple 05ac:828d sin cederlo a la VM, la explicación de copias excluidas, la nota de X11 y el lector de ayuda en ambos idiomas. El historial local en español es un resumen en docs/cambios-es.md. Actualizarlo junto al historial en inglés. No se han cambiado permisos del equipo ni el canal estable.
+
+En casa se recuperaron Finder y Calculadora tras configurar 1920×1080, salir del escritorio completo y volver a modo apps. Las siete muestras de watching=true son posteriores. Mantener 1080p como referencia y comparar modos sin variar la escala de GNOME. Solo con autorización específica, comparar después otras resoluciones. No usar la X del escritorio GPU.
+
+Trabajo local sobre 26ab401, sin cambiar la versión ni el canal. Con el streamer de f809034 y datos sintéticos se reprodujeron recortes desviados y coordenadas de puntero erróneas al inyectar dimensiones antiguas. También se observó una solicitud incremental tras vaciar el framebuffer por DesktopSize. Falta observar esas condiciones durante un fallo físico. El gestor ofrece una consulta de solo lectura y una guía manual. Solo el usuario confirma la imagen. Se comprueba el modo al terminar la orden y se conserva la exclusión si el script supera la espera. Pendientes las pruebas en GNOME Wayland, el reinicio ordenado y la comprobación de Bluetooth sin cesión en casa y oficina.
+
+### Revisión de configuración concurrente
+
+En una API simulada se reprodujo la pérdida de otra edición entre la última lectura y la reversión. Se elimina la escritura compensatoria de CPU y RAM. El gestor bloquea la instalación entre instancias cooperantes, comprueba los valores antes de escribir y tras el guardado y distingue un resultado parcial de otro sin confirmar. El aviso muestra los valores anteriores, solicitados y leídos, permite recargar y exige confirmar la corrección manual. No hay reinicio automático.
+
+En WSM Linux-port `f809034`, `src/wsm-runtime/src/wsmd.cpp` (2357–2407) ofrece lecturas y escrituras separadas sin versión condicional. Un cliente externo aún puede escribir entre la última consulta y el POST inicial, o entre dos consultas. Sería útil que upstream ofreciera una revisión común y una transacción condicional de CPU, memoria y pantalla. Ante conflicto debería rechazar la escritura completa y devolver el estado vigente. Evitar la edición simultánea.
+
+En laboratorio se reprodujeron cambios durante la reversión del lanzador, la retirada de accesos, la edición de preferencias, el desmontaje y el mantenimiento de copias. Se revalidan los archivos y se conservan los resultados dudosos para revisión manual. Si quedan rutas `.wsm-launcher-*`, `.eliminando-*`, `.compactando-*` o `.restaurar-*`, mantenerlas y comprobar las identidades y el estado de la operación antes de intervenir. Los bloqueos del gestor no coordinan los programas externos. Pendientes las pruebas en casa y oficina con GNOME Wayland y sistemas de archivos reales.
+
+### Revisión de la primera instalación de 2.9.10
+
+Sin lanzador previo, el gestor mantiene abierto el archivo preparado hasta terminar la comprobación para evitar que se reutilice su inodo. Verifica los bytes a través del descriptor y vuelve a comprobar la identidad de la ruta y la fecha de cambio del inodo tras la lectura, antes y después de publicar con RENAME_NOREPLACE. Si no coinciden, interrumpe la instalación y muestra la ruta. Conserva el archivo para inspección. No abras el acceso hasta verificarlo. Esta comprobación no impide ediciones posteriores.
+
+## Preparación de 2.9.10
+
+Base 26ab401 y revisión 3 verificada. Se actualizan el instalador, la versión, las guías y ambos historiales. El manifiesto se publica por separado tras la CI. Pendiente comprobar la actualización y reversión en casa y oficina, el arranque en ventana y Finder en GNOME Wayland. Los prototipos gráficos para WSM Linux-port siguen fuera del gestor.

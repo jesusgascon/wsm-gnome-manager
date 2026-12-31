@@ -1,5 +1,6 @@
 """Install explicitly approved versions from the project's stable GitHub channel."""
 import contextlib
+import ctypes
 import fcntl
 import hashlib
 import io
@@ -16,7 +17,7 @@ import zipfile
 from idioma import tr
 from archivos import migrate_trust, mounts_at, trusted_host_file
 
-VERSION = '2.9.9'
+VERSION = '2.9.10'
 REPO = 'jesusgascon/wsm-gnome-manager'
 CHANNEL = 'https://raw.githubusercontent.com/' + REPO + '/main/update.json'
 ARCHIVE = 'https://codeload.github.com/' + REPO + '/zip/'
@@ -176,10 +177,13 @@ def stage_archive(raw, release, folder):
             dst.write_bytes(payload)
             dst.chmod(0o600)
 
-def safe_regular(path, maxsize=MAX_FILE):
-    st=path.lstat()
+def check_regular(st, maxsize):
     if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o022 or st.st_size>maxsize:
         raise RuntimeError(tr('La instalación local no es segura o ha cambiado.'))
+
+
+def safe_regular(path, maxsize=MAX_FILE):
+    check_regular(path.lstat(), maxsize)
     return path.read_bytes()
 
 def desktop_bytes(place):
@@ -190,6 +194,110 @@ def desktop_bytes(place):
             'Name[en]=WSM Maintenance\nComment=Gestionar macOS Tahoe, aplicaciones y copias\n'
             f'Exec=/usr/bin/python3 "{place}/gestor.py"\nIcon={place}/docs/gestor.png\n'
             'Terminal=false\nCategories=System;\nKeywords=macOS;Tahoe;WSM;\n').encode()
+
+def rename_launcher(src, dst, flags):
+    # Linux renameat2. Never fall back to a blind replace.
+    libc=ctypes.CDLL(None,use_errno=True)
+    if libc.renameat2(-100,os.fsencode(src),-100,os.fsencode(dst),flags):
+        code=ctypes.get_errno()
+        raise OSError(code,os.strerror(code))
+
+
+def matches_launcher(path, expected, identity):
+    try:
+        return os.path.samestat(path.lstat(),identity) and safe_regular(path)==expected
+    except (OSError,RuntimeError):
+        return False
+
+
+def matches_first_launcher(path, fd, target):
+    # Read the pinned file, then confirm the name still refers to this revision.
+    try:
+        before=path.lstat()
+        check_regular(before, MAX_FILE)
+        if not os.path.samestat(before,os.fstat(fd)) or os.pread(fd,len(target)+1,0)!=target:
+            return False
+        after=path.lstat()
+        return os.path.samestat(before,after) and before.st_ctime_ns==after.st_ctime_ns
+    except (OSError,RuntimeError):
+        return False
+
+
+def publish_launcher(launcher, temp, original, target):
+    """Atomically publish, keeping both names until the displaced file is verified."""
+    changed=tr('El lanzador se ha modificado. No se sobrescribe.')
+    if original is None:
+        # Keep the prepared inode alive across rename and verification, even if
+        # an editor unlinks the launcher and recreates it with identical bytes.
+        fd=os.open(temp,os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not matches_first_launcher(temp,fd,target):
+                raise RuntimeError(changed)
+            rename_launcher(temp,launcher,1)  # RENAME_NOREPLACE
+            if not matches_first_launcher(launcher,fd,target):
+                raise RuntimeError(tr('Cambio de lanzador sin confirmar. Conserva estos archivos y revísalos antes de continuar.')
+                                   +'\n'+str(launcher))
+        finally:
+            os.close(fd)
+        return
+    if target is not None:
+        prepared=temp.lstat()
+        if safe_regular(temp)!=target:
+            raise RuntimeError(changed)
+    previous=launcher.lstat()
+    if safe_regular(launcher)!=original:
+        raise RuntimeError(changed)
+    # No predecessor means removing our launcher, still retaining the displaced bytes.
+    if target is None:
+        temp=launcher.with_name('.wsm-launcher-'+os.urandom(12).hex())
+        rename_launcher(launcher,temp,1)
+    else:
+        rename_launcher(temp,launcher,2)  # RENAME_EXCHANGE
+    try:
+        ours=(not os.path.lexists(launcher) if target is None
+              else matches_launcher(launcher,target,prepared))
+        if ours and matches_launcher(temp,original,previous):
+            temp.unlink()
+            return
+        # An external editor did not take the update lock. Restore only if our
+        # own launcher is still active. Never erase an unverified second edit.
+        if ours:
+            rename_launcher(temp,launcher,1 if target is None else 2)
+            if target is None or matches_launcher(temp,target,prepared):
+                if target is not None:
+                    temp.unlink()
+                raise RuntimeError(changed)
+    except OSError:
+        pass
+    raise RuntimeError(tr('Cambio de lanzador sin confirmar. Conserva estos archivos y revísalos antes de continuar.')
+                       +'\n'+str(launcher)+'\n'+str(temp))
+
+
+def bootstrap_launcher(place, launcher, staged, revert):
+    """Manual installer. The shell holds the same lock as ManagerUpdate."""
+    current=desktop_bytes(place)
+    if safe_regular(place/'nuevo.desktop')!=current:
+        raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
+    saved=place/'antes.desktop'
+    old=safe_regular(saved) if os.path.lexists(saved) else None
+    if revert:
+        if mounts_at(Path('/proc/self/mountinfo').read_text(),Path.home()/'Mac'):
+            raise RuntimeError(tr('Desconecta primero los archivos de macOS desde el gestor.'))
+        if (old is None)!=(staged is None):
+            raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
+        if old is not None:
+            if not old or sp.run(['desktop-file-validate',saved],capture_output=True).returncode:
+                raise RuntimeError(tr('La instalación local no es segura o ha cambiado.'))
+            # A custom launcher need not belong to an older version of this manager.
+            match=re.search(rb'^Exec=/usr/bin/python3 "(.+/wsm-gtk-[0-9.]+)/gestor[.]py"$',old,re.M)
+            if match:
+                previous=Path(os.fsdecode(match[1]))
+                if (previous==place or previous.is_symlink() or not safe_regular(previous/'gestor.py')):
+                    raise RuntimeError(tr('La instalación local no es segura o ha cambiado.'))
+        publish_launcher(launcher,staged,current,old)
+    else:
+        publish_launcher(launcher,staged,old,current)
+
 
 class ManagerUpdate:
     def __init__(self, profile, current=None, home=None, data_home=None, version=VERSION):
@@ -220,6 +328,8 @@ class ManagerUpdate:
             modules.append('escritorio.py')
         for name in modules:
             data=safe_regular(place/name)
+            if not data:
+                raise RuntimeError(tr('La instalación local no es segura o ha cambiado.'))
             if snapshot is not None:
                 snapshot[name]=hashlib.sha256(data).hexdigest()
         docs=place/'docs'
@@ -275,6 +385,8 @@ class ManagerUpdate:
             raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
         with tempfile.NamedTemporaryFile(dir=self.launcher.parent,prefix='.wsm-launcher-',delete=False) as f:
             temp=Path(f.name)
+            prepared=os.fstat(f.fileno())
+            publishing=False
             try:
                 f.write(target)
                 f.flush()
@@ -289,9 +401,11 @@ class ManagerUpdate:
                         raise RuntimeError(tr('La versión ya instalada no coincide con el paquete verificado.'))
                 if self.current_launcher()!=original:
                     raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
-                os.replace(temp,self.launcher)
+                publishing=True
+                publish_launcher(self.launcher,temp,original,target)
             finally:
-                temp.unlink(missing_ok=True)
+                if not publishing and matches_launcher(temp,target,prepared):
+                    temp.unlink()
 
     def rollback(self,version):
         if version_key(version)<(2,4,0) or version_key(version)>=version_key(self.version):

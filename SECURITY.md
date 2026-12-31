@@ -16,6 +16,8 @@ Offline disk compaction (2.9.0) requires trusted complete backups, a local suppo
 
 For security reports use GitHub's private vulnerability reporting if available. Otherwise open a minimal issue asking for private contact, without exploit details. Never post raw logs, credentials, desktop files, VM data, hostnames or account information. Do not attach `equipo.json`, `known_hosts`, SSH keys or private mount-state files. Redact personal paths, UUIDs, hostnames and unrelated windows in screenshots.
 
+Desktop preferences store favorites, notification and update-check settings, the resource profile and the last user-confirmed display size per WSM installation. The assistant does not accept replacement SSH keys, grant permissions or remove competing mounts. Native notifications carry only generic operation status.
+
 ## Español
 
 El gestor ejecuta los scripts y binarios de WSM con tu cuenta de usuario. Usa una instalación de confianza y una única sesión local. Mantén el servicio del puerto `17421` limitado al equipo y evita ejecutar varias instancias. La primera conexión SSH guarda la clave del servidor. Si cambia, verifica la identidad de la máquina antes de continuar.
@@ -32,6 +34,4 @@ La compactación sin conexión (2.9.0) exige una copia completa de confianza, un
 
 Para comunicar una vulnerabilidad, usa el canal privado de GitHub si está disponible. Si no lo está, abre una incidencia para solicitar contacto privado sin describir el fallo. Evita publicar registros completos, credenciales, lanzadores, datos de la máquina virtual, nombres de equipo o datos de cuentas. No adjuntes `equipo.json`, `known_hosts`, claves SSH ni archivos privados del estado de montaje. Oculta rutas, UUID, nombres de equipo y ventanas ajenas en las capturas.
 
-Desktop preferences store favorites, notification and update-check settings, and the saved resource profile per WSM installation. The assistant does not accept replacement SSH keys, grant permissions or remove competing mounts. Native notifications carry only generic operation status.
-
-Las preferencias de escritorio guardan favoritas, ajustes de notificaciones y comprobación de versiones, y el perfil de recursos por instalación WSM. El asistente no acepta claves SSH sustituidas, concede permisos ni elimina montajes ajenos. Los avisos nativos solo contienen el estado genérico de la operación.
+Las preferencias de escritorio guardan favoritas, ajustes de notificaciones y comprobación de versiones, el perfil de recursos y la última resolución confirmada por el usuario por instalación WSM. El asistente no acepta claves SSH sustituidas, concede permisos ni elimina montajes ajenos. Los avisos nativos solo contienen el estado genérico de la operación.

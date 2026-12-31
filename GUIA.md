@@ -6,13 +6,15 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.9, proyecto experimental.** El gestor conserva la copia seleccionada, muestra el progreso de la verificación final y bloquea el arranque si queda una restauración pendiente.
+**Versión 2.9.10, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
-## Arranque y dispositivos USB
+## Cambios en 2.9.10
 
-### Cambios en 2.9.9
+Si WSM solo guarda parte de los ajustes, revisa los valores anteriores, solicitados y leídos. Pulsa **Recargar desde WSM** antes de corregirlos. El gestor conserva los recursos aceptados y pide confirmación para el siguiente cambio.
+
+## Cambios en 2.9.9
 
 Tras actualizar WSM, comprueba la compatibilidad local en Herramientas. El gestor mantiene intactos WSM y Reims.
 
@@ -22,6 +24,12 @@ Tras actualizar WSM, comprueba la compatibilidad local en Herramientas. El gesto
 - **Apagar** continúa disponible si no se puede confirmar el estado. Comprueba los datos antes de cambiar de modo. Después de suspender el equipo, refresca los datos y comprueba el montaje. Si los permisos reales difieren de los solicitados, cierra archivos, desconecta y verifica la identidad antes de volver a montar.
 - En **Copias**, introduce el nombre antes de pulsar **Crear**. La selección queda inactiva mientras se comprueba su identidad. El porcentaje y el tiempo restante corresponden a la fase actual. El tiempo transcurrido corresponde a toda la operación. Espera al mensaje final. Si aparece una operación pendiente, conserva las rutas indicadas, evita también el arranque desde WSM o sus accesos directos y consulta la sección de recuperación.
 
+
+## Arranque y dispositivos USB
+
+Al cambiar de modo, WSM puede reiniciar macOS. El gestor consulta el estado de la máquina y la transmisión mientras espera. Que QEMU esté activo no confirma que la sesión esté lista. Si tarda, no inicies una segunda instancia.
+
+Si aparece **Permisos USB**, identifica el dispositivo antes de cederlo. El controlador Bluetooth de Apple 05ac:828d puede estar en uso en Linux. El gestor no instala reglas udev ni desconecta periféricos por su cuenta.
 
 Antes de arrancar, el gestor comprueba el kernel activo para Reims vGPU (Linux 7.2 o posterior) y compara MemAvailable con la RAM configurada. Si falta RAM, cierra aplicaciones y vuelve a intentarlo. En un reinicio se comprueba la memoria después de parar la máquina. Si falta memoria, quedará apagada.
 
@@ -91,13 +99,17 @@ Si una versión recién publicada no aparece, compara la instalada con [el manif
 
 El servicio de WSM debe responder para leer y guardar los recursos, pero macOS puede estar apagado. Si el servicio está desconectado, pulsa **Abrir servicio WSM** en Configuración. Se abre la biblioteca original y se respeta el ajuste de inicio automático de WSM. Guarda los cambios con macOS detenido o, si está en marcha, guárdalos y apaga/arranca de nuevo. El gestor no cambia CPU y RAM en caliente.
 
+**Configuración aplicada parcialmente** indica que WSM aceptó la CPU y la RAM y que la última lectura muestra esos recursos con otra resolución. Si falta confirmación, verás **Configuración sin confirmar**. Compara los valores anteriores, los solicitados y la última lectura de WSM. Cada campo que no se pudo leer se marca como **Sin confirmar**. La lectura refleja ajustes guardados. La imagen y los recursos de la sesión en marcha pueden ser distintos.
+
+Pulsa **Recargar desde WSM** o cierra el aviso y usa **Leer ajustes guardados**. La recarga solo consulta los ajustes. Si no responde el servicio, se bloquea la edición hasta que puedas leerlos de nuevo. Para corregirlos, revisa los tres valores, pulsa **Guardar cambios** y confirma. El gestor no deshace los recursos ni reinicia macOS automáticamente. Evita editar desde otro cliente a la vez. WSM guarda los recursos y la pantalla por separado y otro cliente puede escribir entre la lectura y el guardado.
+
 En Resumen, **Reiniciar…** permite elegir el siguiente arranque: ventana, pantalla completa o modo apps. Guarda el trabajo y cierra los archivos compartidos. El gestor desmonta su propio montaje Mac sin forzarlo, solicita el apagado normal a WSM (manteniendo el servicio), verifica que la VM anterior se ha detenido y arranca el modo seleccionado. Comprueba el nuevo PID y el modo de WSM; las aplicaciones pueden seguir cargándose. Si no puede confirmar el apagado o el montaje está ocupado, no solicita otro arranque. La conexión automática de solo lectura, si estaba activada, puede reconectar tras el arranque.
 
 **Prueba de notificaciones:** activa el interruptor y pulsa **Enviar prueba** en Configuración → Experiencia de escritorio. Comprueba el centro de notificaciones y el modo No molestar de GNOME. No modifica la máquina ni las copias.
 
 ### Ayuda, teclado y Acerca de
 
-En **Ayuda** puedes consultar la guía local, los permisos de archivos compartidos, el asistente, el diagnóstico, el historial y los enlaces a GitHub. **Acerca de** muestra la versión instalada, la licencia MIT y los créditos. La documentación local se abre con el visor predeterminado; no requiere que macOS esté encendido.
+En **Ayuda** puedes consultar la guía local, los permisos de archivos compartidos, el asistente, el diagnóstico, el historial y los enlaces a GitHub. **Acerca de** muestra la versión instalada, la licencia MIT y los créditos. El lector integrado muestra texto local sin ejecutar HTML ni abrir enlaces automáticamente. Funciona con macOS apagado.
 
 En **Ayuda → Teclado y atajos** se explica el aviso «Permitir inhibir los atajos» de Reims-vGPU en GNOME/Wayland. Permite si quieres enviar a macOS los atajos reservados del escritorio mientras su ventana tenga el foco. **Super+Esc** restaura los atajos de GNOME. El [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port#everyday-use) documenta **Ctrl+Alt+G** para liberar o recuperar el teclado; Super equivale a Comando en escritorio completo y Ctrl en modo apps. Si Reims-vGPU aparece en Ajustes de Ubuntu → Aplicaciones, revisa el permiso por aplicación. El gestor no lo modifica. GNOME puede repetir la pregunta si no identifica el lanzador de la ventana.
 
@@ -280,6 +292,8 @@ Para consultar sin modificar el montaje: `findmnt --mountpoint "$HOME/Mac"`. No 
 
 Utiliza la reversión visual de la sección Actualizaciones. Si no arranca el gestor tras la instalación manual inicial, desconecta los archivos de macOS gestionados por esta versión, cierra el gestor y ejecuta `bash instalar.sh revertir` desde el ZIP de instalación. Este comando de recuperación restaura el lanzador previo a esa instalación y archiva su carpeta. La máquina y sus datos no se revierten.
 
+Si otra aplicación edita el lanzador durante el cambio, la operación puede interrumpirse. Conserva los archivos indicados, incluidos los ocultos `.wsm-launcher-*`, y comprueba el destino del acceso en `applications` y la carpeta de cada versión antes de reintentar. No borres versiones ni temporales para forzar la reversión. Se necesita un sistema de archivos compatible con las operaciones de intercambio y renombrado sin reemplazo de Linux.
+
 Evita publicar registros completos, perfiles, rutas personales o capturas de otras ventanas. Consulta [Seguridad](SECURITY.md).
 
 
@@ -328,10 +342,14 @@ solo en ese modo y restaurar el fondo al volver al escritorio, teniendo en
 cuenta fondos dinámicos y Spaces. No se modifica la base de datos de fondos
 ni se parchea ni recompila WSM desde este gestor.
 
-### Incidencia pendiente: resolución y modo apps
+### Ventanas negras, blancas o recortadas en modo apps
 
-Si después de cambiar la resolución dentro de macOS las ventanas individuales aparecen blancas o recortadas, vuelve a la última resolución que funcionaba en el modo escritorio, apaga macOS y el servicio WSM completamente y prueba modo apps. Si es posible, prueba también el comando upstream `scripts/mac.sh apps` desde la instalación detectada para separar nuestro gestor del motor de ventanas. No cambies la configuración automáticamente ni fuerces el apagado. El [window streamer de WSM](https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp) combina dimensiones del framebuffer y de NSScreen para recortar las ventanas; una desincronización de geometría es una hipótesis pendiente de reproducir. Anota resolución anterior/nueva, escalado GNOME, revisión del upstream y resultado tras apagado completo.
+En **Ayuda** y **Configuración** puedes usar **Comprobar ventanas** y la **Guía de recuperación**. La consulta es de solo lectura y la guía no guarda ajustes ni reinicia. Un observador conectado, los fotogramas acumulados y el estado de macOS no acreditan una imagen utilizable. Las dimensiones de Finder están en puntos. La escala de ventanas de WSM es independiente de la de GNOME. Un montaje SFTP correcto tampoco verifica Finder.
 
-Si todas las ventanas siguen en blanco, anota la resolución actual. Puedes seleccionar 1080p en WSM y revisar los ajustes antes de guardar. Se aplicarán al siguiente arranque. Para volver, selecciona la resolución anterior y guarda de nuevo.
+1. Prueba Super y arrastre desde el interior. Compara Finder y Calculadora. Guarda el trabajo y termina las transferencias antes de cambiar de modo, pues puede reiniciarse macOS. Compara con el escritorio en ventana manteniendo la misma escala de GNOME. **Evita la X del escritorio GPU**. Puede cortar la alimentación de la máquina. Apaga desde macOS o el gestor.
+2. Anota el ajuste de WSM y la resolución efectiva en macOS. Si ya funciona a 1920×1080, conserva ese ajuste. Para probarlo, pulsa **Seleccionar 1080p** en Configuración. Revisa también CPU y memoria. Solo **Guardar cambios** envía los ajustes. Apaga por completo macOS y WSM de forma ordenada antes de volver al modo apps. Para revertir, guarda el ajuste anterior y repite el apagado.
+3. Tras arrancar con ese ajuste y verificar imagen, clics y arrastre en modo apps, pulsa **Confirmar imagen**. El gestor recuerda tu confirmación por instalación. La resolución leída de WSM puede estar pendiente. El recordatorio no controla WSM y puede perderse si vuelves a guardar preferencias con 2.9.9.
+
+El [recorte de WSM](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp) depende de la geometría comunicada por el invitado y del framebuffer. Falta aislar la causa del fallo físico. Los accesos externos y las órdenes directas de WSM evitan los bloqueos del gestor. No los uses durante el mantenimiento ni con una restauración pendiente. Si Linux usa el Bluetooth como controlador HCI, evita cederlo a la máquina.
 
 En Resumen y Copias puedes copiar las rutas completas. El botón de carpeta de la copia seleccionada abre solo esa copia. El de Directorio de copias abre la carpeta general.

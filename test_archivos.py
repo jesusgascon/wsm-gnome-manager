@@ -216,6 +216,42 @@ class ReverseFiles(unittest.TestCase):
         self.assertTrue((self.m.state/'mount.json').is_file())
         self.assertEqual(self.m.status()['kind'],'owned')
 
+    def test_disconnect_keeps_external_state_changes(self):
+        for changed in ('marker', 'pin', 'new_pin'):
+            with self.subTest(changed=changed):
+                self.mark()
+                path = self.m.state/'mount.json'
+                pin = self.m.state/(TOKEN+'.hosts')
+                pin.unlink(missing_ok=True)
+                if changed != 'new_pin':
+                    pin.write_text('old')
+                def unmount(*args, **kwargs):
+                    self.mounts.clear()
+                    if changed == 'marker':
+                        # Same contents and token, different inode.
+                        self.m.write('mount.json', self.m.read('mount.json'))
+                    else:
+                        pin.write_text('external')
+                    return SimpleNamespace(returncode=0)
+                self.m.call = unmount
+                with self.assertRaises(RuntimeError):
+                    self.m.disconnect()
+                self.assertTrue(path.exists())
+                self.assertEqual(pin.read_text(), 'old' if changed == 'marker' else 'external')
+
+    def test_busy_retry_stops_when_marker_changes(self):
+        self.mark()
+        def reply(cmd,*args,**kwargs):
+            self.commands.append(cmd)
+            return SimpleNamespace(returncode=1,stderr='Device or resource busy')
+        self.m.call = reply
+        def replace(_):
+            self.m.write('mount.json', dict(self.m.read('mount.json'), folders=['Music']))
+        with patch('archivos.time.sleep',side_effect=replace), self.assertRaises(RuntimeError):
+            self.m.disconnect()
+        self.assertEqual(len(self.commands),1)
+        self.assertEqual(self.m.read('mount.json')['folders'], ['Music'])
+
     def test_busy_retry_succeeds(self):
         self.mark()
         pin=self.m.state/(TOKEN+'.hosts')

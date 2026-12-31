@@ -1,0 +1,43 @@
+# Historial de cambios
+
+Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
+
+## 2.9.10 · Arranque, diagnóstico de ventanas y ajustes
+
+- Consulta el estado del arranque. Si el proceso sigue activo al agotarse la espera, el gestor evita que se duplique la operación.
+- Comprueba las ventanas y recuerda la resolución que hayas confirmado. La guía ofrece pasos manuales si una aplicación aparece en negro o recortada. El fallo gráfico de WSM puede repetirse.
+- Consulta si Linux usa el Bluetooth y por qué algunas copias quedan excluidas. Se mejora la ayuda local y la traducción del diagnóstico.
+- Si WSM guarda solo parte de los cambios, compara los valores y recarga antes de corregirlos. El gestor ya no revierte la CPU y la memoria automáticamente.
+- Se comprueba la identidad del lanzador al instalar y se protegen las ediciones durante la actualización y la reversión. Se refuerzan las comprobaciones de preferencias, montajes y copias.
+
+## 2.9.9 · Interfaz y compatibilidad
+- La navegación y los diálogos se adaptan a ventanas pequeñas y texto grande. Los ajustes de CPU y memoria aparecen al principio.
+- El gestor distingue pausas, transiciones y estados sin confirmar. Herramientas permite consultar la compatibilidad con WSM.
+- El catálogo filtra las tarjetas existentes y aísla los accesos dañados.
+- La selección de copias se comprueba en segundo plano. Se refuerzan la identidad SSH, los permisos de montaje y el bloqueo de actualizaciones.
+
+## 2.9.8 · Discos y copias
+- Se comprueba el disco compactado antes de intercambiarlo y se conserva el original en caso de duda.
+- Se reconocen las licencias OVMF y se avisa de las copias incompletas.
+- Se mejoran los favoritos, el cierre con ajustes pendientes y la reversión del gestor.
+
+## 2.9.7 · Restauración
+El gestor comprueba los discos en uso y la integridad de la copia antes del intercambio. Si queda una restauración pendiente, bloquea el arranque y permite consultar el diagnóstico.
+
+## 2.9.6 · Arranque y USB
+Se comprueban el kernel y la memoria disponible. Configuración permite consultar y asignar dispositivos USB mediante WSM.
+
+## 2.9.0 a 2.9.5 · Mantenimiento
+Se incorporan la compactación, la ayuda local mejorada, las ubicaciones de la máquina y las copias, y el progreso por fases.
+
+## 2.8.0 a 2.8.2 · Escritorio
+Se mejoran los filtros, el reinicio de macOS, las notificaciones y el acceso a la ayuda y las actualizaciones.
+
+## 2.5.0 a 2.5.3 · Actualizaciones y copias
+Se integran las actualizaciones y la reversión del gestor, la eliminación protegida y la compatibilidad con copias anteriores.
+
+## 2.4.0 a 2.4.3 · Archivos compartidos
+Se añade el acceso en ambas direcciones, con ayuda de permisos y avisos cuando el volumen está ocupado.
+
+## 2.2.3 a 2.3.1 · Primeras versiones públicas
+Se incorporan la compartición de archivos y la detección de instalaciones en distintas ubicaciones.
