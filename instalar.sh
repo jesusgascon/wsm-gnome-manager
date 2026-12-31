@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 d="${XDG_DATA_HOME:-$HOME/.local/share}"
-p="$HOME/.local/share/wsm-gtk-2.9.9"
+p="$HOME/.local/share/wsm-gtk-2.9.10"
 b="$d/applications/wsm-mantenimiento-local.desktop"
 if [[ ${1:-} == reactivar ]]; then
  /usr/bin/python3 -B - "$p" <<'PYCODE'
@@ -26,27 +26,37 @@ exec {fd}<>"$lock"
 mode=$(stat -Lc '%a' "/proc/$$/fd/$fd")
 if (( 8#$mode & 022 )); then echo 'Revisa el bloqueo de actualización.'; exit 1; fi
 flock -n "$fd" || { echo 'Ya hay una actualización en curso.'; exit 1; }
+activate_launcher() {
+ /usr/bin/python3 -B - "$p" "$b" "$1" "$2" <<'PYCODE'
+import sys
+from pathlib import Path
+from actualizaciones import bootstrap_launcher
+try:
+    bootstrap_launcher(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]) if sys.argv[3] else None,
+                       sys.argv[4]=='revertir')
+except (OSError,RuntimeError) as exc:
+    sys.exit(str(exc))
+PYCODE
+}
 if [[ ${1:-} == revertir ]]; then
  /usr/bin/python3 -B -c 'from archivos import mounts_at; from pathlib import Path; import sys; sys.exit(bool(mounts_at(Path("/proc/self/mountinfo").read_text(),Path.home()/"Mac")))' || { echo 'Desconecta los archivos de macOS desde el gestor antes de revertir.'; exit 1; }
- [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.9.9'; exit 1; }
+ [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.9.10'; exit 1; }
  [[ ! -L "$p" && ! -L "$p/nuevo.desktop" && ! -L "$p/antes.desktop" && ! -L "$b" && -f "$b" &&
     ( ! -e "$p/antes.desktop" || -f "$p/antes.desktop" ) ]] || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
  cmp -s "$b" "$p/nuevo.desktop" || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
  if [[ -f "$p/antes.desktop" ]]; then
   tmp=$(mktemp "$d/applications/.wsm-launcher-XXXXXXXX")
-  trap 'rm -f -- "$tmp"' EXIT
   cp -p "$p/antes.desktop" "$tmp"
-  mv -T "$tmp" "$b"
-  trap - EXIT
  else
-  rm -- "$b"
+  tmp=''
  fi
+ activate_launcher "$tmp" revertir
  mv "$p" "$p.anterior-$(date +%s)"
- echo 'Revertida la instalación 2.9.9'
+ echo 'Revertida la instalación 2.9.10'
  exit
 fi
 if [[ -f "$p/nuevo.desktop" ]] && cmp -s "$b" "$p/nuevo.desktop"; then
- echo 'El gestor 2.9.9 ya está instalado'
+ echo 'El gestor 2.9.10 ya está instalado'
  exit
 fi
 [[ ! -e "$p" && ! -L "$p" && ! -L "$b" ]] || { echo "Comprueba las rutas existentes $p y $b"; exit 1; }
@@ -91,8 +101,7 @@ else
  [[ ! -e "$b" ]] || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
 fi
 mv -T "$tmp" "$p"
-trap 'rm -f -- "$next"' EXIT
-mv -T "$next" "$b"
 trap - EXIT
+activate_launcher "$next" instalar
 /usr/bin/python3 -B -c 'from gestor import DesktopAppInfo;import sys; assert DesktopAppInfo.new_from_filename(sys.argv[1])' "$b"
 echo "Instalado en $p"

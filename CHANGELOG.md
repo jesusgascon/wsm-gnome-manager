@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.10 · Startup, window diagnostics and settings
+
+- Show startup observations and keep overlapping launches blocked if the script outlives the wait.
+- Add read-only graphics checks, manual recovery guidance and a user-confirmed display size. Blank or cropped app windows can still occur in WSM.
+- Explain Linux Bluetooth usage and unavailable backups. Improve local help and Spanish diagnostic messages.
+- Report partially saved settings and require a reload before correction. Avoid automatic CPU and RAM rollback.
+- Check launcher identity during installation and preserve conflicting edits during updates and rollback. Strengthen checks on preferences, mounts and backup operations.
+
 ## 2.9.9 · Adaptive GNOME interface and WSM compatibility
 
 - Adapt navigation and secondary dialogs to small screens and larger text. Keep recovery paths and dialog actions accessible. Group resource controls first.

@@ -25,10 +25,41 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.prefs.load()['favorites'],[])
         self.assertEqual(self.prefs.path.stat().st_mode & 0o777,0o600)
 
+    def test_only_confirmed_resolution_is_kept_for_this_profile(self):
+        for value in (None, {}, False, '1920x1080\n', 'preview', '1x2'):
+            self.assertIsNone(normalize(dict(working_resolution=value))['working_resolution'])
+        self.prefs.save(dict(working_resolution='1920x1080'))
+        self.assertEqual(self.prefs.toggle('finder')['working_resolution'],'1920x1080')
+        other = DesktopPreferences(dict(self.profile,uuid='elsewhere'),self.directory)
+        self.assertIsNone(other.load()['working_resolution'])
+
     def test_preferences_preserve_notifications(self):
         self.prefs.save(dict(favorites=['one'],notifications=False))
         self.assertFalse(self.prefs.toggle('two')['notifications'])
         self.assertEqual(self.prefs.load()['favorites'],['one','two'])
+
+    def test_merge_unrelated_preferences_and_refuse_same_field_conflict(self):
+        other = DesktopPreferences(self.profile, self.directory)
+        original = self.prefs.load()
+        other.toggle('extern')
+        other.save(dict(update_interval=1440))
+        self.prefs.save(dict(working_resolution='1920x1080'), expected=original)
+        with self.assertRaises(RuntimeError):
+            self.prefs.save(dict(update_interval=30), expected=original)
+        self.assertEqual(other.load(), dict(original, favorites=['extern'], update_interval=1440,
+                                            working_resolution='1920x1080'))
+
+    def test_preferences_detect_writer_during_flush(self):
+        self.prefs.toggle('first')
+        other = DesktopPreferences(self.profile, self.directory)
+        def edit(_):
+            with self.assertRaises(RuntimeError):
+                other.toggle('locked')
+            other.path.write_text('{"favorites":["external"]}')
+        with patch('escritorio.os.fsync', side_effect=edit), self.assertRaises(RuntimeError):
+            self.prefs.toggle('second')
+        self.assertEqual(self.prefs.load()['favorites'], ['external'])
+        self.assertEqual(list(self.directory.iterdir()), [self.prefs.path])
 
     def test_update_interval_defaults_validation_and_persistence(self):
         self.assertEqual(self.prefs.load()['update_interval'],60)

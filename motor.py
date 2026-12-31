@@ -1,3 +1,4 @@
+import http.client
 import ctypes
 import idioma
 from idioma import tr
@@ -92,7 +93,7 @@ def local_http():
 def api(key, body=None, *, timeout=None):
     req = web.Request('http://127.0.0.1:17421/api/' + key, data=None if body is None else body.encode())
     try:
-        with local_http().open(req, timeout=timeout if timeout is not None else (125 if body else 2)) as r:
+        with local_http().open(req, timeout=timeout if timeout is not None else (125 if body is not None else 2)) as r:
             raw = r.read(2**21 + 1)
             if len(raw) > 2**21:
                 raise ValueError
@@ -100,7 +101,7 @@ def api(key, body=None, *, timeout=None):
     except urllib.error.HTTPError as e:
         e.close()
         raise RuntimeError(tr('WSM rechazó la solicitud (HTTP {code}). Comprueba el estado del servicio y su versión.').format(code=e.code)) from e
-    except (ValueError, RecursionError) as e:
+    except (ValueError, RecursionError, http.client.HTTPException) as e:
         raise RuntimeError(tr('Respuesta de WSM incompatible.')) from e
 
 
@@ -222,34 +223,92 @@ def resource_settings():
         raise RuntimeError(tr('Respuesta de WSM incompatible.'))
     return resources, display['resolution']
 
-def configure(cpu, ram, display):
+class ConfigurationIncomplete(RuntimeError):
+    """Snapshot for a manual decision. None means a field was unverifiable."""
+    def __init__(self, previous, requested, current, resources_saved):
+        self.previous, self.requested, self.current = previous, requested, current
+        self.resources_saved = resources_saved
+        self.partial = (resources_saved and current[:2] == requested[:2]
+                        and current[2] is not None and current[2] != requested[2])
+        super().__init__(tr('Configuración aplicada parcialmente') if self.partial
+                         else tr('Configuración sin confirmar'))
+
+
+def _configuration_snapshot():
+    # Independent GETs, never a transactional snapshot or permission to write.
+    try:
+        check()
+    except (OSError, ValueError, RuntimeError, sp.SubprocessError):
+        return None, None, None
+
+    def read(path):
+        try:
+            return api(path)
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    screen = read('settings/display')
+    values = read('settings/resources')
+    def positive(key):
+        value = values.get(key) if valid_reply(values) else None
+        return value if type(value) is int and value > 0 else None
+    return (positive('cpus'), positive('memory_mib'),
+            screen['resolution'] if valid_display(screen) else None)
+
+
+def configure(cpu, ram, display, *, expected=None):
+    # Serialize cooperating instances from the first snapshot through readback.
+    with contextlib.ExitStack() as locks:
+        lock_directory(locks, root, fcntl.LOCK_EX)
+        return _configure(cpu, ram, display, expected)
+
+
+def _configure(cpu, ram, display, expected):
     old, old_display = resource_settings()
+    previous = old['cpus'], old['memory_mib']
+    requested = cpu, ram
+    conflict = tr('Los ajustes de WSM han cambiado. Lee los ajustes guardados antes de continuar.')
+    if expected is not None and (*previous, old_display) != expected:
+        raise RuntimeError(conflict)
     if (type(cpu) is not int or type(ram) is not int or not isinstance(display,str)
             or not 2 <= cpu <= old['max_cpus'] or not 4096 <= ram <= old['max_mib']
             or ram % 256):
         raise ValueError(tr('Supera el límite de este equipo.'))
+
     def post(path, value):
         response = api(path,value)
         if not isinstance(response,dict) or response.get('ok') is not True:
             raise RuntimeError(tr('WSM no confirmó el cambio.'))
-    changed_resources = (cpu,ram) != (old['cpus'],old['memory_mib'])
+
+    changed_resources = requested != previous
     changed_display = display != old_display
     if changed_resources:
-        post('settings/resources',f'{cpu} {ram}')
+        # The display GET can take seconds. Recheck before writing CPU and RAM.
+        current = api('settings/resources')
+        if not valid_resources(current) or (current['cpus'],current['memory_mib']) != previous:
+            raise RuntimeError(conflict)
+
+    before, wanted = (*previous, old_display), (*requested, display)
+    resources_saved = False
     try:
-        if changed_display:
-            post('settings/display',display)
-    except Exception as original:
-        # Keep the existing rollback behavior, but report an unconfirmed rollback.
         if changed_resources:
-            try:
-                post('settings/resources',f"{old['cpus']} {old['memory_mib']}")
-            except Exception:
-                raise RuntimeError(tr('No se pudo confirmar la reversión de los recursos. Lee los ajustes guardados.')) from original
-        raise
-    saved, saved_display = resource_settings()
-    if (saved['cpus'],saved['memory_mib'],saved_display) != (cpu,ram,display):
-        raise RuntimeError(tr('No se pudo confirmar la configuración guardada. Lee los ajustes de nuevo.'))
+            post('settings/resources',f'{cpu} {ram}')
+            resources_saved = True
+        if changed_display:
+            if changed_resources:
+                current, resolution = resource_settings()
+                if (current['cpus'],current['memory_mib'],resolution) != (*requested,old_display):
+                    raise RuntimeError(conflict)
+            post('settings/display',display)
+        saved, saved_display = resource_settings()
+    except (OSError, ValueError, RuntimeError, sp.SubprocessError) as original:
+        # WSM has no conditional POST. Even a fresh GET cannot make a
+        # compensating write safe against a concurrent external client.
+        raise ConfigurationIncomplete(before, wanted, _configuration_snapshot(),
+                                      resources_saved) from original
+    observed = saved['cpus'], saved['memory_mib'], saved_display
+    if observed != wanted:
+        raise ConfigurationIncomplete(before, wanted, observed, resources_saved)
     if saved['running']:
         return tr('Ajustes guardados. Apaga y vuelve a arrancar macOS para aplicar los recursos.')
     return tr('Ajustes guardados. Se aplicarán al próximo arranque de macOS.')
@@ -311,6 +370,176 @@ def check_library_launch():
         check_launch()
 
 
+def bluetooth_device(device):
+    # WSM may report this Apple controller as a generic device.
+    return (device.get('kind') == 'bluetooth' or
+            (device.get('vendor'), device.get('product')) == (0x05ac, 0x828d))
+
+
+def launch_states():
+    return {'starting': tr('Arrancando macOS…'),
+            'waiting_for_guest': tr('Esperando a macOS…'),
+            'setup_attention': tr('Revisa la configuración inicial en WSM'),
+            'paused': tr('Máquina en pausa'),
+            'stopping': tr('Apagando macOS…')}
+
+
+def optional_status(key):
+    try:
+        data = api(key, timeout=1)
+    except (OSError, RuntimeError, ValueError):
+        return {}
+    return data if valid_reply(data) else {}
+
+
+def guest_phase(data, pid):
+    if (pid and type(data.get('pid')) is int and data['pid'] == pid
+            and isinstance(data.get('state'), str)
+            and (data['state'] != 'ready' or data.get('guest_connected', True) is True)):
+        return data['state']
+    return ''
+
+
+def launch_observation():
+    """watching describes a reporter, never the contents of a frame."""
+    pid = active_pid()
+    if not pid:
+        return None, tr('QEMU aún sin confirmar')
+    data = optional_status('vm/status')
+    phase = guest_phase(data, pid)
+    watching = optional_status('stream/status').get('watching') if phase else None
+    if active_pid() != pid:
+        return None, tr('QEMU aún sin confirmar')
+    state = tr('macOS en marcha') if phase == 'ready' else launch_states().get(phase)
+    if type(watching) is bool:
+        return state, (tr('QEMU activo · Observador conectado · Imagen sin verificar') if watching else
+                       tr('QEMU activo · Esperando al observador de ventanas'))
+    return state, tr('QEMU activo · Observador sin confirmar')
+
+
+def graphics_report():
+    """Manual bounded GETs. No screenshots, titles, log output or guest commands."""
+    check()
+    pid = active_pid()
+    status = optional_status('vm/status')
+    phase = guest_phase(status, pid)
+    display = optional_status('settings/display')
+    size = display['resolution'] if valid_display(display) else tr('Resolución sin confirmar')
+    session = os.getenv('XDG_SESSION_TYPE')
+    lines = [tr('Sesión del gestor') + ' · ' + (session if session in ('wayland', 'x11') else '?'),
+             tr('Resolución guardada en WSM') + ' · ' + size]
+    if size == '1920x1080':
+        # The pinned reims-ctl can omit the default size. Only compare explicit
+        # settings, without inferring the active framebuffer from the TOML.
+        import tomllib
+        try:
+            extras = tomllib.loads(local_text(vm/'vm.toml', 256*1024)).get('extra_env')
+        except (ValueError, RecursionError):
+            extras = None
+        fallback = extras.get('REIMS_VGPU_HEADLESS_MODE') if isinstance(extras, dict) else None
+        if fallback != size and valid_display({'resolution':fallback}):
+            lines.append(tr('Tamaño de reserva distinto en la configuración de Reims') + ' · ' + fallback)
+    if not phase:
+        return '\n'.join(lines + [tr('Sin sesión de macOS confirmada para esta instalación.')])
+    mode = optional_status('settings/desktop-mode')
+    gpu, desktop = mode.get('gpu_desktop'), mode.get('enabled')
+    apps = gpu is False and desktop is False
+    label = (tr('Escritorio GPU') if gpu is True else tr('Modo apps') if apps else
+             tr('Escritorio') if gpu is False and desktop is True else tr('Modo sin confirmar'))
+    state = tr('macOS en marcha') if phase == 'ready' else launch_states().get(phase, tr('Estado de macOS sin confirmar'))
+    lines.append(state + ' · ' + label)
+    if apps:
+        scale = optional_status('settings/ui-scale').get('scale')
+        if type(scale) is int and 1 <= scale <= 1000:
+            lines.append(tr('Escala de ventanas indicada por WSM') + f' · {scale} %')
+        data = optional_status('stream/status')
+        watching = data.get('watching')
+        lines.append(tr('Observador de ventanas') + ' · ' +
+                     (tr('Conectado') if watching is True else tr('Desconectado') if watching is False else '?'))
+        if watching is True:
+            transport = data.get('transport')
+            frames = data.get('frames')
+            lines.append(tr('Transporte indicado por WSM') + ' · ' +
+                         (transport if transport in ('vnc', 'screendump') else '?'))
+            lines.append(tr('Fotogramas globales acumulados') + ' · ' +
+                         (str(frames) if type(frames) is int and 0 <= frames < 2**64 else '?'))
+            try:
+                windows = api('stream/windows', timeout=1)
+            except (OSError, RuntimeError, ValueError):
+                windows = None
+            lines.append(finder_summary(windows))
+    if active_pid() != pid:
+        return tr('El estado de macOS ha cambiado. Vuelve a intentarlo.')
+    lines.append(tr('La resolución guardada puede estar pendiente. WSM no confirma qué imagen ves ni el tamaño lógico actual de macOS.'))
+    return '\n'.join(lines)
+
+
+def finder_summary(windows):
+    unknown = tr('Geometría de Finder sin confirmar')
+    if not isinstance(windows, list):
+        return unknown
+    sizes = []
+    for item in windows:
+        if not valid_reply(item) or not isinstance(item.get('bundle'), str):
+            return unknown
+        if item['bundle'].casefold() != 'com.apple.finder':
+            continue
+        if any(type(item.get(k)) is not int for k in ('layer','missing','w','h','covered')):
+            return unknown
+        if item['layer'] != 0 or item['missing'] != 0:
+            continue
+        w, h, count = item['w'], item['h'], item['covered']
+        if not (0 < w < 100000 and 0 < h < 100000 and -1 <= count < 100000):
+            return unknown
+        sizes.append(f"{w}×{h} · " + tr('Regiones tapadas') + f" {count if count >= 0 else '?'}")
+    if not sizes:
+        return tr('WSM no indica ventanas principales de Finder en esta muestra.')
+    return tr('Finder en puntos de macOS') + f" ({len(sizes)})\n" + '\n'.join(sizes[:6]) + ('\n…' if len(sizes)>6 else '')
+
+
+def window_reported(rows, name):
+    """Desktop entries are synthetic. App windows need at least one submitted frame."""
+    return isinstance(rows, list) and any(
+        valid_reply(row) and isinstance(row.get('title'), str)
+        and row['title'].strip().casefold() == name.strip().casefold()
+        and (row.get('desktop') is True or (type(row.get('frames')) is int and row['frames'] > 0))
+        for row in rows)
+
+
+def usb_host_hci(device):
+    """Match one Linux HCI controller to the exact USB device, never just a VID/PID."""
+    bus = device['bus']
+    usb = P('/sys/bus/usb/devices')
+    controllers = P('/sys/class/bluetooth')
+    try:
+        # USB entries include interfaces (1-2:1.0) as well as devices (1-2).
+        matches = [item for item in usb.iterdir()
+                   if re.fullmatch(rf'{bus}-[0-9]+(?:\.[0-9]+)*', item.name)
+                   and int((item/'devnum').read_text()) == device['address']]
+        if len(matches) != 1:
+            return None
+        node = matches[0].resolve(strict=True)
+        def identity():
+            return (int((node/'busnum').read_text()), int((node/'devnum').read_text()),
+                    int((node/'idVendor').read_text(), 16), int((node/'idProduct').read_text(), 16))
+        expected = (bus, device['address'], device['vendor'], device['product'])
+        if identity() != expected:
+            return None
+        found = False
+        for controller in controllers.iterdir():
+            if not re.fullmatch(r'hci[0-9]+', controller.name):
+                continue
+            # A hub is also an ancestor. Only count the nearest USB device.
+            parents = controller.resolve(strict=True).parents
+            owner = next((p for p in parents if re.fullmatch(r'[0-9]+-[0-9]+(?:\.[0-9]+)*', p.name)), None)
+            if owner == node:
+                found = True
+                break
+        return found if matches[0].resolve(strict=True) == node and identity() == expected else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def usb_devices():
     check()
     try:
@@ -338,6 +567,9 @@ def usb_devices():
         if address in addresses:
             raise RuntimeError(tr('El dispositivo USB ha cambiado. Actualiza la lista.'))
         addresses.add(address)
+        d.pop('host_hci', None)  # Derived locally, never trusted from the API.
+        if bluetooth_device(d):
+            d['host_hci'] = usb_host_hci(d)
         problem = d.get('problem', '')
         # WSM may return system-wide commands. Explain the cause locally,
         # without suggesting changes to udev or disabling host services.
@@ -377,7 +609,11 @@ def restart_vm(mode, disconnect):
     if mode not in ('window', 'start', 'apps'):
         raise ValueError(tr('Modo de arranque desconocido.'))
     check()
-    check_pending_restore()
+    with boot_lock() as locks:
+        return _restart_vm(mode, disconnect, locks)
+
+
+def _restart_vm(mode, disconnect, locks):
     pidfile = vm/'qemu.pid'
     status = api('vm/status')
     pid = status.get('pid') if valid_reply(status) else None
@@ -414,19 +650,63 @@ def restart_vm(mode, disconnect):
         time.sleep(0.5)
     check()
     check_startup()
-    with backup_lock(launch=True):
-        run(root/'scripts/mac.sh', mode, timeout=600)
-    final = api('vm/status')
-    if not valid_reply(final) or type(final.get('pid')) is not int or final['pid'] <= 0 or final['pid'] == pid:
-        raise RuntimeError(tr('No se pudo confirmar el nuevo arranque. Comprueba el estado de macOS.'))
-    if final['pid'] != active_pid():
-        raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
-    display = api('settings/desktop-mode')
-    if (not valid_reply(display) or display.get('gpu_desktop') is not (mode != 'apps')
-            or (mode == 'apps' and display.get('enabled') is not False)
-            or (mode != 'apps' and (root/'runtime/config/gpu-desktop-window').exists() != (mode == 'window'))):
-        raise RuntimeError(tr('macOS ha arrancado, pero no se pudo confirmar el modo solicitado.'))
-    return tr('Nuevo arranque confirmado. macOS puede tardar unos segundos en estar listo.')
+    return boot_command(mode, locks, previous=pid)
+
+
+@contextlib.contextmanager
+def boot_lock():
+    """Serialize explicit mode changes, including shutdown, under maintenance exclusion."""
+    with contextlib.ExitStack() as locks:
+        locks.enter_context(backup_lock(launch=True, exclusive=True))
+        yield locks
+
+
+def run_boot(script, mode, locks, timeout=600):
+    # mac.sh can wait on flock -o and a second shell. Killing just the first
+    # shell on timeout leaves an orphan boot outside the maintenance lock.
+    import threading
+    proc = sp.Popen([script, mode], stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    try:
+        code = proc.wait(timeout)
+    except sp.TimeoutExpired:
+        retained = locks.pop_all()
+        def reap():
+            with retained:
+                proc.wait()
+        try:
+            threading.Thread(target=reap, daemon=False).start()
+        except RuntimeError:
+            reap()
+        raise RuntimeError(tr('WSM sigue ocupado. Se mantienen los bloqueos hasta que termine la orden. Consulta Resumen y no repitas el arranque.')) from None
+    if code:
+        raise RuntimeError(tr('WSM no completó la orden. Consulta Resumen y el diagnóstico antes de reintentar.'))
+
+
+def boot_command(mode, locks, previous=None):
+    """Called under boot_lock. Never retry a command with an ambiguous outcome."""
+    check_pending_restore()
+    try:
+        run_boot(root/'scripts/mac.sh', mode, locks)
+        final = api('vm/status')
+        pid = active_pid()
+        phase = guest_phase(final, pid) if valid_reply(final) else ''
+        if not phase or pid == previous:
+            raise RuntimeError(tr('Arranque sin confirmar. Consulta Resumen antes de volver a intentarlo.'))
+        display = api('settings/desktop-mode')
+        if (not valid_reply(display) or display.get('gpu_desktop') is not (mode != 'apps')
+                or (mode == 'apps' and display.get('enabled') is not False)
+                or (mode != 'apps' and (root/'runtime/config/gpu-desktop-window').exists() != (mode == 'window'))):
+            raise RuntimeError(tr('No se pudo confirmar el modo solicitado. Consulta Resumen antes de reintentar.'))
+        if phase != 'ready' or active_pid() != pid:
+            raise RuntimeError(tr('Sesión sin confirmar. Consulta Resumen antes de volver a arrancar.'))
+        if mode == 'apps' and (optional_status('stream/status').get('watching') is not True or active_pid() != pid):
+            raise RuntimeError(tr('Sesión sin confirmar. Consulta Resumen antes de volver a arrancar.'))
+    except (sp.TimeoutExpired, OSError) as exc:
+        raise RuntimeError(tr('Arranque sin confirmar. Consulta Resumen antes de volver a intentarlo.')) from exc
+    if mode == 'apps':
+        return tr('WSM indica modo apps. Comprueba la imagen al abrir una aplicación.')
+    return tr('WSM indica escritorio GPU. Comprueba la imagen. La preferencia de ventana se aplica al arrancar.')
+
 
 def catalog():
     # Optional fallback only. A build without the UI source must still be
@@ -639,6 +919,10 @@ def move_backups(parent, progress=no_progress):
         backup_mounts(source)
 
     with backup_lock() as fd:
+        prefs = location_settings()
+
+        previous = prefs.revision()
+        check_location()
         validate()
         identity = backup_identity(source)
         if identity[:2] != (os.fstat(fd).st_dev, os.fstat(fd).st_ino):
@@ -656,8 +940,11 @@ def move_backups(parent, progress=no_progress):
         if backup_identity(source) != identity:
             raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
         libc = ctypes.CDLL(None, use_errno=True)
-        prefs = location_settings()
-        prefs.write_json(dict(source=str(source), target=str(target), inode=identity[1]))
+        location = dict(source=str(source), target=str(target), inode=identity[1])
+        if prefs.revision() != previous:
+            raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+        prefs.write_json(location, revision=previous)
+        published = prefs.revision()
         directory = os.open(prefs.directory, os.O_DIRECTORY | os.O_RDONLY)
         try:
             os.fsync(directory)
@@ -666,7 +953,9 @@ def move_backups(parent, progress=no_progress):
         # The saved inode resolves either location after an interruption.
         # Confirm the move only after both parent directories are durable.
         with directory_fd(source.parent) as src, directory_fd(parent) as dst:
-            if not os.path.samestat(os.fstat(fd), os.stat(source.name, dir_fd=src, follow_symlinks=False)):
+            if (published is None or json.loads(local_text(prefs.path, 65536)) != location
+                    or prefs.revision() != published
+                    or not os.path.samestat(os.fstat(fd), os.stat(source.name, dir_fd=src, follow_symlinks=False))):
                 raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
             if libc.renameat2(src, os.fsencode(source.name), dst, os.fsencode(target.name), 1):
                 raise OSError(ctypes.get_errno(), tr('No se pudo mover la carpeta de copias.'))
@@ -676,6 +965,8 @@ def move_backups(parent, progress=no_progress):
                     os.fsync(dst)
                 finally:
                     os.fsync(src)
+                if prefs.revision() != published:
+                    raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
                 check_location()
             except (OSError, RuntimeError, ValueError, sp.SubprocessError) as exc:
                 raise RuntimeError(tr('Operación sin confirmar. No arranques WSM ni borres archivos. Revisa estas rutas: ')
@@ -745,7 +1036,7 @@ def dated_backup(folder):
     return bool(re.fullmatch(r'[\w .-]+-\d{8}-\d{6}', folder.name))
 
 
-def list_backups():
+def list_backups(issues=None):
     """List complete layouts, not verified contents. Report excluded entries."""
     check_location()
     if back.is_symlink():
@@ -763,16 +1054,24 @@ def list_backups():
     excluded = False
     for path in back.iterdir():
         if path.name.startswith('.'):
-            if (path.name.startswith(('.parcial-', '.pendiente-Anterior-')) or
+            if (path.name.startswith(('.parcial-', '.pendiente-Anterior-', '.eliminando-')) or
                     (path.name.startswith('.restaurar-') and not legacy_restore_remnant(path, mounts))):
                 excluded = True
+                if issues is not None:
+                    issues.append((path.name, tr('Operación pendiente o incompleta')))
             continue
         try:
+            reason = tr('Revisa la estructura de la copia')
             backup_inventory(path, mounts=mounts)
+            reason = tr('Revisa el contenido de SHA256SUMS')
             read_sums(path)
+            reason = tr('No se pudo leer el elemento')
             copies.append((path.stat().st_mtime_ns, path))
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, ValueError, RuntimeError) as exc:
             excluded = True
+            if issues is not None:
+                issues.append((path.name, tr('No se pudo leer el elemento') if isinstance(exc, OSError)
+                               else reason))
     if not os.path.samestat(current, back.lstat()):
         raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
     return [p for _, p in sorted(copies, reverse=True)], excluded
@@ -812,6 +1111,10 @@ def backup_inventory(folder, *, mounts=None):
         if not valid_type((folder/name).lstat().st_mode):
             raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
     machine_inventory(folder/'wsm-default', stored=True)
+    return identity, backup_entries(folder, identity[0])
+
+
+def backup_entries(folder, device):
     # Reject unexpected objects, links and filesystem boundaries in the tree.
     def walk_error(exc):
         raise exc
@@ -820,11 +1123,11 @@ def backup_inventory(folder, *, mounts=None):
         for name in sorted(dirs+names):
             p = P(current)/name
             st = p.lstat()
-            if (st.st_dev != identity[0] or not (stat.S_ISDIR(st.st_mode) or
+            if (st.st_dev != device or not (stat.S_ISDIR(st.st_mode) or
                     (stat.S_ISREG(st.st_mode) and st.st_nlink == 1))):
                 raise ValueError(tr('Enlaces no admitidos'))
             entries.append((str(p.relative_to(folder)), *file_identity(st)))
-    return identity, tuple(sorted(entries))
+    return tuple(sorted(entries))
 
 
 def legacy_restore_remnant(path, mounts):
@@ -892,18 +1195,20 @@ def lock_directory(stack, path, mode):
             raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
         return fd
     except BlockingIOError:
-        raise RuntimeError(tr('Hay otra operación de copias en curso.')) from None
+        raise RuntimeError(tr('Hay una operación de copias, configuración o arranque en curso.')) from None
     except OSError as exc:
         raise RuntimeError(tr('No se pudo adquirir o comprobar el bloqueo. Revisa la carpeta y sus permisos.')
                            + '\n' + str(path) + '\n' + str(exc)) from exc
 
 
 @contextlib.contextmanager
-def backup_lock(*, launch=False, create=False):
+def backup_lock(*, launch=False, create=False, exclusive=False):
     """Lock the installation first, then its backups directory if present."""
     if launch and create:
         raise ValueError('launch and create are mutually exclusive')
-    mode = fcntl.LOCK_SH if launch else fcntl.LOCK_EX
+    # Mode changes and restarts must also exclude indirect launches. Neither
+    # a shared launch nor an exclusive one should create the backup folder.
+    mode = fcntl.LOCK_SH if launch and not exclusive else fcntl.LOCK_EX
     with contextlib.ExitStack() as locks:
         installation = lock_directory(locks, root, mode)
         # Only the first backup can create this directory. A configured
@@ -940,6 +1245,32 @@ def independent_live_disks():
         require_independent(img, vm/name)
 
 
+def remove_backup_entries(fd, entries):
+    # Only remove inventoried names, even if a late writer adds a file.
+    children = {}
+    for relative, *identity in entries:
+        path = P(relative)
+        children.setdefault(path.parent, {})[path.name] = tuple(identity)
+
+    def remove(parent, relative):
+        approved = children.get(relative, {})
+        if set(os.listdir(parent)) != approved.keys():
+            raise RuntimeError(tr('No se puede garantizar un borrado seguro.'))
+        for name, expected in approved.items():
+            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            unchanged(file_identity(st), expected)
+            if stat.S_ISDIR(st.st_mode):
+                with directory_fd(name, dir_fd=parent) as child:
+                    unchanged(file_identity(os.fstat(child)), expected)
+                    remove(child, relative/name)
+                # Removing the children changes the directory's timestamps.
+                unchanged(file_identity(os.stat(name, dir_fd=parent, follow_symlinks=False))[:2], expected[:2])
+                os.rmdir(name, dir_fd=parent)
+            else:
+                os.unlink(name, dir_fd=parent)
+    remove(fd, P())
+
+
 def delete_backup(folder, expected, inventory=None):
     """Delete one explicitly selected backup only after verifying another."""
     folder = P(folder)
@@ -950,8 +1281,6 @@ def delete_backup(folder, expected, inventory=None):
         raise ValueError(tr('El volumen de copias no coincide con el volumen WSM registrado.'))
     if not dated_backup(folder):
         raise ValueError(tr('La copia debe ser una carpeta directa de backups con un nombre válido.'))
-    if not shutil.rmtree.avoids_symlink_attacks:
-        raise RuntimeError(tr('No se puede garantizar un borrado seguro.'))
     with backup_lock() as fd:
         original = check_selection(folder, inventory)
         if original[0] != expected:
@@ -988,20 +1317,26 @@ def delete_backup(folder, expected, inventory=None):
         # leaves an explicit hidden recovery directory, never another backup.
         staging = back/('.eliminando-' + secrets.token_hex(12))
         os.mkdir(staging.name, mode=0o700, dir_fd=fd)
-        isolated = staging.name + '/' + folder.name
+        isolated = staging/folder.name
         try:
-            os.rename(folder.name, isolated, src_dir_fd=fd, dst_dir_fd=fd)
-        except Exception:
-            os.rmdir(staging.name, dir_fd=fd)
-            raise
-        try:
-            st = os.stat(isolated, dir_fd=fd, follow_symlinks=False)
-            if (not stat.S_ISDIR(st.st_mode)
-                    or (st.st_dev, st.st_ino) != original[0][:2]
-                    or backup_inventory(remaining[0]) != remaining[1]):
-                raise RuntimeError(tr('Las copias han cambiado durante la verificación. No se ha eliminado nada.'))
-            backup_mounts(staging)
-            shutil.rmtree(staging.name, dir_fd=fd)
+            with directory_fd(staging.name, dir_fd=fd) as temp:
+                area = os.fstat(temp)
+                backup_mounts(staging)
+                unchanged(os.listdir(temp), [])
+                rename_directory(fd, folder.name, temp, folder.name, 1)  # RENAME_NOREPLACE
+                with directory_fd(folder.name, dir_fd=temp) as selected:
+                    backup_mounts(staging)
+                    unchanged(backup_inventory(remaining[0]), remaining[1])
+                    unchanged(backup_identity(isolated)[:2], original[0][:2])
+                    unchanged(file_identity(os.fstat(selected))[:2], original[0][:2])
+                    unchanged(backup_entries(isolated, original[0][0]), original[1])
+                    unchanged(os.listdir(temp), [folder.name])
+                    remove_backup_entries(selected, original[1])
+                unchanged(backup_identity(isolated)[:2], original[0][:2])
+                os.rmdir(folder.name, dir_fd=temp)
+                if not os.path.samestat(area, staging.lstat()):
+                    raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+                os.rmdir(staging.name, dir_fd=fd)
         except Exception as exc:
             raise RuntimeError(tr('No se pudo completar el borrado. Revisa la carpeta: ') +
                                str(staging) + '\n' + str(exc)) from exc
@@ -1108,8 +1443,8 @@ def rename_directory(src_fd, src, dst_fd, dst, flags):
 
 
 @contextlib.contextmanager
-def directory_fd(path):
-    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+def directory_fd(path, *, dir_fd=None):
+    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
     try:
         yield fd
     finally:
@@ -1554,6 +1889,12 @@ def compact_disk(expected, backup_folder, progress=no_progress, expected_backup=
                 unchanged(backup_identity(stage)[:2], stage_id[:2])
                 os.rmdir(stage.name, dir_fd=parent)
                 os.fsync(parent)
+                # An exchange and the directory syncs can take time. Keep the
+                # original if the verified backup is no longer the same.
+                check_location()
+                if equipo.device(back) != perfil['uuid'] or not os.path.samestat(os.fstat(fd), back.lstat()):
+                    raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+                check_selection(candidate, original_backup)
                 machine_inventory(vm, compact_stage=retained)
                 unchanged(compact_identity(disk), active)
                 unchanged(compact_identity(retained), previous)
@@ -1563,7 +1904,7 @@ def compact_disk(expected, backup_folder, progress=no_progress, expected_backup=
         except Exception as exc:
             if swapped:
                 raise RuntimeError(tr('Operación sin confirmar. No arranques WSM ni borres archivos. Revisa estas rutas: ')
-                                   + '\n' + '\n'.join(map(str, (disk, stage, retained, exc)))) from exc
+                                   + '\n' + '\n'.join(map(str, (disk, stage, retained, candidate, exc)))) from exc
             raise
         finally:
             if not swapped:
@@ -1609,7 +1950,7 @@ def updates():
 
 def diagnostics(text):
     clean=re.sub(r'\x1b\[[0-9;]*m','',text)
-    return re.findall(r'^\s*\[\s*([\w!-]+)\s*\]\s*(\S+)\s*([^\n]*)',clean,re.M)
+    return re.findall(r'^[ \t]*\[[ \t]*([\w!-]+)[ \t]*\][ \t]*(\S+)[ \t]*([^\n]*)',clean,re.M)
 
 def copy_label(p):
     stamp = time.strftime('%d/%m/%Y · %H:%M', time.localtime(p.stat().st_mtime))
@@ -1766,27 +2107,43 @@ def command(p):
     return ''
 
 def move_set(pairs, old, new):
+    # A launcher can be recreated or edited while GNOME updates the folder.
+    # A single no-replace rename avoids unlinking a different file after link().
+    def move(a, b, expected):
+        with directory_fd(a.parent) as source, directory_fd(b.parent) as target:
+            if file_identity(os.stat(a.name, dir_fd=source, follow_symlinks=False)) != expected:
+                raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.'))
+            rename_directory(source, a.name, target, b.name, 1)
+            moved = file_identity(os.stat(b.name, dir_fd=target, follow_symlinks=False))
+            # rename changes ctime. Keep the new ctime for rollback.
+            if moved[:4] != expected[:4]:
+                raise RuntimeError(tr('El lanzador se ha modificado. No se sobrescribe.') + ' ' + str(b))
+            return moved
+
+    planned = []
     for a, b in pairs:
-        if a.is_symlink() or not a.is_file() or a.stat().st_uid != os.getuid() or b.is_symlink() or b.exists():
+        st = a.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or os.path.lexists(b):
             raise ValueError(tr('No se puede mover el acceso sin riesgo de sobrescribir un archivo. Revisa ') + str(b))
+        planned.append((a, b, file_identity(st)))
     done = []
     try:
-        for a, b in pairs:
-            os.link(a, b, follow_symlinks=False)
-            try:
-                a.unlink()
-            except Exception:
-                b.unlink()
-                raise
-            done.append((a, b))
+        for a, b, expected in planned:
+            done.append((a, b, move(a, b, expected)))
         if old != new:
             if members() != old:
                 raise RuntimeError(tr('La carpeta ha cambiado. Vuelve a intentarlo.'))
             write_members(new)
-    except Exception:
-        for a, b in reversed(done):
-            os.link(b, a, follow_symlinks=False)
-            b.unlink()
+    except Exception as original:
+        conflicts = []
+        for a, b, identity in reversed(done):
+            try:
+                move(b, a, identity)
+            except (OSError, RuntimeError):
+                conflicts.extend((str(a), str(b)))
+        if conflicts:
+            raise RuntimeError(tr('No se pudieron revertir todos los accesos. Revisa estas rutas.') +
+                               '\n' + '\n'.join(conflicts)) from original
         raise
 
 def shortcut(data, filename, restore=False, legacy=False):
@@ -1866,7 +2223,10 @@ def open_finder():
         raise RuntimeError(tr('Activa primero el acceso desde macOS.'))
     with backup_lock(launch=True):
         check_launch()
-        response = api('fs/open', '')
+        try:
+            response = api('fs/open', '')
+        except OSError as exc:
+            raise RuntimeError(tr('Solicitud sin confirmar. Comprueba Finder y Resumen antes de volver a intentarlo.')) from exc
         if not isinstance(response, dict) or response.get('ok') is not True:
             raise RuntimeError(tr('WSM no pudo abrir Finder.'))
     return tr('Solicitud enviada a Finder.')

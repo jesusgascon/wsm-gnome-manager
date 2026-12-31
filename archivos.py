@@ -414,8 +414,20 @@ class MacFiles:
             processes.append((pid, name or tr('Proceso')))
         return tuple(processes)
 
+    @staticmethod
+    def _state_revision(path):
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None  # Never clean up foreign entries or links.
+        return st.st_dev, st.st_ino, st.st_ctime_ns, st.st_size
+
     def disconnect(self, foreign_error=True, expected=None):
         with self.lock():
+            path = self.state/'mount.json'
+            marker_id = self._state_revision(path)
             info = self.status()
             if info['kind'] == 'off':
                 return tr('Archivos de macOS desconectados.')
@@ -424,6 +436,10 @@ class MacFiles:
                     raise RuntimeError(tr('~/Mac tiene un montaje ajeno. Desconéctalo manualmente antes de continuar.'))
                 return None
             marker = self.read('mount.json')
+            if marker_id is None or self._state_revision(path) != marker_id or not isinstance(marker, dict):
+                raise RuntimeError(tr('Han cambiado los archivos de estado del montaje. Revisa la conexión antes de continuar.'))
+            pin = self.state/(marker['token']+'.hosts')
+            pin_id = self._state_revision(pin)
             # Never force, lazy-unmount, kill rclone, or remove the mount directory.
             before = self.mount_entries()
             if (len(before) != 1 or before[0]['source'] != marker['token'] or
@@ -433,6 +449,8 @@ class MacFiles:
 
             def check_remaining():
                 remaining = self.mount_entries()
+                if self._state_revision(path) != marker_id or self._state_revision(pin) != pin_id:
+                    raise RuntimeError(tr('Han cambiado los archivos de estado del montaje. Revisa la conexión antes de continuar.'))
                 if remaining and remaining != before:
                     raise RuntimeError(tr('El montaje ha cambiado. No se desconectará.'))
                 return remaining
@@ -472,8 +490,11 @@ class MacFiles:
                 raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
             if check_remaining():
                 raise RuntimeError(tr('El montaje sigue activo. Cierra los archivos abiertos y vuelve a intentarlo.'))
-            (self.state/(marker['token']+'.hosts')).unlink(missing_ok=True)
-            (self.state/'mount.json').unlink(missing_ok=True)
+            if pin_id is not None:
+                pin.unlink()
+            if self._state_revision(path) != marker_id:
+                raise RuntimeError(tr('Han cambiado los archivos de estado del montaje. Revisa la conexión antes de continuar.'))
+            path.unlink()
             return tr('Archivos de macOS desconectados.')
 
     def diagnose(self):

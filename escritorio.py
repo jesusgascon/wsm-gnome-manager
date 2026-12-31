@@ -1,7 +1,10 @@
 """Desktop preferences, resource recommendations and non-destructive file checks."""
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -44,7 +47,10 @@ def normalize(data):
     selected = data.get('performance_profile')
     if selected not in ('custom', *PROFILES):
         selected = None
-    return dict(favorites=favorites, notifications=data.get('notifications', True) is True,
+    resolution = data.get('working_resolution')
+    if not isinstance(resolution, str) or not re.fullmatch(r'[1-9][0-9]{2,4}x[1-9][0-9]{2,4}', resolution):
+        resolution = None
+    return dict(working_resolution=resolution, favorites=favorites, notifications=data.get('notifications', True) is True,
                 update_interval=interval, performance_profile=selected)
 
 class DesktopPreferences:
@@ -61,6 +67,13 @@ class DesktopPreferences:
         if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
                 or st.st_mode & 0o022 or st.st_size > MAX_PREFERENCES_BYTES):
             raise RuntimeError(tr('Las preferencias de escritorio no son seguras.'))
+        return st.st_dev, st.st_ino, st.st_ctime_ns, st.st_size
+
+    def revision(self):
+        try:
+            return self.check_file()
+        except FileNotFoundError:
+            return None
 
     def load(self):
         try:
@@ -69,10 +82,36 @@ class DesktopPreferences:
         except (OSError, ValueError, RuntimeError):
             return normalize(None)
 
-    def save(self, data):
-        return self.write_json(normalize(data))
+    @contextlib.contextmanager
+    def _edit(self):
+        # Lock the stable parent, as each save replaces the JSON inode.
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError(tr('Las preferencias de escritorio han cambiado o están en uso. Vuelve a intentarlo.')) from None
+            revision = self.revision()
+            try:
+                current = json.loads(self.path.read_text()) if revision else {}
+            except ValueError:
+                current = {}
+            yield normalize(current), revision
+        finally:
+            os.close(fd)
 
-    def write_json(self, data):
+    def save(self, data, *, expected=None):
+        # Only the fields edited by this window may replace saved values.
+        with self._edit() as (current, revision):
+            if not isinstance(data, dict):
+                data = normalize(data)
+            if expected is not None and any(current.get(k) not in (expected.get(k), v) for k, v in data.items()):
+                raise RuntimeError(tr('Las preferencias de escritorio han cambiado o están en uso. Vuelve a intentarlo.'))
+            current.update(data)
+            return self.write_json(normalize(current), revision=revision)
+
+    def write_json(self, data, *, revision=...):
         self.directory.mkdir(mode=0o700,parents=True,exist_ok=True)
         st = self.directory.lstat()
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
@@ -85,21 +124,26 @@ class DesktopPreferences:
                 json.dump(data, f, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
+                if (not os.path.samestat(temp.lstat(), os.fstat(f.fileno()))
+                        or (revision is not ... and self.revision() != revision)):
+                    raise RuntimeError(tr('Las preferencias de escritorio han cambiado o están en uso. Vuelve a intentarlo.'))
                 os.replace(temp, self.path)
             finally:
-                temp.unlink(missing_ok=True)
+                with contextlib.suppress(FileNotFoundError):
+                    if os.path.samestat(temp.lstat(), os.fstat(f.fileno())):
+                        temp.unlink()
         return data
 
     def toggle(self, ident):
-        data = self.load()
         key = favorite_key(ident)
-        if key in data['favorites']:
-            data['favorites'].remove(key)
-        elif len(data['favorites']) >= MAX_FAVORITES:
-            raise ValueError(tr('Se alcanzó el límite de aplicaciones favoritas.'))
-        else:
-            data['favorites'].append(key)
-        return self.save(data)
+        with self._edit() as (data, revision):
+            if key in data['favorites']:
+                data['favorites'].remove(key)
+            elif len(data['favorites']) >= MAX_FAVORITES:
+                raise ValueError(tr('Se alcanzó el límite de aplicaciones favoritas.'))
+            else:
+                data['favorites'].append(key)
+            return self.write_json(data, revision=revision)
 
 def resource_profiles(max_cpus, max_mib, host_cpus, host_mib):
     """Conservative suggestions in whole GiB, always bounded by WSM and host."""

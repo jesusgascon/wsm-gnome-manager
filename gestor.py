@@ -63,7 +63,7 @@ def worker(fn, done):
             error = None
         except Exception as e:
             value = None
-            error = e if isinstance(e, MountBusy) else (str(e) or type(e).__name__)
+            error = e if isinstance(e, (MountBusy, m.ConfigurationIncomplete)) else (str(e) or type(e).__name__)
         def deliver():
             done(value, error)
             return GLib.SOURCE_REMOVE
@@ -77,6 +77,8 @@ class Window(Adw.ApplicationWindow):
         self.app_index = None
         self.icon_epoch = 0
         self.launches = {}
+        self.task_token = None
+        self.graphics_pending = False
         self.cards = {}
         self.icons = {}
         self.loading = False
@@ -179,6 +181,9 @@ class Window(Adw.ApplicationWindow):
             content = Adw.ButtonContent(icon_name=icon, label=control.get_label())
             control.set_child(content)
             power.append(control)
+        self.gpu_warning = label(tr('No cierres el escritorio GPU con la X. Puede cortar la alimentación de la máquina. Apaga desde macOS o el gestor.'), 'warning')
+        self.gpu_warning.set_visible(False)
+        launch_section.append(self.gpu_warning)
         self.quick_buttons = {}
         self.quick = box(space=8)
         home.append(self.quick)
@@ -296,7 +301,10 @@ class Window(Adw.ApplicationWindow):
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
         self.ram = Gtk.SpinButton.new_with_range(4, 30, 0.25)
         self.ram.set_digits(2)  # 256 MiB is exactly 0.25 GiB.
-        self.default_sizes = ('1920x1080', '2560x1440', '3200x1800', '3840x2160')
+        # Standard linux-port choices within the pinned VNC server's 2160-line limit.
+        self.default_sizes = ('1920x1080', '2560x1440', '3200x1800', '3840x2160',
+                              '1280x720', '1280x800', '1440x900', '1600x900', '1680x1050',
+                              '1920x1200', '2560x1600', '2880x1800')
         self.sizes = list(self.default_sizes)
         self.res = Gtk.DropDown.new_from_strings(self.sizes)
         for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
@@ -319,9 +327,13 @@ class Window(Adw.ApplicationWindow):
         self.display_test = button(tr('Seleccionar 1080p'), lambda: self.res.set_selected(self.sizes.index('1920x1080')))
         self.res.bind_property('sensitive', self.display_test, 'sensitive', GObject.BindingFlags.SYNC_CREATE)
         display_help = group(resources, tr('Modo apps'))
-        row(display_help, tr('Ventanas en blanco o recortadas'),
+        row(display_help, tr('Ventanas negras, en blanco o recortadas'),
             tr('Anota la resolución anterior. Prueba 1080p, guarda los cambios y apaga macOS por completo antes de volver a abrirlo.'),
             self.display_test)
+        self.window_help_row(display_help)
+        self.remember_button = button(tr('Confirmar imagen'), self.remember_resolution)
+        self.working_row = row(display_help, tr('Última resolución que confirmaste'),
+                               self.working_resolution(), self.remember_button)
         self.disable_resources()
         b = self.page(tr('Copias'), icon='document-save-symbolic')
         b.append(label(tr('Copias de seguridad'), 'title-1'))
@@ -336,7 +348,9 @@ class Window(Adw.ApplicationWindow):
         g = group(b, '')
         row(g, tr('Crear copia verificada'), tr('Conserva el disco disperso, firmware y configuración de la VM.'), button(tr('Crear'), self.newcopy))
         self.copy_empty_group = group(b, '')
-        self.copy_empty = row(self.copy_empty_group, tr('Consultando copias…'))
+        self.copy_details = button(tr('Ver motivos'), self.show_exclusions)
+        self.copy_details.set_visible(False)
+        self.copy_empty = row(self.copy_empty_group, tr('Consultando copias…'), widget=self.copy_details)
         self.copy_generation = 0
         self.selection_generation = 0
         self.rechecking_copy = None
@@ -504,6 +518,7 @@ class Window(Adw.ApplicationWindow):
             tr('WSM utiliza un fondo liso para integrar las ventanas. Consulta por qué cambia y qué limitaciones tiene.'),
             button(tr('Abrir guía'),lambda:self.open_help_document('GUIA.md' if idioma.active=='es' else 'README.md')))
         g=group(help_page,tr('Resolución de problemas'))
+        self.window_help_row(g)
         row(g,tr('Diagnóstico de WSM'),tr('Ejecuta la comprobación del entorno virtual.'),
             button(tr('Abrir'),lambda:self.task(tr('Diagnosticando'),lambda:m.run(m.binario,'doctor',ok=(0,1)))))
         row(g,tr('Historial de cambios'),tr('Consulta las novedades de las versiones del gestor.'),
@@ -518,6 +533,57 @@ class Window(Adw.ApplicationWindow):
         about.add_prefix(icon)
         row(g,tr('Licencia y seguridad'),tr('Consulta la licencia MIT y las recomendaciones de seguridad.'),
             button(tr('Seguridad'),lambda:self.open_help_document('SECURITY.md')))
+
+    def window_help_row(self, parent):
+        row(parent, tr('Modo apps'), tr('Prueba Finder y otra aplicación. Compara el modo apps con el escritorio completo.'),
+            button(tr('Guía de recuperación'), self.window_help))
+        row(parent, tr('Diagnóstico gráfico'), tr('Solo lectura. No captura imágenes ni títulos.'),
+            button(tr('Comprobar ventanas'), self.graphics_check))
+
+    def graphics_check(self):
+        if self.graphics_pending or self.busy or self.update_closed or self.update_restart_required:
+            return
+        self.graphics_pending = True
+        epoch = self.mode_epoch
+        self.toast(tr('Consultando WSM…'), 'dialog-information-symbolic')
+        def show(out, err):
+            self.graphics_pending = False
+            if (self.update_closed or self.update_restart_required or self.busy or epoch != self.mode_epoch):
+                return
+            self.report('Error' if err else tr('Diagnóstico gráfico'), err or out)
+        # Never route a read-only check through task(), which refreshes mounts.
+        worker(m.graphics_report, show)
+
+    def working_resolution(self):
+        return self.desktop_settings.get('working_resolution') or tr('Sin confirmar')
+
+    def remember_resolution(self):
+        if not self.resource_baseline or self.resources_dirty() or self.busy:
+            return
+        size = self.resource_baseline[2]
+        def save():
+            if (self.update_closed or self.update_restart_required or self.busy or self.resources_dirty()
+                    or not self.resource_baseline or self.resource_baseline[2] != size):
+                return
+            try:
+                self.desktop_settings = self.desktop_prefs.save(dict(working_resolution=size), expected=self.desktop_settings)
+            except (OSError, ValueError, RuntimeError) as exc:
+                self.report('Error', exc)
+                return
+            self.working_row.set_subtitle(size)
+        self.confirm(tr('¿Has probado esta resolución en modo apps?'),
+                     size + ' · ' + tr('Confirma solo si has arrancado con este ajuste y has comprobado la imagen y los controles. Se recordará en este perfil sin cambiar WSM.'), save)
+
+    def window_help(self):
+        resolution = self.resource_baseline[2] if self.resource_baseline else tr('Resolución sin confirmar')
+        steps = [tr('Última resolución leída de WSM') + ' · ' + resolution,
+                 tr('Última resolución que confirmaste') + ' · ' + self.working_resolution(),
+                 tr('No cierres el escritorio GPU con la X. Puede cortar la alimentación de la máquina. Apaga desde macOS o el gestor.'),
+                 tr('1. En GNOME, prueba Super y arrastra desde el interior de la ventana. Comprueba si también falla otra aplicación, por ejemplo Calculadora.'),
+                 tr('2. Guarda el trabajo y termina las transferencias. El cambio de modo puede reiniciar macOS. Compara Finder en modo apps y en el escritorio de macOS en ventana.'),
+                 tr('3. Si solo falla el modo apps, anota la resolución y la escala de GNOME. En Configuración, selecciona 1080p y revisa los demás ajustes antes de guardar. Apaga macOS y WSM por completo y vuelve a probar el modo apps.'),
+                 tr('4. Para volver, guarda la resolución anterior y repite el apagado completo. Si ya usabas 1080p, omite el cambio. Esta guía no modifica ajustes.')]
+        self.report(tr('Ventanas negras, en blanco o recortadas'), '\n\n'.join(steps))
 
     def keyboard_help(self):
         heading=tr('Teclado y atajos')
@@ -559,11 +625,16 @@ class Window(Adw.ApplicationWindow):
     def open_help_document(self, name):
         if name not in ('GUIA.md','README.md','CHANGELOG.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md'):
             return
-        try:
-            path=P(__file__).resolve().with_name(name)
-            content=path.read_text(encoding='utf-8')
-        except OSError as e:
-            self.report('Error',e)
+        path=P(__file__).resolve().with_name(name)
+        content = ''
+        if name == 'CHANGELOG.md' and idioma.active == 'es':
+            content = m.local_text(path.parent/'docs'/'cambios-es.md', 512*1024)
+        if not content.strip():
+            content = idioma.local_section(name, m.local_text(path, 512*1024))
+            if content and name == 'CHANGELOG.md' and idioma.active == 'es':
+                content = 'Resumen en español no disponible. Historial original en inglés.\n\n' + content
+        if not content.strip():
+            self.report('Error',tr('No se pudo leer la documentación local.'))
             return
         # Render only trusted installed text and known packaged images with GTK.
         # No HTML, JavaScript, external viewer or automatic remote requests.
@@ -571,7 +642,9 @@ class Window(Adw.ApplicationWindow):
         outer=box(space=0)
         win.set_content(outer)
         header=Adw.HeaderBar()
-        header.set_title_widget(Adw.WindowTitle(title=name,subtitle=tr('Documentación local')))
+        caption = {'CHANGELOG.md':tr('Historial de cambios'), 'SECURITY.md':tr('Seguridad'),
+                   'GUIA.md':tr('Guía de uso'), 'README.md':tr('Guía de uso')}.get(name, name)
+        header.set_title_widget(Adw.WindowTitle(title=caption,subtitle=tr('Documentación local')))
         outer.append(header)
         online=button(tr('Ver en GitHub'),lambda:Gio.AppInfo.launch_default_for_uri(
             'https://github.com/'+REPO+'/blob/main/'+name,None))
@@ -584,7 +657,8 @@ class Window(Adw.ApplicationWindow):
         for edge in ('start','end','top','bottom'):
             getattr(body,'set_margin_'+edge)(20)
         clamp.set_child(body)
-        body.append(label(tr('Texto local sin HTML activo. Las capturas son ejemplos de versiones anteriores; en GitHub está disponible la visualización completa del documento.'),'dim-label'))
+        if name in ('GUIA.md', 'README.md'):
+            body.append(label(tr('Las capturas pueden mostrar versiones anteriores. Abre GitHub para consultar los enlaces.'),'dim-label'))
         allowed={'gestor.png','overview.webp','apps.webp','settings.webp','backups.webp','tools.webp',
                  'updates-available.webp','updates-current.webp','finder.webp'}
         fenced=False
@@ -617,7 +691,10 @@ class Window(Adw.ApplicationWindow):
             if not fenced and m.re.fullmatch(r'[| :\-]+',line):
                 continue
             heading=not fenced and m.re.match(r'^#{1,6}\s+(.+)$',line)
-            item=label(heading[1] if heading else line,'title-2' if heading else 'monospace' if fenced else 'body')
+            text = line if fenced or name == 'LICENSE' else idioma.help_line(heading[1] if heading else line)
+            if not text:
+                continue
+            item=label(text,'title-2' if heading else 'monospace' if fenced else 'body')
             item.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             body.append(item)
         win.present()
@@ -689,7 +766,7 @@ class Window(Adw.ApplicationWindow):
         if selected >= len(UPDATE_INTERVALS):
             return
         try:
-            self.desktop_settings = self.desktop_prefs.save(dict(self.desktop_settings,update_interval=UPDATE_INTERVALS[selected]))
+            self.desktop_settings = self.desktop_prefs.save(dict(update_interval=UPDATE_INTERVALS[selected]), expected=self.desktop_settings)
         except (OSError, RuntimeError, ValueError) as e:
             self.update_interval_sync = True
             try:
@@ -817,7 +894,7 @@ class Window(Adw.ApplicationWindow):
         for side in ('start','end','top','bottom'):
             getattr(body,'set_margin_'+side)(20)
         newer=not error and version_key(release['version'])>version_key(VERSION)
-        self.update_hero(body,'dialog-warning-symbolic' if error else 'software-update-available-symbolic' if newer else 'emblem-ok-symbolic',
+        self.update_hero(body,'dialog-warning-symbolic' if error else 'software-update-available-symbolic' if newer else 'object-select-symbolic',
                          'warning' if error else 'accent' if newer else 'success',
                          tr('Consulta no disponible') if error else tr('Nueva versión disponible') if newer else tr('El gestor está actualizado'),
                          tr('Revisa la conexión y vuelve a comprobar.') if error else (VERSION+' → '+release['version']) if newer else VERSION)
@@ -838,7 +915,7 @@ class Window(Adw.ApplicationWindow):
                     lambda:self.update_operation(tr('Descargando, verificando e instalando'),lambda:self.updater.install(release)))
             action=button(tr('Instalar'),install,'suggested-action') if newer else None
             r=row(g,tr('Disponible en GitHub') if newer else tr('Versión en GitHub'),latest,action)
-            icon=Gtk.Image.new_from_icon_name('software-update-available-symbolic' if newer else 'emblem-ok-symbolic')
+            icon=Gtk.Image.new_from_icon_name('software-update-available-symbolic' if newer else 'object-select-symbolic')
             icon.add_css_class('accent' if newer else 'success')
             r.add_prefix(icon)
             if newer:
@@ -921,13 +998,13 @@ class Window(Adw.ApplicationWindow):
         scroll=Gtk.ScrolledWindow(vexpand=True,hscrollbar_policy=Gtk.PolicyType.NEVER)
         outer.append(scroll)
         scroll.set_child(body)
-        self.update_hero(body,'emblem-ok-symbolic','success',tr('Gestor listo para reiniciar'),VERSION+' → '+version)
+        self.update_hero(body,'object-select-symbolic','success',tr('Gestor listo para reiniciar'),VERSION+' → '+version)
         group_status=group(body,tr('Preparación completada'))
         for title,sub in [(tr('Lanzador actualizado'),tr('La nueva versión se abrirá desde GNOME.')),
                           (tr('Máquina virtual intacta'),tr('El cambio solo afecta al gestor.')),
                           (tr('Versión anterior conservada'),tr('Puedes volver a ella desde Actualizaciones.'))]:
             item=row(group_status,title,sub)
-            check=Gtk.Image.new_from_icon_name('emblem-ok-symbolic')
+            check=Gtk.Image.new_from_icon_name('object-select-symbolic')
             check.add_css_class('success')
             item.add_prefix(check)
         msg=label(tr('Reinicia el gestor para utilizar la versión preparada. macOS no se reiniciará.'),'dim-label')
@@ -976,17 +1053,26 @@ class Window(Adw.ApplicationWindow):
         if not devices:
             row(g, tr('No se han detectado dispositivos compatibles.'))
         for d in devices:
-            bluetooth = d.get('kind') == 'bluetooth'
+            bluetooth = m.bluetooth_device(d)
             name = tr('Adaptador Bluetooth') if bluetooth else (
                 tr('iPhone o iPad') if d.get('auto') else tr('Dispositivo Apple'))
             name += f" · {d['vendor']:04x}:{d['product']:04x} · USB {d['bus']}/{d['address']}"
             action = tr('Desconectar') if d['attached'] else tr('Conectar')
             status = tr('Asignado por WSM · Comprueba en macOS si funciona') if d['attached'] else tr('Sin asignar')
+            if d.get('host_hci') is True:
+                status += ' · ' + tr('Linux usa este adaptador como controlador Bluetooth (HCI).')
             if d.get('problem'):
                 status += ' · ' + d['problem']
             control = button(action, lambda item=d, title=name, verb=action: self.confirm_usb(item, title, verb))
             control.set_sensitive(d['attached'] or not d.get('problem'))
-            row(g, name, status, control)
+            item = row(g, name, status, control)
+            if not d['attached'] and d.get('problem') == tr('WSM no tiene permiso para acceder a este dispositivo en Linux.'):
+                hint = tr('Comprueba qué dispositivo usa Linux y revisa sus permisos con el administrador. Evita conceder acceso a todos los dispositivos del fabricante. El gestor no cambia permisos.')
+                if bluetooth:
+                    hint = tr('Si cedes este adaptador a macOS, Linux puede perder el teclado, el ratón y el audio Bluetooth. Prepara controles por cable.') + ' ' + hint
+                # Keep the action row narrow enough for compact windows.
+                item.remove(control)
+                item.add_suffix(button(tr('Permisos USB'), lambda title=name, msg=hint: self.report(title, msg)))
 
     def refresh_usb(self):
         self.task(tr('Dispositivos USB'), m.usb_devices, finish=self.show_usb)
@@ -994,8 +1080,10 @@ class Window(Adw.ApplicationWindow):
     def confirm_usb(self, device, name, action):
         if device['attached']:
             warning = tr('Finaliza las transferencias antes de devolver el dispositivo a Linux.')
-        elif device.get('kind') == 'bluetooth':
+        elif m.bluetooth_device(device):
             warning = tr('Linux puede perder el teclado, ratón y audio Bluetooth. Ten a mano controles por cable. macOS podría no reconocer este adaptador.')
+            if device.get('host_hci') is True:
+                warning = tr('Linux usa este adaptador como controlador Bluetooth (HCI).') + ' ' + warning
         else:
             warning = tr('El dispositivo pasará a macOS y dejará de estar disponible en Linux. Finaliza antes las transferencias.')
         def change():
@@ -1008,12 +1096,18 @@ class Window(Adw.ApplicationWindow):
         self.confirm(action + ' · ' + name, warning,
                      lambda: self.task(action, change, finish=done))
 
+    def open_finder(self):
+        if self.launches:
+            self.toast(tr('Espera a que terminen las aperturas de aplicaciones.'), 'dialog-information-symbolic')
+            return
+        self.task(tr('Abrir en Finder'), m.open_finder, monitor=True)
+
     def share_controls(self, prefs):
         g = group(prefs, tr('Archivos compartidos · Ubuntu → macOS'))
         self.share_switch = Gtk.Switch(valign=Gtk.Align.CENTER, sensitive=False)
         self.share_row = row(g, tr('Compartir la carpeta personal con macOS'),
                              tr('Consultando WSM…'), self.share_switch)
-        self.finder = button(tr('Abrir en Finder'), lambda: self.task(tr('Abrir en Finder'), m.open_finder))
+        self.finder = button(tr('Abrir en Finder'), self.open_finder)
         self.finder.set_sensitive(False)
         row(g, '~/Linux', tr('Puede iniciar macOS. No activa la compartición.'), self.finder)
         self.share_switch.connect('state-set', self.request_share)
@@ -1200,7 +1294,7 @@ class Window(Adw.ApplicationWindow):
             return button(tr(text), lambda: (win.close(), fn()))
         def checkrow(g, title, detail, good=None, action=None):
             r = row(g, tr(title), tr(detail), action)
-            icon = Gtk.Image.new_from_icon_name('emblem-ok-symbolic' if good is True else
+            icon = Gtk.Image.new_from_icon_name('object-select-symbolic' if good is True else
                        'dialog-warning-symbolic' if good is False else 'dialog-information-symbolic')
             icon.add_css_class('success' if good is True else 'warning' if good is False else 'dim-label')
             r.add_prefix(icon)
@@ -1322,7 +1416,7 @@ class Window(Adw.ApplicationWindow):
                      'dialog-warning-symbolic', 'warning', include=False)
             elif owned:
                 state = tr('Conectado · Solo lectura') if info['readonly'] else tr('Conectado · Lectura y escritura')
-                item(g, state, '~/Mac', 'emblem-ok-symbolic', 'success', include=False)
+                item(g, state, '~/Mac', 'object-select-symbolic', 'success', include=False)
             elif info['kind'] == 'off':
                 item(g, tr('Sin conexión'), tr('Conecta desde Configuración cuando macOS esté listo.'),
                      'network-offline-symbolic', 'dim-label', include=False)
@@ -1337,7 +1431,7 @@ class Window(Adw.ApplicationWindow):
                 item(g, tr('Revisar identidad SSH'), detail, 'dialog-warning-symbolic', 'warning', include=False)
             if info['available']:
                 item(g, tr('Dependencias disponibles'), 'rclone · FUSE · SSH · ss',
-                     'emblem-ok-symbolic', 'success', include=False)
+                     'object-select-symbolic', 'success', include=False)
             else:
                 item(g, tr('Faltan dependencias'), tr('Consulta el comando de instalación más abajo.'),
                      'dialog-warning-symbolic', 'warning', include=False)
@@ -1566,7 +1660,7 @@ class Window(Adw.ApplicationWindow):
             icon, style = 'dialog-warning-symbolic', 'warning'
         elif owned:
             status = tr('Conectado · Solo lectura') if info['readonly'] else tr('Conectado · Lectura y escritura')
-            icon, style = 'emblem-ok-symbolic', 'success'
+            icon, style = 'object-select-symbolic', 'success'
         elif not off:
             status = tr('Montaje ajeno en ~/Mac. Desconéctalo manualmente desde Archivos.')
             icon, style = 'dialog-warning-symbolic', 'warning'
@@ -1832,7 +1926,7 @@ class Window(Adw.ApplicationWindow):
         else:
             d.present()
 
-    def toast(self, text, icon='emblem-ok-symbolic'):
+    def toast(self, text, icon='object-select-symbolic'):
         line = box(False, 8)
         line.append(Gtk.Image.new_from_icon_name(icon))
         line.append(Gtk.Label(label=text, wrap=True, max_width_chars=42))
@@ -1857,7 +1951,7 @@ class Window(Adw.ApplicationWindow):
         for side in ('start','end','top','bottom'):getattr(body,'set_margin_'+side)(20)
         def entry(g,name,sub,kind,action=None):
             r=row(g,name,sub,action)
-            icon=Gtk.Image.new_from_icon_name({'success':'emblem-ok-symbolic','warning':'dialog-warning-symbolic','error':'dialog-error-symbolic','accent':'dialog-information-symbolic'}[kind])
+            icon=Gtk.Image.new_from_icon_name({'success':'object-select-symbolic','warning':'dialog-warning-symbolic','error':'dialog-error-symbolic','accent':'dialog-information-symbolic'}[kind])
             icon.add_css_class(kind)
             r.add_prefix(icon)
         if versions:
@@ -1882,19 +1976,22 @@ class Window(Adw.ApplicationWindow):
             rows=m.diagnostics(text)
             count=sum(k.lower()=='ok' for k,n,d in rows)
             if rows:
-                body.append(label(f"{count} / {len(rows)} "+tr('comprobaciones correctas'),'title-2'))
+                notes = sum(k.lower() in ('note', 'info') for k, _, _ in rows)
+                summary = tr('Correctas: {ok} · Notas: {notes} · Por revisar: {other}').format(
+                    ok=count, notes=notes, other=len(rows)-count-notes)
+                body.append(label(summary,'title-2'))
                 g=group(body,tr('Componentes'))
                 for k,n,d in rows:
                     kind={'ok':'success','note':'accent','info':'accent','warn':'warning','warning':'warning'}.get(k.lower(),'error')
-                    entry(g,n+' · '+k.strip(),d,kind)
-            exp=Gtk.Expander(label=tr('Informe completo'),expanded=not bool(rows))
+                    title_text, detail = idioma.doctor_row(k, n, d)
+                    entry(g, title_text, detail, kind)
+            exp=Gtk.Expander(label=tr('Informe original de WSM'),expanded=not bool(rows))
             raw=label(text)
             raw.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
             exp.set_child(raw)
             body.append(exp)
             # Keep raw doctor output on screen. Copy only aggregate results.
-            text = heading + '\n' + (f'{count} / {len(rows)} ' + tr('comprobaciones correctas')
-                                    if rows else tr('Sin resultados.'))
+            text = heading + '\n' + (summary if rows else tr('Sin resultados.'))
         buttons=box(False,10)
         buttons.set_halign(Gtk.Align.END)
         buttons.set_margin_end(18);buttons.set_margin_bottom(16)
@@ -1999,6 +2096,9 @@ class Window(Adw.ApplicationWindow):
         self.task_phase.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         description.append(self.task_heading)
         description.append(self.task_phase)
+        self.task_observation = label('')
+        self.task_observation.set_selectable(False)
+        description.append(self.task_observation)
         self.task_percent = label('', 'title-2')
         self.task_percent.set_halign(Gtk.Align.END)
         self.task_percent.set_valign(Gtk.Align.CENTER)
@@ -2056,7 +2156,31 @@ class Window(Adw.ApplicationWindow):
                 remaining = duration(max(1, phase_elapsed*(1-fraction)/fraction))
         self.task_remaining.set_label(remaining)
 
-    def task(self, title, fn, check=True, finish=None, tracked=False):
+    def observe_launch(self, token, title):
+        self.state.set_tooltip_text(None)
+        self.status_text(title, 'warning')
+        self.usage.set_subtitle(tr('Comprobando QEMU…'))
+        self.task_observation.set_label(tr('Comprobando QEMU…'))
+        self.bars[0].set_visible(False)
+        self.gpu_warning.set_visible(False)
+
+        def sample():
+            if self.task_token is token and not self.update_closed:
+                worker(m.launch_observation, display)
+            return False
+
+        def display(value, error):
+            if self.task_token is not token or self.update_closed:
+                return
+            state, usage = value if not error else (None, tr('QEMU aún sin confirmar'))
+            self.status_text(state or title, 'warning')
+            self.usage.set_subtitle(GLib.markup_escape_text(usage))
+            self.task_observation.set_label((state + ' · ' if state else '') + usage)
+            GLib.timeout_add_seconds(4, sample)
+
+        GLib.timeout_add_seconds(2, sample)
+
+    def task(self, title, fn, check=True, finish=None, tracked=False, monitor=False):
         if self.update_closed or self.update_restart_required:
             return
         if self.busy or self.rev_auto_busy:
@@ -2065,6 +2189,10 @@ class Window(Adw.ApplicationWindow):
         self.busy = True
         token = object()
         self.task_token = token
+        self.task_observation.set_visible(monitor)
+        if monitor:
+            self.mode_epoch += 1
+            self.observe_launch(token, title)
         self.body.set_sensitive(False)
         self.notice.set_label('')
         self.progress.set_visible(True)
@@ -2076,7 +2204,7 @@ class Window(Adw.ApplicationWindow):
         self.paint_task_progress(title, title, None, 0, 0)
 
         def pulse():
-            if self.task_token is not token:
+            if self.task_token is not token or self.update_closed:
                 return False
             now = time.monotonic()
             message, fraction, phase_start = phase
@@ -2085,7 +2213,7 @@ class Window(Adw.ApplicationWindow):
 
         def report_progress(message, fraction=None):
             def display():
-                if self.task_token is token:
+                if self.task_token is token and not self.update_closed:
                     if message != phase[0] or (fraction is None and phase[1] is not None):
                         phase[2] = time.monotonic()
                     phase[0], phase[1] = message, fraction
@@ -2095,18 +2223,24 @@ class Window(Adw.ApplicationWindow):
         GLib.timeout_add(130, pulse)
 
         def done(out, err):
+            if self.task_token is not token or self.update_closed:
+                return
             self.task_token = None
             self.busy = False
             self.body.set_sensitive(True)
             self.progress.set_visible(False)
             self.progress_panel.set_visible(False)
             self.notice.set_label('')
+            if monitor:
+                self.status_text(tr('Actualizando el estado de macOS…'), 'dim-label')
+                self.usage.set_subtitle(tr('Comprobando QEMU…'))
             self.notify_completion(title, err)
             if finish:
                 finish(out, err)
             else:
                 self.result(title, out, err)
-            self.refresh()
+            if not isinstance(err, m.ConfigurationIncomplete):
+                self.refresh()
 
         def checked():
             if check:
@@ -2173,34 +2307,42 @@ class Window(Adw.ApplicationWindow):
                 self.last_mode = mode
             self.mark_mode(None)  # Only the service can confirm a mode.
             self.result(tr('Reiniciando macOS'),out,err)
-        self.mode_epoch += 1
         self.mark_mode(mode, pending=True)
-        self.task(tr('Reiniciando macOS'),launch,finish=done)
+        self.task(tr('Reiniciando macOS'),launch,finish=done,monitor=True)
 
     def action(self, k):
 
         def execute():
+            if k in self.mode_buttons and self.launches:
+                return self.toast(tr('Espera a que terminen las aperturas de aplicaciones.'))
             if self.busy or self.rev_auto_busy:
                 return self.toast(tr('Hay otra operación de archivos en curso.'))
             if k != 'ui':
-                self.mode_epoch += 1
+                if k == 'stop':
+                    self.mode_epoch += 1
                 self.mark_mode(k, pending=True)
                 self.rev_wait_off = k == 'stop'
                 self.rev_next_auto = time.monotonic() + 30
 
-            def launch():
-                if k in ('window', 'start', 'apps'):
-                    m.check_launch()
-                if k != 'ui':
-                    self.reverse.disconnect()
+            starting = k in ('window', 'start', 'apps')
+
+            def launch(progress=None):
+                if starting:
+                    progress(tr('Comprobando los requisitos de arranque…'))
+                    with m.boot_lock() as locks:
+                        m.check_launch()
+                        progress(tr('Preparando la desconexión de las carpetas de macOS…'))
+                        self.reverse.disconnect()
+                        progress(tr('Esperando a WSM. El servicio puede tardar en responder. No repitas el arranque.'))
+                        return m.boot_command(k, locks)
                 if k == 'stop':
+                    self.reverse.disconnect()
                     m.run(m.binario, 'stop', '--service', timeout=300)
-                else:
-                    with m.backup_lock(launch=True):
-                        if k == 'ui':
-                            m.check_library_launch()
-                        m.run(m.root / 'scripts/mac.sh', k, timeout=600)
-                return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
+                    return tr('Apagado solicitado')
+                with m.backup_lock(launch=True):
+                    m.check_library_launch()
+                    m.run(m.root / 'scripts/mac.sh', k, timeout=600)
+                return tr('Abriendo la biblioteca de WSM')
             def done(out, err):
                 if k != 'ui':
                     if not err and k in self.mode_buttons:
@@ -2208,7 +2350,7 @@ class Window(Adw.ApplicationWindow):
                     self.mark_mode(None)
                 self.result(title, out, err)
             title = {'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k]
-            self.task(title, launch, finish=done)
+            self.task(title, launch, finish=done, tracked=starting, monitor=starting)
         if k != 'ui' and ((m.vm / 'qemu.pid').exists() or self.restart_button.get_sensitive()):
             self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque. Se desconectarán los archivos de macOS gestionados por esta aplicación.'), execute)
         else:
@@ -2284,7 +2426,14 @@ class Window(Adw.ApplicationWindow):
         self.delete_button.set_sensitive(valid and not manual and len(self.copies) > 1)
         self.delete_button.set_tooltip_text(tr('Solo se pueden eliminar copias con fecha y hora en el nombre.') if manual else None)
 
-    def set_copies(self, paths, *, failed=False, excluded=False):
+    def show_exclusions(self):
+        if self.copy_details.get_visible() and self.exclusions:
+            self.report(tr('Elementos excluidos'), '\n\n'.join(
+                f'{name!r} · {reason}' for name, reason in self.exclusions))
+
+    def set_copies(self, paths, *, failed=False, excluded=False, issues=()):
+        self.exclusions = issues
+        self.copy_details.set_visible(bool(issues))
         self.disk_hint.set_label(tr('Selecciona una copia de seguridad reciente antes de compactar. El análisis no modifica archivos.') if paths else
                                  tr('Puedes analizar el disco sin modificarlo. Para compactarlo necesitas una copia verificada.'))
         self.copy_controls.set_visible(bool(paths))
@@ -2329,9 +2478,12 @@ class Window(Adw.ApplicationWindow):
         self.copy_generation += 1
         generation = self.copy_generation
         self.copy_controls.set_sensitive(False)
+        self.exclusions = ()
+        self.copy_details.set_visible(False)
+        issues = []
         def read():
             m.check()
-            return m.list_backups()
+            return m.list_backups(issues)
         def done(data, err):
             if (generation != self.copy_generation or self.update_closed
                     or self.update_restart_required or self.busy):
@@ -2342,7 +2494,7 @@ class Window(Adw.ApplicationWindow):
                 self.notice.set_label(str(err))
             else:
                 paths, excluded = data
-                self.set_copies(paths, excluded=excluded)
+                self.set_copies(paths, excluded=excluded, issues=issues)
         worker(read, done)
 
     def refresh(self):
@@ -2473,7 +2625,7 @@ class Window(Adw.ApplicationWindow):
         if self.notification_sync:
             return False
         try:
-            self.desktop_settings = self.desktop_prefs.save(dict(self.desktop_settings, notifications=enabled))
+            self.desktop_settings = self.desktop_prefs.save(dict(notifications=enabled), expected=self.desktop_settings)
         except (OSError, RuntimeError, ValueError) as e:
             self.notification_sync = True
             try:
@@ -2540,6 +2692,7 @@ class Window(Adw.ApplicationWindow):
         invalid_step = dirty and round(self.ram.get_value() * 1024) % 256 != 0
         self.ram_row.set_subtitle(tr('Usa incrementos de 0,25 GiB (256 MiB).') if invalid_step else '')
         self.save.set_sensitive(dirty and not invalid_step)
+        self.remember_button.set_sensitive(self.resource_baseline is not None and not dirty)
         self.save.set_label(tr('Guardar cambios') if dirty or self.resource_baseline is None else tr('Sin cambios pendientes'))
 
     def custom_profile(self, *_):
@@ -2584,7 +2737,7 @@ class Window(Adw.ApplicationWindow):
         self.ram_row.set_subtitle('')
         self.resource_baseline = None
         self.profile_options = {}
-        for widget in (self.profile_choice, self.cpu, self.ram, self.res, self.save):
+        for widget in (self.profile_choice, self.cpu, self.ram, self.res, self.save, self.remember_button):
             widget.set_sensitive(False)
         self.save.set_label(tr('Guardar cambios'))
 
@@ -2630,8 +2783,9 @@ class Window(Adw.ApplicationWindow):
             self.profile_sync = False
         # Keep an upstream-specific resolution without offering it on unrelated hosts.
         sizes = list(self.default_sizes)
-        if m.valid_display({'resolution': d}) and d not in sizes:
-            sizes.append(d)
+        for size in (d, self.desktop_settings.get('working_resolution')):
+            if m.valid_display({'resolution': size}) and size not in sizes:
+                sizes.append(size)
         if sizes != self.sizes:
             self.sizes = sizes
             self.res.set_model(Gtk.StringList.new(sizes))
@@ -2678,15 +2832,72 @@ class Window(Adw.ApplicationWindow):
                 self.profile_row.set_subtitle(tr('No se pudieron obtener los límites de recursos.'))
         worker(m.resource_settings, done)
 
+    def configuration_warning(self, error):
+        heading = tr('Configuración')
+        win = Adw.Window(transient_for=self, modal=True, title=heading,
+                         **self.dialog_size(600, 510))
+        outer = box(space=0)
+        win.set_content(outer)
+        header = Adw.HeaderBar()
+        header.set_title_widget(Adw.WindowTitle(title=heading))
+        outer.append(header)
+        body = box(space=16)
+        for side in ('start', 'end', 'top', 'bottom'):
+            getattr(body, 'set_margin_' + side)(18)
+        outer.append(Gtk.ScrolledWindow(child=body, vexpand=True,
+                                       hscrollbar_policy=Gtk.PolicyType.NEVER))
+        if error.partial:
+            detail = tr('WSM aceptó la CPU y la RAM. La resolución leída difiere de la solicitada.')
+        elif error.resources_saved:
+            detail = tr('WSM aceptó la CPU y la RAM, pero no se pudo confirmar la configuración completa.')
+        else:
+            detail = tr('No se pudo verificar el guardado completo.')
+        detail += ' ' + tr('El gestor no ha revertido los recursos ni ha reiniciado macOS.')
+        self.update_hero(body, 'dialog-warning-symbolic', 'warning', str(error), detail)
+
+        def describe(values):
+            cpu, ram, resolution = values
+            unknown = tr('Sin confirmar')
+            memory = f'{ram // 1024} GiB' if ram and ram % 1024 == 0 else f'{ram} MiB' if ram else unknown
+            return f"CPU · {cpu or unknown}    RAM · {memory}    {tr('Resolución')} · {resolution or unknown}"
+
+        states = group(body, '')
+        row(states, tr('Anteriores'), describe(error.previous))
+        row(states, tr('Solicitados'), describe(error.requested))
+        row(states, tr('Última lectura de WSM'), describe(error.current))
+        body.append(label(tr('Recarga los ajustes antes de corregirlos. Para aplicar cambios, pulsa Guardar cambios y confirma.'), 'dim-label'))
+
+        def reload_settings():
+            win.close()
+            if not (self.busy or self.update_closed or self.update_restart_required):
+                self.readcfg()
+
+        buttons = box(False, 10)
+        buttons.set_halign(Gtk.Align.END)
+        buttons.append(button(tr('Cerrar'), win.close))
+        reload_button = button(tr('Recargar desde WSM'), reload_settings, 'suggested-action')
+        buttons.append(reload_button)
+        self.dialog_actions(outer, buttons)
+        win.set_focus(reload_button)
+        win.present()
+        return win
+
     def savecfg(self):
         if not self.resources_dirty() or not self.save.get_sensitive():
             return
         c, memory, d, selected = self.current_resources()
+        expected = self.resource_baseline[:3]
         def saved(out, err):
+            if isinstance(err, m.ConfigurationIncomplete):
+                self.cfg_generation += 1
+                self.disable_resources()
+                self.resource_state.set_subtitle(tr('Recarga los ajustes de WSM antes de continuar.'))
+                self.configuration_warning(err)
+                return
             if not err:
                 try:
                     self.desktop_settings = self.desktop_prefs.save(dict(
-                        self.desktop_settings, performance_profile=selected))
+                        performance_profile=selected), expected=self.desktop_settings)
                 except (OSError, ValueError, RuntimeError) as exc:
                     self.resource_baseline = None
                     self.report('Error', tr('Los recursos se guardaron, pero no se pudo recordar el perfil.') + '\n' + str(exc))
@@ -2694,8 +2905,14 @@ class Window(Adw.ApplicationWindow):
                 self.resource_baseline = (c, memory, d, selected)
                 self.update_resource_save()
             self.result(tr('Configuración'), out, err)
-        self.confirm(tr('Guardar configuración'), f'{c} CPU · {memory/1024:g} GiB · {d}',
-                     lambda: self.task(tr('Configuración'), lambda: m.configure(c, memory, d), finish=saved))
+        def apply_confirmed():
+            if (not self.resource_baseline or self.resource_baseline[:3] != expected
+                    or self.current_resources() != (c, memory, d, selected)
+                    or not self.save.get_sensitive()):
+                return
+            self.task(tr('Configuración'), lambda: m.configure(c, memory, d, expected=expected), finish=saved)
+
+        self.confirm(tr('Guardar configuración'), f'{c} CPU · {memory/1024:g} GiB · {d}', apply_confirmed)
 
     def paint_launch(self, key):
         if key in self.quick_buttons:
@@ -2743,7 +2960,7 @@ class Window(Adw.ApplicationWindow):
             def received(rows, error):
                 if self.update_closed or self.update_restart_required:
                     return
-                if isinstance(rows, list) and any((isinstance(w, dict) and str(w.get('title', '')).strip().casefold() == name.strip().casefold() for w in rows)):
+                if m.window_reported(rows, name):
                     finish()
                 elif time.monotonic() >= deadline:
                     finish(f"{tr('No se pudo confirmar la apertura de ')}{name}{tr('. Comprueba sus ventanas.')}")
@@ -3171,11 +3388,10 @@ class Window(Adw.ApplicationWindow):
             mode = None
             # In linux-port 'running' only means that a PID was reported.
             status = optional('vm/status') if active is True and pid else {}
-            matching = type(status.get('pid')) is int and status['pid'] == pid
-            phase = status.get('state') if matching and isinstance(status.get('state'), str) else ''
+            phase = m.guest_phase(status, pid)
             ready = phase == 'ready'
+            info = optional('settings/desktop-mode') if ready else {}
             if ready:
-                info = optional('settings/desktop-mode')
                 state, style = tr('macOS en marcha') + elapsed, 'success'
                 # The window marker is a preference, not the current presentation.
                 if info.get('gpu_desktop') is True:
@@ -3187,18 +3403,18 @@ class Window(Adw.ApplicationWindow):
                 else:
                     state += ' · ' + tr('Modo sin confirmar')
             elif active is True or pid or (not r and not stopped):
-                phases = {'starting': tr('Arrancando macOS…'),
-                          'waiting_for_guest': tr('Esperando a macOS…'),
-                          'setup_attention': tr('Revisa la configuración inicial en WSM'),
-                          'paused': tr('Máquina en pausa'),
-                          'stopping': tr('Apagando macOS…')}
-                state, style = phases.get(phase, tr('Estado de macOS sin confirmar')), 'warning'
+                state, style = m.launch_states().get(phase, tr('Estado de macOS sin confirmar')), 'warning'
             elif stopped:
                 state, style = tr('Servicio sin conexión'), 'dim-label'
                 usage = tr('Sin proceso activo')
             else:
                 state, style = tr('macOS detenido'), 'dim-label'
                 usage = tr('Sin proceso activo')
+            if m.active_pid() != pid:
+                ready, mode, fraction = False, None, None
+                state, style = tr('Estado de macOS sin confirmar'), 'warning'
+                usage = tr('QEMU aún sin confirmar')
+                stopped = False
             graphics = g.get('gpu')
             if not isinstance(graphics, str) or not graphics:
                 graphics = str(cfg.get('graphics') or tr('Sin datos'))
@@ -3206,7 +3422,7 @@ class Window(Adw.ApplicationWindow):
             if type(g.get('vram_mb')) is int and g['vram_mb'] > 0:
                 gpu += f" · {g['vram_mb']} MiB VRAM"
             vals = [f"{cfg['cpus']} CPU · {cfg['memory_mib'] / 1024:g}{tr(' GiB configurados')}", gpu, usage, f"{lines['MemAvailable'] / 1048576:.1f}{tr(' GiB libres de ')}{lines['MemTotal'] / 1048576:.1f} GiB", f"{fs.free / 2 ** 30:.1f}{tr(' GiB libres · macOS ocupa ')}{disk.stat().st_blocks / 2 ** 21:.1f} GiB"]
-            return (state, style, vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], ready, mode, not stopped or bool(pid))
+            return (state, style, vals, [fraction, 1 - lines['MemAvailable'] / lines['MemTotal'], fs.used / fs.total], ready, mode, not stopped or bool(pid), ready and info.get('gpu_desktop') is True)
 
         def done(data, err):
             self.polling = False
@@ -3217,6 +3433,7 @@ class Window(Adw.ApplicationWindow):
             if epoch != self.mode_epoch:
                 self.poll()
                 return
+            self.gpu_warning.set_visible(not err and data[7])
             self.stop_button.set_sensitive(True if err else data[6])
             self.stop_button.set_tooltip_text(None if err or data[6] else tr('Servicio sin conexión'))
             self.mark_mode(None if err else data[5])

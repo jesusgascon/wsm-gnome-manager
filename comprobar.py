@@ -13,7 +13,7 @@ def immediate(fn, done):
  try:
   value=fn()
  except Exception as err:
-  done(None,str(err) or type(err).__name__)
+  done(None,err if isinstance(err,m.ConfigurationIncomplete) else str(err) or type(err).__name__)
  else:
   done(value,None)
 class Test(Window):
@@ -101,6 +101,11 @@ with patch.object(w,'confirm') as ask, patch.object(w,'task') as run_usb:
  ask.assert_called_once()
  assert '8087:0033' in ask.call_args.args[0] and 'Bluetooth' in ask.call_args.args[1]
  run_usb.assert_not_called()
+apple=dict(bt,vendor=0x05ac,product=0x828d,kind='apple')
+w.show_usb([dict(apple,problem=tr('WSM no tiene permiso para acceder a este dispositivo en Linux.'))])
+with patch.object(w, 'report') as explain:
+ next(v for v in descendants(w.usb_box) if isinstance(v,Gtk.Button) and v.get_label()==tr('Permisos USB')).emit('clicked')
+ assert 'Bluetooth' in explain.call_args.args[1]
 w.show_usb([dict(bt,problem='busy')])
 assert not next(v for v in descendants(w.usb_box) if isinstance(v,Gtk.Button) and v.get_label()==tr('Conectar')).get_sensitive()
 w.show_usb([])
@@ -236,6 +241,9 @@ with patch.object(m,'check',side_effect=RuntimeError('offline')),patch.object(Gi
  assert len([v for v in descendants(guide.get_content()) if isinstance(v,Gtk.Picture)])>=2
  launch.assert_not_called()
  guide.destroy()
+ history=w.open_help_document('CHANGELOG.md')
+ assert any(isinstance(v,Gtk.Label) and ('2.9.10 · Arranque' if m.idioma.active=='es' else '2.9.10 · Startup') in v.get_text() for v in descendants(history.get_content()))
+ history.destroy()
  w.open_help_url('issues')
  assert launch.call_args.args[0]=='https://github.com/jesusgascon/wsm-gnome-manager/issues'
  assert w.open_help_document('../other') is None
@@ -265,9 +273,16 @@ w.set_copies([], failed=True)
 assert w.copy_empty.get_title()==tr('No se pudo consultar la lista de copias')
 w.set_copies([], excluded=True)
 assert w.copy_empty.get_title()==tr('Hay copias incompletas o elementos no admitidos')
+with patch.object(w,'report') as report:
+ excluded='X'*230+'<>&\n'
+ w.set_copies([],excluded=True,issues=[(excluded,'reason')])
+ assert w.copy_details.get_visible()
+ w.copy_details.emit('clicked')
+ assert repr(excluded) in report.call_args.args[1]
 callbacks=[]
 with patch('gestor.worker',side_effect=lambda fn,done:callbacks.append(done)):
  Window.read_copies(w)
+ assert not w.copy_details.get_visible() and not w.exclusions
  Window.read_copies(w)
  assert not w.copy_controls.get_sensitive()
  callbacks[1](([],False),None)
@@ -459,6 +474,7 @@ with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.obje
    with patch.object(m,'api',side_effect=partial):
     Window.poll(w)
     assert w.restart_button.get_sensitive() and w.stop_button.get_sensitive()
+    assert w.gpu_warning.get_visible() == (mode.get('gpu_desktop') is True)
     assert tr('macOS en marcha') in w.state.get_text()
     assert tr('Resolución sin confirmar') in w.gpu.get_subtitle()
     assert [k for k,(b,_) in w.mode_buttons.items() if b.has_css_class('suggested-action')]==([expected] if expected else [])
@@ -535,6 +551,45 @@ with warnings.catch_warnings(), patch('gestor.worker',progress_worker), patch.ob
  for operation in (lambda:'OK',fail_task):
   w.task('Test',operation,check=False,finish=lambda out,err:results.append((out,err)))
  assert results==[('OK',None),(None,'Test failure')]
+# Late observations must not overwrite a newer operation.
+with patch('gestor.GLib.timeout_add_seconds') as timer, patch('gestor.worker') as sample:
+ token=w.task_token=object()
+ w.observe_launch(token,'Test')
+ timer.call_args.args[1]()
+ deliver=sample.call_args.args[1]
+ deliver(('Starting','QEMU'),None)
+ assert w.state.get_text()=='Starting'
+ w.task_token=None
+ deliver(('Old','Stale'),None)
+ assert w.state.get_text()=='Starting'
+# Sampled launch diagnostics remain visible outside the disabled page, including on timeout.
+queue=[]
+with patch('gestor.GLib.timeout_add_seconds') as timer, patch('gestor.GLib.timeout_add'), \
+     patch('gestor.worker',side_effect=lambda fn,done:queue.append(done)), patch.object(w,'refresh') as refresh, \
+     patch.object(w,'report') as warn:
+ w.task('Boot',lambda:None,monitor=True)
+ assert not w.body.get_sensitive() and w.task_observation.is_sensitive() and w.task_observation.get_visible()
+ assert w.close_check()
+ timer.call_args.args[1]()
+ queue[1](('Waiting','Live'),None)
+ assert w.task_observation.get_text()=='Waiting · Live'
+ timer.call_args.args[1]()
+ w.update_closed=True
+ queue[2](('Old','Stale'),None)
+ assert w.task_observation.get_text()=='Waiting · Live'
+ w.update_closed=False
+ queue[0](None,'timeout')
+ warn.assert_called_once()
+ refresh.assert_called_once()
+ assert w.body.get_sensitive() and not w.progress_panel.get_visible()
+ queue[2](('Old','Stale'),None)
+ assert w.state.get_text()!='Old'
+# No refresh of sharing, catalog or settings after a read-only request.
+with patch('gestor.worker', immediate),patch.object(m,'graphics_report',return_value='Test') as probe, \
+     patch.object(w,'refresh') as refresh,patch.object(w,'report'),patch.object(w,'toast'):
+ w.graphics_check()
+ probe.assert_called_once()
+ refresh.assert_not_called()
 # Desktop preferences are tested against an isolated synthetic catalog.
 from tempfile import TemporaryDirectory
 from escritorio import DesktopPreferences
@@ -622,7 +677,7 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  old_settings=w.desktop_settings
  old_prefs=w.desktop_prefs
  fake_prefs=Mock()
- fake_prefs.save.side_effect=lambda settings: settings
+ fake_prefs.save.side_effect=lambda settings,expected: dict(expected,**settings)
  w.desktop_prefs=fake_prefs
  w.profile_choice.set_selected(3)
  with patch.object(w,'confirm',side_effect=lambda title,msg,fn:fn()), patch.object(w,'task',side_effect=lambda title,fn,**kw:kw['finish'](fn(),None)), patch.object(w,'result'):
@@ -643,6 +698,11 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  assert w.save.get_sensitive()
  with patch.object(m,'configure') as configure:
   assert w.display_test.get_sensitive()
+  before=w.res.get_selected()
+  with patch.object(w,'report') as guide:
+   w.window_help()
+   assert w.resource_baseline[2] in guide.call_args.args[1] and '1080p' in guide.call_args.args[1]
+  assert w.res.get_selected()==before
   w.display_test.emit('clicked')
   configure.assert_not_called()
   assert w.current_resources()==w.resource_baseline
@@ -660,6 +720,50 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  with patch.object(w,'confirm',side_effect=lambda title,msg,fn:fn()), patch.object(w,'task',side_effect=lambda title,fn,**kw:kw['finish'](None,'failed')), patch.object(w,'result'):
   w.savecfg()
  fake_prefs.save.assert_called_once()
+ # Partial apply: only a manual reload can re-enable editing. A second
+ # confirmation is mandatory, even if the user wants the previous values.
+ previous=(6,5120,'1920x1080')
+ requested=(4,8192,'2560x1440')
+ partial=m.ConfigurationIncomplete(previous,requested,(4,8192,'1920x1080'),True)
+ fresh=dict(max_cpus=16,max_mib=12288,cpus=8,memory_mib=10240,running=True)
+ w.load_resources(dict(fresh,cpus=6,memory_mib=5120),previous[2])
+ w.cpu.set_value(4)
+ w.ram.set_value(8)
+ w.res.set_selected(w.sizes.index(requested[2]))
+ with (patch('gestor.worker',immediate), patch.object(m,'check'),
+       patch.object(m,'configure',side_effect=[partial,'ok']) as save,
+       patch.object(m,'resource_settings',return_value=(fresh,previous[2])) as read,
+       patch.object(w,'readcfg',side_effect=lambda:Window.readcfg(w)),
+       patch.object(w,'confirm') as ask, patch.object(w,'result') as result,
+       patch.object(w,'refresh') as refresh, patch.object(w,'action') as action):
+  w.savecfg()
+  save.assert_not_called()
+  ask.call_args.args[2]()
+  save.assert_called_once_with(*requested,expected=previous)
+  result.assert_not_called()
+  refresh.assert_not_called()
+  read.assert_not_called()
+  fake_prefs.save.assert_called_once()
+  assert not w.save.get_sensitive() and w.resource_baseline is None
+  dialog=next(d for d in Gtk.Window.get_toplevels() if d.get_transient_for()==w and d.get_title()==tr('Configuración') and d.get_visible())
+  assert dialog.get_modal()
+  assert any(isinstance(v,Gtk.Label) and v.get_text()==str(partial) for v in descendants(dialog))
+  reload_btn=next(v for v in descendants(dialog) if isinstance(v,Gtk.Button) and v.get_label()==tr('Recargar desde WSM'))
+  reload_btn.emit('clicked')
+  read.assert_called_once_with()
+  assert w.resource_baseline[:3]==(8,10240,'1920x1080') and not w.save.get_sensitive()
+  w.cpu.set_value(6)
+  w.savecfg()
+  assert ask.call_count==2
+  w.ram.set_value(5)
+  ask.call_args.args[2]()  # Stale confirmation must be ignored.
+  w.savecfg()
+  assert ask.call_count==3 and save.call_count==1
+  ask.call_args.args[2]()
+  assert save.call_count==2
+  save.assert_called_with(*previous,expected=(8,10240,'1920x1080'))
+  result.assert_called_once_with(tr('Configuración'),'ok',None)
+  action.assert_not_called()
  w.desktop_prefs,w.desktop_settings=old_prefs,old_settings
 
  for memory,display in ((5376,'5.25'),(5888,'5.75')):
@@ -677,7 +781,35 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
   assert w.cpu.get_sensitive() and w.current_resources()[2]==size and not w.resources_dirty()
   w.cpu.set_value(4)
   assert w.current_resources()[2]==size and w.resources_dirty()
- assert '1280x800' not in w.sizes and '1920x1200' not in w.sizes
+ assert '1280x800' in w.sizes and '1920x1200' in w.sizes
+ w.load_resources(dict(max_cpus=16,max_mib=32768,cpus=6,memory_mib=30720,running=True),'3840x2160')
+ with patch.object(w,'confirm') as ask, patch.object(w.desktop_prefs,'save',side_effect=lambda x,expected:dict(expected,**x)) as store, patch.object(m,'configure') as settings:
+  w.remember_button.emit('clicked')
+  store.assert_not_called()
+  assert '3840x2160' in ask.call_args.args[1]
+  w.display_test.emit('clicked')
+  assert w.save.get_sensitive() and w.current_resources()[:3]==(6,30720,'1920x1080')
+  assert not w.remember_button.get_sensitive()
+  ask.call_args.args[2]()
+  store.assert_not_called()
+  settings.assert_not_called()
+  w.load_resources(dict(max_cpus=16,max_mib=32768,cpus=6,memory_mib=30720,running=True),'1920x1080')
+  w.remember_button.emit('clicked')
+  ask.call_args.args[2]()
+  assert w.working_resolution()=='1920x1080'
+  store.assert_called_once()
+  settings.assert_not_called()
+ # A different session may alter another preference while the confirmation is open.
+ with TemporaryDirectory() as folder, patch.object(w,'confirm') as ask:
+  prefs=DesktopPreferences(dict(root='test'),Path(folder))
+  with patch.object(w,'desktop_prefs',prefs), patch.object(w,'desktop_settings',prefs.load()):
+   w.remember_button.emit('clicked')
+   prefs.toggle('external')
+   ask.call_args.args[2]()
+   assert prefs.load()['favorites']==['external'] and w.working_resolution()=='1920x1080'
+   prefs.save(dict(update_interval=1440))
+   w.change_notifications(w.notification_switch,False)
+   assert prefs.load()['update_interval']==1440 and not prefs.load()['notifications']
  w.load_resources(dict(max_cpus=16,max_mib=12288,cpus=6,memory_mib=5120,running=False),'unsupported')
  assert not w.profile_choice.get_sensitive() and not w.save.get_sensitive()
  assert not w.cpu.get_sensitive()
@@ -798,11 +930,18 @@ w.result("Diagnosticando","Prueba de informe",None)
 w.visual_report("",[dict(repo="WSM",branch="linux-port",state="same",detail="",local="abc",remote="abc",link="https://github.com")])
 with patch.object(w,'get_clipboard') as clipboard:
  existing=Gtk.Window.list_toplevels()
- w.visual_report("","[ok  ] KVM  ready\n[note] Service /home/synthetic/private")
+ raw='\n'.join('[ok  ] '+name+' /home/synthetic/private' for name in
+               ('KVM','Vulkan','udmabuf','reims-ctl','QEMU','OpenSSH','Display','PipeWire','Disk','macOS','Service'))
+ raw+='\n[note] Clipboard This compositor has no data-control protocol: the clipboard goes through X11.'
+ w.visual_report('',raw)
  diag=next(v for v in Gtk.Window.list_toplevels() if v not in existing and v.get_title()==tr('Diagnóstico de WSM'))
  next(v for v in descendants(diag.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Copiar resumen')).emit('clicked')
  summary=clipboard.return_value.set.call_args.args[0]
- assert '1 / 2' in summary and 'synthetic' not in summary
+ assert tr('Correctas: {ok} · Notas: {notes} · Por revisar: {other}').format(ok=11,notes=1,other=0) in summary and 'synthetic' not in summary
+ exp=next(v for v in descendants(diag.get_content()) if isinstance(v,Gtk.Expander))
+ assert not exp.get_expanded()
+ exp.set_expanded(True)
+ assert exp.get_child().get_text()==raw and 'X11' not in summary
 late=[]
 with patch('gestor.worker',side_effect=lambda fn,done:late.append(done)), patch.object(w,'report') as dialog:
  w.scan_apps()

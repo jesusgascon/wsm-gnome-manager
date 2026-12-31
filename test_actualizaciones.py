@@ -298,9 +298,145 @@ class Updates(unittest.TestCase):
         self.assertTrue(self.cur.is_dir())
         self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
 
+    def test_rollback_rejects_empty_code(self):
+        previous=self.local('2.9.8')
+        (previous/'motor.py').write_bytes(b'')
+        self.assertNotIn('2.9.8',self.up.previous())
+        with self.assertRaises(RuntimeError):
+            self.up.rollback('2.9.8')
+        self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+
+    def test_first_launcher_publication_checks_content_and_identity(self):
+        import actualizaciones as updates
+        original=updates.rename_launcher
+        for change in ('edit', 'replace', 'none'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                staged=Path(folder)/'staged'
+                launcher=Path(folder)/'launcher'
+                staged.write_bytes(b'expected')
+                staged.chmod(0o600)
+                def inject(src,dst,flags):
+                    if change=='edit':
+                        src.write_bytes(b'changed')
+                    original(src,dst,flags)
+                    if change=='replace':
+                        src.write_bytes(b'expected')
+                        src.chmod(0o600)
+                        src.replace(dst)
+                with patch.object(updates,'rename_launcher',side_effect=inject):
+                    if change=='none':
+                        updates.publish_launcher(launcher,staged,None,b'expected')
+                    else:
+                        with self.assertRaises(RuntimeError) as error:
+                            updates.publish_launcher(launcher,staged,None,b'expected')
+                        self.assertIn(str(launcher),str(error.exception))
+                self.assertEqual(launcher.read_bytes(),b'changed' if change=='edit' else b'expected')
+
+    def test_first_launcher_rechecks_name_during_verification(self):
+        import actualizaciones as updates
+        with tempfile.TemporaryDirectory() as folder:
+            staged, launcher, editor = (Path(folder)/n for n in ('staged','launcher','editor'))
+            for path in (staged,editor):
+                path.write_bytes(b'expected')
+                path.chmod(0o600)
+            replacement = editor.stat()
+            lstat = Path.lstat
+            def snapshot(path):
+                st = lstat(path)
+                if path == launcher and editor.exists():
+                    editor.replace(launcher)
+                return st
+            with patch.object(Path,'lstat',snapshot), self.assertRaises(RuntimeError) as error:
+                updates.publish_launcher(launcher,staged,None,b'expected')
+            self.assertIn(str(launcher),str(error.exception))
+            self.assertTrue(os.path.samestat(launcher.stat(),replacement))
+            self.assertEqual(launcher.read_bytes(),b'expected')
+
+    def test_first_launcher_keeps_prepared_inode_until_verified(self):
+        import actualizaciones as updates
+        rename = updates.rename_launcher
+        with tempfile.TemporaryDirectory() as folder:
+            staged, launcher = Path(folder)/'staged', Path(folder)/'launcher'
+            staged.write_bytes(b'expected')
+            staged.chmod(0o600)
+            prepared = staged.stat()
+            def recreate(src,dst,flags):
+                rename(src,dst,flags)
+                dst.unlink()
+                dst.write_bytes(b'expected')
+                dst.chmod(0o600)
+            with patch.object(updates,'rename_launcher',recreate), self.assertRaises(RuntimeError) as error:
+                updates.publish_launcher(launcher,staged,None,b'expected')
+            self.assertIn(str(launcher),str(error.exception))
+            self.assertFalse(os.path.samestat(launcher.stat(),prepared))
+            self.assertEqual(launcher.read_bytes(),b'expected')
+
+    def test_launcher_changed_at_publication(self):
+        import actualizaciones as updates
+        self.local('2.9.8')
+        original=updates.rename_launcher
+        def edit(src,dst,flags):
+            if dst==self.launcher and self.launcher.read_bytes()==desktop_bytes(self.cur):
+                self.launcher.write_bytes(b'edited')
+            original(src,dst,flags)
+        with patch.object(updates,'rename_launcher',side_effect=edit),self.assertRaises(RuntimeError):
+            self.up.rollback('2.9.8')
+        self.assertEqual(self.launcher.read_bytes(),b'edited')
+        self.assertFalse(list(self.launcher.parent.glob('.wsm-launcher-*')))
+
+    def test_launcher_edited_after_exchange_keeps_both(self):
+        import actualizaciones as updates
+        self.local('2.9.8')
+        original=updates.rename_launcher
+        def edit(src,dst,flags):
+            original(src,dst,flags)
+            self.launcher.write_bytes(b'later edit')
+        with patch.object(updates,'rename_launcher',side_effect=edit),self.assertRaises(RuntimeError):
+            self.up.rollback('2.9.8')
+        self.assertEqual(self.launcher.read_bytes(),b'later edit')
+        saved,=self.launcher.parent.glob('.wsm-launcher-*')
+        self.assertEqual(saved.read_bytes(),desktop_bytes(self.cur))
+
+    def test_manual_recovery_preserves_late_edits_with_and_without_predecessor(self):
+        import actualizaciones as updates
+        original=updates.rename_launcher
+        saved=self.cur/'antes.desktop'
+        def edit(src,dst,flags):
+            if not injected:
+                injected.append(True)
+                self.launcher.write_bytes(b'edited')
+            original(src,dst,flags)
+        for predecessor in (False,True):
+            injected=[]
+            temp=None
+            self.launcher.write_bytes(desktop_bytes(self.cur))
+            if predecessor:
+                saved.write_bytes(desktop_bytes(self.local('2.9.8')))
+                temp=self.launcher.parent/'.wsm-launcher-test'
+                temp.write_bytes(saved.read_bytes())
+                for p in (saved,temp):
+                    p.chmod(0o600)
+            with patch.object(updates,'rename_launcher',side_effect=edit),self.assertRaises(RuntimeError):
+                updates.bootstrap_launcher(self.cur,self.launcher,temp,True)
+            self.assertEqual(self.launcher.read_bytes(),b'edited')
+
+    def test_manual_recovery_refuses_truncated_or_missing_target(self):
+        saved=self.cur/'antes.desktop'
+        cmd=['bash',Path(__file__).with_name('instalar.sh'),'revertir']
+        env=dict(os.environ,HOME=str(self.home),XDG_DATA_HOME=str(self.base))
+        for data in (b'',desktop_bytes(self.up.folder('2.9.8'))):
+            saved.write_bytes(data)
+            saved.chmod(0o600)
+            p=subprocess.run(cmd,env=env,capture_output=True,timeout=10)
+            self.assertNotEqual(p.returncode,0)
+            self.assertTrue(self.cur.is_dir())
+            self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
+
     def test_manual_rollback_respects_active_update(self):
         saved=self.cur/'antes.desktop'
-        saved.write_bytes(b'previous')
+        previous=b'[Desktop Entry]\nType=Application\nName=Previous\nExec=/bin/true\n'
+        saved.write_bytes(previous)
+        saved.chmod(0o600)
         cmd=['bash',Path(__file__).with_name('instalar.sh'),'revertir']
         env=dict(os.environ,HOME=str(self.home),XDG_DATA_HOME=str(self.base))
         with self.up.lock():
@@ -310,7 +446,7 @@ class Updates(unittest.TestCase):
         self.assertEqual(self.launcher.read_bytes(),desktop_bytes(self.cur))
         p=subprocess.run(cmd,env=env,capture_output=True,timeout=10)
         self.assertEqual(p.returncode,0)
-        self.assertEqual(self.launcher.read_bytes(),b'previous')
+        self.assertEqual(self.launcher.read_bytes(),previous)
         self.assertFalse(self.cur.exists())
 
     def test_install_and_rollback(self):

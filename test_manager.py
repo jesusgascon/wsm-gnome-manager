@@ -42,8 +42,85 @@ class Manager(unittest.TestCase):
         self.assertFalse(self.m.supported('/Applications/../Other.app'))
         self.assertTrue(self.m.service('/System/Library/CoreServices/Applications/X.app'))
 
+    def test_controller_identity(self):
+        for kind in ('apple', '', 'bluetooth'):
+            self.assertTrue(self.m.bluetooth_device(dict(kind=kind, vendor=0x05ac, product=0x828d)))
+        self.assertFalse(self.m.bluetooth_device(dict(vendor=0x05ac, product=1)))
+
+    def test_pending_boot(self):
+        with patch.object(self.m,'active_pid',return_value=None), patch.object(self.m,'api') as api:
+            self.assertEqual(self.m.launch_observation()[1], idioma.tr('QEMU aún sin confirmar'))
+            api.assert_not_called()
+
+    def test_stream_requires_boolean(self):
+        with patch.object(self.m,'active_pid',return_value=15), patch.object(self.m,'api') as api:
+            ready = dict(pid=15,state='ready')
+            for reply in ({}, {'watching':1}, {'ok':False,'watching':True}, TimeoutError()):
+                api.side_effect = [ready,reply]
+                self.assertEqual(self.m.launch_observation()[1], idioma.tr('QEMU activo · Observador sin confirmar'))
+            api.side_effect = [ready, {'watching':False}, ready, {'watching':True}]
+            self.assertEqual(self.m.launch_observation()[1], idioma.tr('QEMU activo · Esperando al observador de ventanas'))
+            self.assertEqual(self.m.launch_observation()[1], idioma.tr('QEMU activo · Observador conectado · Imagen sin verificar'))
+            api.assert_called_with('stream/status',timeout=1)
+
+    def test_boot_state_requires_matching_pid(self):
+        with patch.object(self.m,'active_pid',return_value=15) as pid, patch.object(self.m,'api') as api:
+            api.return_value = dict(pid=14, state='ready')
+            self.assertIsNone(self.m.launch_observation()[0])
+            api.return_value = dict(pid=15, state='waiting_for_guest')
+            self.assertEqual(self.m.launch_observation()[0], idioma.tr('Esperando a macOS…'))
+            pid.side_effect = [15,16]
+            self.assertEqual(self.m.launch_observation(), (None,idioma.tr('QEMU aún sin confirmar')))
+
+    def test_doctor_note(self):
+        rows = self.m.diagnostics('[ok] KVM\n[note] Clipboard This compositor has no data-control protocol: the clipboard goes through X11.')
+        self.assertEqual(len(rows),2)
+        with patch.object(idioma,'active','es'):
+            title,detail = idioma.doctor_row(*rows[1])
+            self.assertEqual(title,'Portapapeles · Nota')
+            self.assertIn('usa X11',detail)
+
+    def test_guide_text(self):
+        self.assertEqual(idioma.help_line('- **Uno** [dos](https://example.org) `a_b`'),'• Uno dos a_b')
+        self.assertEqual(idioma.help_line('[English](README.md) · …'),'')
+        self.assertEqual(idioma.help_line('| uno | dos |'),'uno · dos')
+        for lang,wanted in [('es','dos'),('en','one')]:
+            with patch.object(idioma,'active',lang):
+                self.assertEqual(idioma.local_section('SECURITY.md','## English\none\n## Español\ndos').strip(),wanted)
+
     def test_diagnostics(self):
         self.assertEqual(len(self.m.diagnostics('[ok  ] KVM ready\n[note] Audio off')),2)
+
+    def test_shortcut_rollback_respects_changed_paths(self):
+        for case in ('unchanged','replaced','edited','origin_recreated'):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                a,b,c,d,other=[Path(tmp)/name for name in ('a','b','c','d','other')]
+                a.write_text('first')
+                c.write_text('second')
+                def fail(_):
+                    if case=='replaced':
+                        other.write_text('external')
+                        other.replace(d)
+                    if case=='edited':
+                        d.write_text('external')
+                    if case=='origin_recreated':
+                        c.write_text('new')
+                    raise OSError('settings')
+                with patch.object(self.m,'members',return_value=['item']),patch.object(self.m,'write_members',side_effect=fail):
+                    with self.assertRaises((OSError, RuntimeError)):
+                        self.m.move_set([(a,b),(c,d)], ['item'], [])
+                self.assertEqual(a.read_text(),'first')
+                self.assertFalse(b.exists())
+                if case=='unchanged':
+                    self.assertEqual(c.read_text(),'second')
+                    self.assertFalse(d.exists())
+                elif case=='origin_recreated':
+                    self.assertEqual(c.read_text(),'new')
+                    self.assertEqual(d.read_text(),'second')
+                else:
+                    self.assertEqual(d.read_text(),'external')
+                    self.assertFalse(c.exists())
+
 
     def test_shortcut_roundtrip(self):
         d = self.root
@@ -177,13 +254,15 @@ class Resources(unittest.TestCase):
     def test_save_while_guest_off_or_on(self):
         for running in (False, True):
             with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
-                self.state(running), {'resolution':'1920x1080'}, {'ok':True}, {'ok':True},
+                self.state(running), {'resolution':'1920x1080'}, self.state(running), {'ok':True},
+                self.state(running,4,8192), {'resolution':'1920x1080'}, {'ok':True},
                 self.state(running,4,8192), {'resolution':'2560x1440'}
             ]) as api:
                 self.m.configure(4,8192,'2560x1440')
                 self.assertEqual(api.call_args_list, [
                     (('settings/resources',),), (('settings/display',),),
-                    (('settings/resources','4 8192'),), (('settings/display','2560x1440'),),
+                    (('settings/resources',),), (('settings/resources','4 8192'),),
+                    (('settings/resources',),), (('settings/display',),), (('settings/display','2560x1440'),),
                     (('settings/resources',),), (('settings/display',),)])
 
     def test_unchanged_never_posts(self):
@@ -200,24 +279,159 @@ class Resources(unittest.TestCase):
             api.assert_called_once_with('settings/resources')
 
     def test_resources_rejected_never_write_display(self):
-        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
-            self.state(), {'resolution':'1920x1080'}, {'ok':False}
-        ]) as api:
-            with self.assertRaises(RuntimeError):
-                self.m.configure(4,8192,'2560x1440')
-            self.assertEqual(api.call_count,3)
+        for result in ({'ok':False}, TimeoutError()):
+            with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
+                self.state(), {'resolution':'1920x1080'}, self.state(), result,
+                {'resolution':'1920x1080'}, self.state()
+            ]) as api:
+                with self.assertRaises(self.m.ConfigurationIncomplete) as caught:
+                    self.m.configure(4,8192,'2560x1440')
+                self.assertFalse(caught.exception.resources_saved)
+                self.assertEqual([c.args for c in api.call_args_list if len(c.args)==2],
+                                 [('settings/resources','4 8192')])
 
-    def test_display_rejected_rolls_back_resources(self):
-        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
-            self.state(), {'resolution':'1920x1080'}, {'ok':True}, {'ok':False}, {'ok':True}
-        ]) as api:
+    def test_interleaved_configuration_reads(self):
+        for case in ('initial','before_display','rollback','rollback_unavailable'):
+            with self.subTest(case=case):
+                current=self.state()
+                screen=['1920x1080']
+                writes=[]
+                changed=False
+                rejected=False
+                def api(path, body=None):
+                    nonlocal changed, rejected
+                    if body is not None:
+                        writes.append(body)
+                        if path=='settings/resources':
+                            current['cpus'],current['memory_mib']=map(int,body.split())
+                            if case=='before_display':
+                                screen[0]='3840x2160'
+                            return {'ok':True}
+                        rejected=True
+                        return {'ok':False}
+                    if path=='settings/resources':
+                        if changed and case=='rollback_unavailable':
+                            raise TimeoutError()
+                        return current.copy()
+                    if (case=='initial' and not writes or case.startswith('rollback') and rejected):
+                        changed=True
+                        current.update(cpus=8,memory_mib=10240)
+                    return {'resolution':screen[0]}
+                with patch.object(self.m,'check'),patch.object(self.m,'api',side_effect=api):
+                    with self.assertRaises(RuntimeError):
+                        self.m.configure(4,8192,'2560x1440',expected=(6,5120,'1920x1080'))
+                if case=='before_display':
+                    self.assertEqual(writes,['4 8192'])
+                    self.assertEqual(screen[0],'3840x2160')
+                else:
+                    self.assertEqual(writes,[] if case=='initial' else ['4 8192','2560x1440'])
+                    self.assertEqual((current['cpus'],current['memory_mib']),(8,10240))
+
+    def test_settings_lock_across_post_and_release_on_error(self):
+        def api(path,body=None):
+            if body is None:
+                return self.state() if path=='settings/resources' else {'resolution':'1920x1080'}
+            with patch.object(self.m,'api') as second:
+                with self.assertRaises(RuntimeError):
+                    self.m.configure(8,10240,'1920x1080')
+                second.assert_not_called()
+            return {'ok':False}
+        with patch.object(self.m,'check'),patch.object(self.m,'api',side_effect=api) as mock:
             with self.assertRaises(RuntimeError):
+                self.m.configure(4,8192,'1920x1080')
+            self.assertEqual([c.args for c in mock.call_args_list if len(c.args)==2],
+                             [('settings/resources','4 8192')])
+            self.m.configure(6,5120,'1920x1080')
+        self.assertFalse(self.m.back.exists())
+
+
+    def test_display_failure_preserves_concurrent_resources(self):
+        current = self.state()
+        writes = []
+        def api(path, body=None):
+            if path == 'settings/resources':
+                if body is None:
+                    return current.copy()
+                writes.append(body)
+                current['cpus'], current['memory_mib'] = map(int, body.split())
+                return {'ok':True}
+            if body is None:
+                return {'resolution':'1920x1080'}
+            current.update(cpus=8, memory_mib=10240)  # Another WSM client.
+            return {'ok':False}
+
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=api):
+            with self.assertRaises(RuntimeError):
+                self.m.configure(4,8192,'2560x1440',expected=(6,5120,'1920x1080'))
+        self.assertEqual((current['cpus'],current['memory_mib']), (8,10240))
+        self.assertEqual(writes, ['4 8192'])
+
+    def failed_display(self, failure, screen, resources):
+        replies = [self.state(), {'resolution':'1920x1080'}, self.state(), {'ok':True},
+                   self.state(False,4,8192), {'resolution':'1920x1080'}, failure, screen, resources]
+        with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=replies) as api:
+            with self.assertRaises(self.m.ConfigurationIncomplete) as caught:
                 self.m.configure(4,8192,'2560x1440')
-            api.assert_called_with('settings/resources','6 5120')
+            self.assertEqual([c.args for c in api.call_args_list if len(c.args)==2],
+                             [('settings/resources','4 8192'),('settings/display','2560x1440')])
+            self.assertEqual([c.args for c in api.call_args_list[-2:]],
+                             [('settings/display',),('settings/resources',)])
+        self.assertTrue(caught.exception.resources_saved)
+        return caught.exception
+
+    def test_uncertain_display_failure_does_not_restore_blindly(self):
+        for screen in ('2560x1440','3840x2160'):
+            error = self.failed_display(TimeoutError(), {'resolution':screen}, self.state(False,4,8192))
+            self.assertEqual(error.current,(4,8192,screen))
+            self.assertEqual(error.partial,screen!='2560x1440')
+
+    def test_display_rejected_preserves_resources_for_manual_correction(self):
+        error = self.failed_display({'ok':False}, {'resolution':'1920x1080'}, self.state(False,4,8192))
+        self.assertTrue(error.partial)
+        self.assertEqual(str(error),idioma.tr('Configuración aplicada parcialmente'))
+        self.assertEqual(error.previous,(6,5120,'1920x1080'))
+        self.assertEqual(error.requested,(4,8192,'2560x1440'))
+        self.assertEqual(error.current,(4,8192,'1920x1080'))
+
+    def test_snapshot_only_shows_confirmed_fields(self):
+        for screen, resources, expected in (
+                (TimeoutError(),self.state(False,8,10240),(8,10240,None)),
+                ({'resolution':'1920x1080'},OSError(),(None,None,'1920x1080')),
+                ({'ok':False,'resolution':'1920x1080'},dict(cpus=True,memory_mib=5376),(None,5376,None)),
+                ({'resolution':'private'},dict(cpus=8,memory_mib=-1),(8,None,None)),
+                (None,dict(self.state(),ok=False),(None,None,None))):
+            error = self.failed_display(RuntimeError('private'),screen,resources)
+            self.assertFalse(error.partial)
+            self.assertEqual(error.current,expected)
+            self.assertEqual(str(error),idioma.tr('Configuración sin confirmar'))
+
+    def test_display_only_rejection_never_writes_resources(self):
+        with patch.object(self.m,'check'),patch.object(self.m,'api',side_effect=[
+            self.state(), {'resolution':'1920x1080'}, {'ok':False},
+            {'resolution':'1920x1080'}, self.state()
+        ]) as api:
+            with self.assertRaises(self.m.ConfigurationIncomplete) as caught:
+                self.m.configure(6,5120,'2560x1440')
+            self.assertFalse(caught.exception.partial)
+            self.assertEqual([c.args for c in api.call_args_list if len(c.args)==2],
+                             [('settings/display','2560x1440')])
+
+    def test_lost_final_readback_never_reports_success(self):
+        with patch.object(self.m,'check'),patch.object(self.m,'api',side_effect=[
+            self.state(), {'resolution':'1920x1080'}, self.state(), {'ok':True},
+            self.state(False,4,8192), {'resolution':'1920x1080'}, {'ok':True},
+            OSError(), {'resolution':'2560x1440'}, self.state(False,4,8192)
+        ]) as api:
+            with self.assertRaises(self.m.ConfigurationIncomplete) as caught:
+                self.m.configure(4,8192,'2560x1440')
+            self.assertEqual(caught.exception.current,caught.exception.requested)
+            self.assertFalse(caught.exception.partial)
+            self.assertEqual([c.args[1] for c in api.call_args_list if len(c.args)==2],
+                             ['4 8192','2560x1440'])
 
     def test_confirm_readback(self):
         with patch.object(self.m,'check'), patch.object(self.m,'api',side_effect=[
-            self.state(), {'resolution':'1920x1080'}, {'ok':True},
+            self.state(), {'resolution':'1920x1080'}, self.state(), {'ok':True},
             self.state(), {'resolution':'1920x1080'}
         ]):
             with self.assertRaises(RuntimeError):
@@ -442,6 +656,255 @@ class ApplicationCatalog(unittest.TestCase):
             self.assertIn('StrictHostKeyChecking=yes', run.call_args.args[0])
 
 
+class UsbHostHci(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.device = dict(vendor=0x05ac, product=0x828d, bus=1, address=8, kind='apple', attached=False)
+        self.usb = self.root/'sys/bus/usb/devices'
+        self.controllers = self.root/'sys/class/bluetooth'
+        self.node = self.root/'sys/devices/usb1/1-2/1-2.1'
+        for directory in (self.usb, self.controllers, self.node):
+            directory.mkdir(parents=True)
+        (self.usb/self.node.name).symlink_to(self.node)
+        for key, value in (('busnum','1'),('devnum','8'),('idVendor','05ac'),('idProduct','828d')):
+            (self.node/key).write_text(value+'\n')
+        self.enterContext(patch.object(self.m, 'P', side_effect=lambda path: self.root/str(path).lstrip('/')))
+        self.enterContext(patch.object(self.m, 'check'))
+
+    def controller(self, node):
+        child = node/(node.name+':1.0')/'bluetooth/hci0'
+        child.mkdir(parents=True)
+        (self.controllers/'hci0').symlink_to(child)
+
+    def test_reported_bluetooth_of_another_vendor(self):
+        (self.node/'idVendor').write_text('8087')
+        (self.node/'idProduct').write_text('0033')
+        self.controller(self.node)
+        device = dict(self.device, vendor=0x8087, product=0x33, kind='bluetooth', host_hci=False)
+        with patch.object(self.m, 'api', return_value=dict(ok=True,devices=[device])) as api:
+            original, = self.m.usb_devices()
+            self.assertIs(original.get('host_hci'), True)
+            (self.controllers/'hci0').unlink()
+            with self.assertRaises(RuntimeError):
+                self.m.change_usb(original)
+            self.assertEqual([c.args for c in api.call_args_list], [('usb/devices',)]*2)
+
+    def test_exact_usb_identity(self):
+        self.assertIs(self.m.usb_host_hci(self.device), False)
+        self.controller(self.node)
+        self.assertIs(self.m.usb_host_hci(self.device), True)
+        for key in ('bus','address','vendor','product'):
+            with self.subTest(key=key):
+                self.assertIsNone(self.m.usb_host_hci(dict(self.device, **{key:self.device[key]+1})))
+        (self.usb/'1-3').symlink_to(self.node)
+        self.assertIsNone(self.m.usb_host_hci(self.device))
+
+    def test_other_usb_device_and_incomplete_topology(self):
+        self.controller(self.node/'1-2.1.3')
+        self.assertIs(self.m.usb_host_hci(self.device), False)
+        (self.controllers/'hci0').unlink()
+        (self.controllers/'hci0').symlink_to(self.root/'gone')
+        self.assertIsNone(self.m.usb_host_hci(self.device))
+        (self.node/'devnum').write_text('invalid')
+        self.assertIsNone(self.m.usb_host_hci(self.device))
+
+    def test_local_hci_revalidated_before_assignment(self):
+        data = dict(ok=True, devices=[dict(self.device, host_hci=True)])
+        with patch.object(self.m, 'api', return_value=data) as api:
+            original, = self.m.usb_devices()
+            self.assertIs(original['host_hci'], False)
+            self.assertTrue(self.m.bluetooth_device(original))
+            self.controller(self.node)
+            with self.assertRaises(RuntimeError):
+                self.m.change_usb(original)
+            self.assertEqual([c.args for c in api.call_args_list], [('usb/devices',)]*2)
+
+
+class Graphics(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.enterContext(patch.object(self.m, 'check'))
+        self.pid = self.enterContext(patch.object(self.m, 'active_pid',return_value=15))
+        self.info = {'vm/status':dict(pid=15,state='ready',last_error='PRIVATE'),
+                     'settings/display':dict(resolution='3840x2160'),
+                     'settings/desktop-mode':dict(enabled=False,gpu_desktop=False),
+                     'settings/ui-scale':dict(scale=125),
+                     'stream/status':dict(watching=True,frames=0,transport='vnc'),
+                     'stream/windows':[dict(bundle='com.apple.finder',w=902,h=501,covered=1,
+                                            layer=0,missing=0,title='PRIVATE',x=12345)]}
+        def read(path,*,timeout):
+            self.assertEqual(timeout, 1)
+            return self.info[path]
+        self.api = self.enterContext(patch.object(self.m, 'api',side_effect=read))
+
+    def test_read_only_no_image_or_titles(self):
+        text = self.m.graphics_report()
+        self.assertIn('3840x2160',text)
+        self.assertIn('902×501',text)
+        self.assertIn('vnc',text)
+        self.assertIn('125 %',text)
+        self.assertNotIn('PRIVATE',text)
+        self.assertNotIn('12345',text)
+        self.assertEqual([x.args[0] for x in self.api.call_args_list],list(self.info))
+
+    def test_configuration_not_equated_with_current_display(self):
+        self.info['settings/display']['resolution']='1920x1080'
+        with patch.object(self.m,'local_text',return_value='[extra_env]\nREIMS_VGPU_HEADLESS_MODE="2560x1440"\nOTHER="PRIVATE"'):
+            report = self.m.graphics_report()
+            self.assertIn('1920x1080',report)
+            self.assertIn('2560x1440',report)
+            self.assertNotIn('PRIVATE',report)
+
+    def test_stale_pid_rejects_all_stream_data(self):
+        self.pid.side_effect = [15,16]
+        self.assertNotIn('902×501',self.m.graphics_report())
+        self.pid.side_effect = None
+        self.info['vm/status']['pid'] = 999
+        self.assertNotIn('vnc',self.m.graphics_report())
+        self.api.reset_mock()
+        self.assertIsNone(self.m.launch_observation()[0])
+        self.assertEqual(self.api.call_count,1)
+
+    def test_no_apps_in_gpu_or_unknown(self):
+        for mode in ({},{'gpu_desktop':True},{'gpu_desktop':0,'enabled':False},
+                     {'gpu_desktop':False,'enabled':True}):
+            self.info['settings/desktop-mode']=mode
+            self.assertNotIn('vnc',self.m.graphics_report())
+            self.assertNotIn('stream/status',[x.args[0] for x in self.api.call_args_list])
+
+    def test_no_details_for_inactive_or_malformed_stream(self):
+        for stream in ({'watching':False}, {'watching':1}, {'watching':True,'ok':False}):
+            self.info['stream/status']=stream
+            self.assertNotIn('902×501',self.m.graphics_report())
+        self.info['stream/status']=dict(watching=True,transport='PRIVATE',frames=True)
+        self.info['stream/windows']=[dict(self.info['stream/windows'][0],w=True)]
+        text=self.m.graphics_report()
+        for value in ('PRIVATE','True','902×501'):
+            self.assertNotIn(value,text)
+
+    def test_several_windows_and_panels(self):
+        w=self.info['stream/windows'][0]
+        self.assertEqual(self.m.finder_summary([w,dict(w,layer=2),dict(w,missing=1)]).count('×'),1)
+        self.assertEqual(self.m.finder_summary([w]*1000).count('×'),6)
+        for data in ([None],{'ok':False},[dict(w,covered=-2)]):
+            self.assertNotIn('902',self.m.finder_summary(data))
+
+    def test_conflicting_guest_signal_does_not_confirm_ready(self):
+        ready = self.info['vm/status']
+        self.assertEqual(self.m.guest_phase(ready,15),'ready')
+        for connected in (False, 1, None, 'true'):
+            with self.subTest(connected=connected):
+                self.assertEqual(self.m.guest_phase(dict(ready,guest_connected=connected),15),'')
+
+    def test_application_requires_frames_except_desktop(self):
+        item=dict(title='Finder')
+        for n in (False,0,True,None,-1,'1'):
+            self.assertFalse(self.m.window_reported([dict(item,frames=n)],'Finder'))
+        self.assertTrue(self.m.window_reported([dict(item,frames=2)],'finder'))
+        self.assertTrue(self.m.window_reported([dict(item,desktop=True,frames=0)],'Finder'))
+        self.assertFalse(self.m.window_reported([dict(item,frames=1,ok=False)],'Finder'))
+
+
+class BootChecks(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.vm = self.root/'machine'
+        self.vm.mkdir()
+        self.enterContext(patch.object(self.m,'vm',self.vm))
+        self.enterContext(patch.object(self.m.equipo,'mounts',return_value={}))
+        self.enterContext(patch.object(self.m,'check_location'))
+
+    def test_boot_lock_orders_and_error(self):
+        with self.assertRaisesRegex(ValueError,'simulated'), self.m.boot_lock():
+            with self.assertRaises(RuntimeError), self.m.boot_lock():
+                self.fail('duplicate')
+            with self.assertRaises(RuntimeError), self.m.backup_lock(create=True):
+                self.fail('maintenance')
+            raise ValueError('simulated')
+        self.assertFalse(self.m.back.exists())
+        with self.m.backup_lock(create=True):
+            with self.assertRaises(RuntimeError), self.m.boot_lock():
+                self.fail('boot')
+        with self.m.boot_lock():
+            pass
+
+    def test_mode_change_blocks_finder_and_shared_start(self):
+        with self.m.boot_lock(), patch.object(self.m,'share_status',return_value=True), patch.object(self.m,'api') as api:
+            with self.assertRaises(RuntimeError):
+                self.m.open_finder()
+            api.assert_not_called()
+        with self.m.backup_lock(launch=True):
+            with self.assertRaises(RuntimeError), self.m.boot_lock():
+                self.fail('shared launch still active')
+
+    def test_timeout_keeps_lock_until_child_exits(self):
+        import time
+        script = self.root/'wait.py'
+        script.write_text('import time, pathlib\nfor i in range(300):\n if pathlib.Path(__file__).with_suffix(".end").exists():break\n time.sleep(.01)\n')
+        try:
+            with self.assertRaises(RuntimeError), self.m.boot_lock() as locks:
+                self.m.run_boot(sys.executable,script,locks,timeout=0.1)
+            with self.assertRaises(RuntimeError), self.m.backup_lock(create=True):
+                self.fail('lost lock')
+            with self.assertRaises(RuntimeError), self.m.boot_lock():
+                self.fail('duplicate')
+        finally:
+            script.with_suffix('.end').touch()
+        for _ in range(200):
+            try:
+                with self.m.backup_lock(create=True):
+                    return
+            except RuntimeError:
+                time.sleep(.01)
+        self.fail('lock leaked')
+
+    def test_command_exit_zero_does_not_confirm_a_session(self):
+        good = dict(pid=42,state='ready')
+        mode = dict(gpu_desktop=False,enabled=False)
+        for status,display,pids in (({},mode,[42]), (dict(good,state='starting'),mode,[42]),
+                (dict(good,pid=43),mode,[42]), (good,{},[42]), (good,mode,[42,43]),
+                (dict(good,state='paused'),mode,[42]), (dict(good,state=[]),mode,[42])):
+            with self.m.boot_lock() as locks, patch.object(self.m,'run_boot') as run, \
+                    patch.object(self.m,'api',side_effect=[status,display]), patch.object(self.m,'active_pid',side_effect=pids):
+                with self.assertRaises(RuntimeError):
+                    self.m.boot_command('apps',locks)
+                run.assert_called_once()
+
+    def test_expired_or_nonzero_command_is_not_repeated(self):
+        for error in (TimeoutError(), RuntimeError('exit 1')):
+            with self.m.boot_lock() as locks, patch.object(self.m,'run_boot',side_effect=error) as run, \
+                    patch.object(self.m,'api') as api, self.assertRaises(RuntimeError):
+                self.m.boot_command('apps',locks)
+            run.assert_called_once()
+            api.assert_not_called()
+
+    def test_empty_post_and_truncated_response(self):
+        import http.client
+        with patch.object(self.m,'local_http') as session:
+            response=session.return_value.open.return_value.__enter__.return_value
+            response.read.return_value=b'{"ok":true}'
+            self.m.api('fs/open','')
+            self.assertEqual(session.return_value.open.call_args.kwargs['timeout'],125)
+            self.m.api('vm/status')
+            self.assertEqual(session.return_value.open.call_args.kwargs['timeout'],2)
+            response.read.side_effect=http.client.IncompleteRead(b'{')
+            self.assertEqual(self.m.optional_status('vm/status'),{})
+
+    def test_changed_resources_before_resolution_save(self):
+        r=dict(cpus=8,memory_mib=30720,max_cpus=16,max_mib=32768,running=True)
+        with patch.object(self.m,'check'),patch.object(self.m,'api',side_effect=[r,{'resolution':'3840x2160'}]) as api:
+            with self.assertRaises(RuntimeError):
+                self.m.configure(6,30720,'1920x1080',expected=(6,30720,'3840x2160'))
+            self.assertEqual(api.call_count,2)
+
+    def test_finder_timeout_never_retried(self):
+        with patch.object(self.m,'check_launch'),patch.object(self.m,'share_status',return_value=True), \
+             patch.object(self.m,'api',side_effect=TimeoutError()) as api:
+            with self.assertRaises(RuntimeError):
+                self.m.open_finder()
+            api.assert_called_once_with('fs/open','')
+
+
 class RestartVM(unittest.TestCase):
     setUp = Manager.setUp
 
@@ -455,7 +918,9 @@ class RestartVM(unittest.TestCase):
         pidfile.write_text('123')
         (vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib = 1\n')
         order = []
-        def api(path):
+        def api(path, **kw):
+            if path == 'stream/status':
+                return {'watching': fault != 'disconnected'}
             if path == 'settings/desktop-mode':
                 return {'gpu_desktop':mode != 'apps' if fault != 'mode' else mode == 'apps',
                         'enabled': fault == 'desktop_streaming'}
@@ -466,7 +931,7 @@ class RestartVM(unittest.TestCase):
                 return {'pid':999}
             if fault == 'off' and not order:
                 return {'pid':0}
-            return {'pid':int(pidfile.read_text()) if pidfile.exists() else 0}
+            return {'pid':int(pidfile.read_text()) if pidfile.exists() else 0, 'state':'ready'}
         def command(*args, **kw):
             if args[1] == 'stop':
                 self.assertEqual(args, (self.root/'wsm','stop'))
@@ -492,7 +957,7 @@ class RestartVM(unittest.TestCase):
         disconnect = Mock(side_effect=unmount)
         # The PID file is real. Simulate only /proc/<pid>/exe matching the expected QEMU.
         with patch.object(Path, 'samefile', return_value=True), \
-                patch.object(self.m,'check'), patch.object(self.m,'root',self.root), patch.object(self.m,'vm',vm), patch.object(self.m,'binario',self.root/'wsm'), patch.object(self.m,'api',side_effect=api), patch.object(self.m,'run',side_effect=command), patch.object(self.m.time,'monotonic',side_effect=[0,31]):
+                patch.object(self.m,'check'), patch.object(self.m,'root',self.root), patch.object(self.m,'vm',vm), patch.object(self.m,'binario',self.root/'wsm'), patch.object(self.m,'api',side_effect=api), patch.object(self.m,'run',side_effect=command), patch.object(self.m,'run_boot',side_effect=lambda script,mode,locks: command(script,mode)), patch.object(self.m.time,'monotonic',side_effect=[0,31]):
             if fault:
                 with self.assertRaises((RuntimeError,OSError)):
                     self.m.restart_vm(mode,disconnect)
@@ -542,6 +1007,7 @@ class RestartVM(unittest.TestCase):
         for fault in ('boot_missing','mode'):
             self.assertEqual(self.scenario(fault=fault),['unmount','stop','boot'])
         self.assertEqual(self.scenario('apps', 'desktop_streaming'), ['unmount','stop','boot'])
+        self.assertEqual(self.scenario('apps', 'disconnected'), ['unmount','stop','boot'])
 
     def test_pending_restart_before_and_after_stop(self):
         with patch.object(equipo, 'mounts', return_value={}):
@@ -685,6 +1151,33 @@ class BackupDeletion(unittest.TestCase):
                 self.m.backup()
             self.assertFalse(self.back.exists())
 
+    def test_move_preserves_concurrent_location_update(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            prefs = self.m.location_settings()
+            other = dict(source=str(self.back), target=str(self.back), inode=self.back.stat().st_ino)
+            def change(*args):
+                prefs.write_json(other)
+            with self.assertRaises(RuntimeError):
+                self.m.move_backups(Path(temp), change)
+            self.assertEqual(__import__('json').loads(prefs.path.read_text()), other)
+            self.assertTrue(self.old.is_dir())
+            self.assertFalse((Path(temp)/'backups').exists())
+
+    def test_move_rechecks_published_location_before_rename(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            prefs = self.m.location_settings()
+            other = dict(source=str(self.back), target=str(self.back), inode=self.back.stat().st_ino)
+            sync = os.fsync
+            def changed(fd):
+                sync(fd)
+                if os.path.samestat(os.fstat(fd), prefs.directory.stat()):
+                    prefs.write_json(other)
+            with patch.object(os, 'fsync', side_effect=changed), self.assertRaises(RuntimeError):
+                self.m.move_backups(Path(temp))
+            self.assertEqual(__import__('json').loads(prefs.path.read_text()), other)
+            self.assertTrue(self.old.is_dir())
+            self.assertFalse((Path(temp)/'backups').exists())
+
     def test_move_sync_failure_reports_both_paths(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
             parent = Path(temp)
@@ -712,7 +1205,7 @@ class BackupDeletion(unittest.TestCase):
             moved = self.m.back
             selected = moved/self.old.name
             before = self.m.backup_inventory(selected)
-            busy = idioma.tr('Hay otra operación de copias en curso.')
+            busy = idioma.tr('Hay una operación de copias, configuración o arranque en curso.')
             with self.m.backup_lock(launch=True):
                 for operation in (self.m.backup, lambda: self.m.restore(selected),
                                   lambda: self.m.compact_disk(None, selected),
@@ -917,8 +1410,52 @@ class BackupDeletion(unittest.TestCase):
                 self.delete()
         self.assertTrue(self.old.is_dir())
 
+    def test_delete_preserves_late_write_through_open_descriptor(self):
+        mkdir = os.mkdir
+        with (self.old/'wsm-default/disk.qcow2').open('ab') as writer:
+            def changed(name, *args, **kwargs):
+                mkdir(name, *args, **kwargs)
+                if str(name).startswith('.eliminando-'):
+                    writer.write(b'late')
+                    writer.flush()
+            with patch.object(os, 'mkdir', changed), self.assertRaises(RuntimeError) as err:
+                self.delete()
+        hidden, = self.back.glob('.eliminando-*')
+        self.assertIn(str(hidden), str(err.exception))
+        self.assertTrue((hidden/self.old.name/'wsm-default/disk.qcow2').read_bytes().endswith(b'late'))
+        issues = []
+        self.assertTrue(self.m.list_backups(issues)[1])
+        self.assertIn(hidden.name, [name for name, reason in issues])
+        self.m.verify(self.new)
+
+    def test_delete_never_removes_extra_in_isolation_directory(self):
+        mkdir = os.mkdir
+        def changed(name, *args, **kwargs):
+            mkdir(name, *args, **kwargs)
+            if str(name).startswith('.eliminando-'):
+                (self.back/name/'note').write_bytes(b'external')
+        with patch.object(os, 'mkdir', changed), self.assertRaises(RuntimeError):
+            self.delete()
+        hidden, = self.back.glob('.eliminando-*')
+        self.assertEqual((hidden/'note').read_bytes(), b'external')
+        self.assertTrue(self.old.is_dir())
+        self.m.verify(self.new)
+
+    def test_delete_never_removes_late_entry_during_cleanup(self):
+        unlink = os.unlink
+        def changed(name, *args, **kwargs):
+            if name == 'SHA256SUMS':
+                hidden, = self.back.glob('.eliminando-*')
+                (hidden/self.old.name/'wsm-default/late').write_bytes(b'external')
+            return unlink(name, *args, **kwargs)
+        with patch.object(os, 'unlink', changed), self.assertRaises(RuntimeError):
+            self.delete()
+        hidden, = self.back.glob('.eliminando-*')
+        self.assertEqual((hidden/self.old.name/'wsm-default/late').read_bytes(), b'external')
+        self.m.verify(self.new)
+
     def test_interrupted_deletion_reports_isolated_copy(self):
-        with patch.object(self.m.shutil,'rmtree',side_effect=PermissionError('interrupted')):
+        with patch.object(os, 'unlink', side_effect=PermissionError('interrupted')):
             with self.assertRaises(RuntimeError) as err:
                 self.delete()
         hidden=list(self.back.glob('.eliminando-*'))
@@ -1079,6 +1616,22 @@ class DiskCompaction(unittest.TestCase):
         previous, = self.vm.glob('.compactando-*/disk.qcow2')
         self.assertEqual(previous.stat().st_ino, original)
         self.assertEqual(self.disk.read_bytes(), b'compact')
+
+    def test_compaction_keeps_original_if_backup_changes_after_exchange(self):
+        original = self.disk.stat()
+        exchange = self.m.compact_exchange
+        def changed(active, temporary):
+            exchange(active, temporary)
+            (self.copy/'wsm-default/disk.qcow2').write_bytes(b'changed')
+        with patch.object(self.m, 'compact_exchange', changed), self.assertRaises(RuntimeError) as err:
+            self.perform()
+        kept, = self.vm.glob('.compactando-*.original')
+        self.assertTrue(os.path.samestat(kept.stat(), original))
+        self.assertEqual(self.disk.read_bytes(), b'compact')
+        self.assertIn(str(self.copy), str(err.exception))
+        self.assertIn(str(kept), str(err.exception))
+        with self.assertRaises(RuntimeError):
+            self.m.check_pending_restore()
 
     def test_compaction_preserves_original_if_stage_changes_after_exchange(self):
         exchange = self.m.compact_exchange
@@ -1255,8 +1808,9 @@ class StartupAndUSB(unittest.TestCase):
         for p in (patch.object(self.m,'vm',self.vm), patch.object(self.m,'check')):
             p.start()
             self.addCleanup(p.stop)
+        self.enterContext(patch.object(self.m, 'usb_host_hci', return_value=False))
         self.bt = dict(bus=1, address=4, vendor=0x8087, product=0x33,
-                       kind='bluetooth', attached=False)
+                       kind='bluetooth', attached=False, host_hci=False)
 
     def test_running_kernel_gate(self):
         with patch.object(self.m.os,'uname') as uname:
@@ -1782,7 +2336,7 @@ print(mask())
     def test_first_backup_excluded_by_launch_without_backups(self):
         self.back.rename(self.root/'legacy')
         space = shutil.disk_usage(self.root)._replace(free=10*2**30)
-        busy = idioma.tr('Hay otra operación de copias en curso.')
+        busy = idioma.tr('Hay una operación de copias, configuración o arranque en curso.')
         with patch.object(shutil, 'disk_usage', return_value=space):
             with self.m.backup_lock(launch=True):
                 self.assertFalse(self.back.exists())
@@ -2048,6 +2602,9 @@ print(mask())
         (extra/'wsm-default').mkdir(parents=True)
         (extra/'wsm-default/disk.qcow2').touch()
         self.assertEqual(self.m.list_backups(), ([self.selected],True))
+        issues = []
+        self.assertEqual(self.m.list_backups(issues), ([self.selected],True))
+        self.assertEqual([name for name, reason in issues], ['Partial'])
         sums = self.selected/'SHA256SUMS'
         original = self.root/'manifest'
         sums.rename(original)
@@ -2159,7 +2716,7 @@ try:
     with motor.backup_lock(launch=launch,create=not launch):
         os._exit(83)
 except RuntimeError as err:
-    if str(err)!=motor.tr('Hay otra operación de copias en curso.'):
+    if str(err)!=motor.tr('Hay una operación de copias, configuración o arranque en curso.'):
         raise
     sys.exit(71)
 """
