@@ -144,17 +144,25 @@ The manager reserves `~/Mac` for this feature only if empty and not already moun
 
 ## Screenshots
 
-These GTK4 screenshots show the development candidate running under Xvfb. The internal version is still 2.9.8. Host, apps, resources, paths and update responses are simulated. The earlier Finder example is preserved separately.
+These GTK4 screenshots show the 2.9.9 interface in a test environment. The build still displayed 2.9.8. Machine status, paths and update responses are simulated.
 
 [![Overview with macOS running](docs/overview.webp)](docs/overview.webp)
 
-| Applications | Settings: both sharing directions and resources |
+| Applications | Settings and resource profiles |
 | --- | --- |
 | [![Application catalog and registered launchers](docs/apps.webp)](docs/apps.webp) | [![Virtual machine resources and profile](docs/settings.webp)](docs/settings.webp) |
 
 | Backups | Tools |
 | --- | --- |
 | [![VM backup controls](docs/backups.webp)](docs/backups.webp) | [![Detected WSM installation and tools](docs/tools.webp)](docs/tools.webp) |
+
+### Compact windows
+
+| Section menu with the sidebar collapsed | WSM compatibility checks and local components |
+| --- | --- |
+| [![Section menu with the sidebar collapsed](docs/screenshots/sections.webp)](docs/screenshots/sections.webp) | [![WSM compatibility checks and local components](docs/screenshots/compatibility.webp)](docs/screenshots/compatibility.webp) |
+
+[View all eight compact layouts, including dark mode and high contrast](docs/screenshots/README.md)
 
 ### Integrated update in the lab
 
