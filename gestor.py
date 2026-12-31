@@ -1,6 +1,10 @@
+import os
+if __name__ == '__main__':
+    os.umask(0o077)
+
 import idioma
 from idioma import tr
-import gi, threading, os, sys, time, subprocess
+import gi, threading, sys, time, subprocess
 gi.require_version('Gtk', '4.0')
 gi.require_version('Adw', '1')
 from gi.repository import Adw, Gtk, Gio, GLib
@@ -326,32 +330,10 @@ class Window(Adw.ApplicationWindow):
             self.compact_button)
         b.append(label(tr('Selecciona una copia de seguridad reciente antes de compactar. El análisis no modifica archivos.'), 'dim-label'))
 
-        def selected(*_):
-            i = self.pick.get_selected()
-            valid = i < len(self.copies)
-            self.verify_button.set_sensitive(valid)
-            self.restore_button.set_sensitive(valid)
-            self.delete_button.set_sensitive(valid and len(self.copies) > 1)
-            try:
-                if valid:
-                    path = self.copies[i]
-                    kind = tr('Recuperación tras restauración') if path.name.startswith('Anterior-') else tr('Copia de la máquina')
-                    self.copyinfo.set_title(GLib.markup_escape_text(kind + ' · ' + m.copy_label(path)))
-                    self.copyinfo.set_subtitle(GLib.markup_escape_text(str(path)))
-                    self.copyinfo.set_tooltip_text(str(path))
-                else:
-                    self.copyinfo.set_title(tr('Sin copias disponibles'))
-            except OSError:
-                self.copyinfo.set_title(tr('Actualiza las copias'))
-                self.delete_button.set_sensitive(False)
-                valid = False
-            if not valid:
-                self.copyinfo.set_subtitle('')
-                self.copyinfo.set_tooltip_text(None)
-            self.copyinfo.set_sensitive(valid)
-        self.pick.connect('notify::selected', selected)
-        self.selection = selected
-        selected()
+        self.selected_copy = None
+        self.updating_copies = False
+        self.pick.connect('notify::selected', self.selection)
+        self.selection()
         self.nav_group(tr('Soporte'))
         t = self.page(tr('Herramientas'), icon='applications-system-symbolic')
         t.append(label(tr('Herramientas'), 'title-1'))
@@ -359,7 +341,7 @@ class Window(Adw.ApplicationWindow):
         row(g, tr('Instalación WSM detectada'), str(m.root), button(tr('Abrir carpeta'), lambda: self.openpath(m.root)))
         row(g, tr('Actualizaciones del gestor'), tr('Comprueba versiones, instala y vuelve a una versión anterior.'), button(tr('Abrir'), self.check_updates))
         row(g, tr('Revisar accesos retirados'), tr('Retira de macOS Apps y del escritorio los accesos pendientes de versiones anteriores.'), button(tr('Sincronizar'), self.sync_removed))
-        for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), lambda: Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None))]:
+        for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Interfaz local para el cuadro recortado.'), self.open_wsm_web)]:
             row(g, name, desc, button(tr('Abrir'), fn))
         self.build_help()
         self.nav_sync()
@@ -1576,8 +1558,7 @@ class Window(Adw.ApplicationWindow):
                 for item in self.back_rows:
                     item.set_subtitle(GLib.markup_escape_text(str(m.back)))
                     item.set_tooltip_text(str(m.back))
-                self.copies = []
-                self.pick.set_model(Gtk.StringList.new([]))
+                self.set_copies([])
                 self.result(title, out, err)
             message = tr('Con macOS y WSM apagados, se moverá todo el directorio, incluidos archivos de GNOME. La máquina y su disco seguirán donde están. Elige el mismo volumen y un destino sin backups.')
             self.confirm(title, message + '\n\n' + str(m.back) + '\n→ ' + os.path.join(parent, 'backups'),
@@ -2026,7 +2007,8 @@ class Window(Adw.ApplicationWindow):
                 if k == 'stop':
                     m.run(m.binario, 'stop', '--service', timeout=300)
                 else:
-                    m.run(m.root / 'scripts/mac.sh', k, timeout=600)
+                    with m.backup_lock(launch=True):
+                        m.run(m.root / 'scripts/mac.sh', k, timeout=600)
                 return {'stop': tr('Apagado solicitado'), 'window': tr('Apertura en ventana solicitada'), 'start': tr('Pantalla completa solicitada'), 'apps': tr('Modo de aplicaciones solicitado'), 'ui': tr('Abriendo la biblioteca de WSM')}[k]
             def done(out, err):
                 if k != 'ui':
@@ -2039,12 +2021,79 @@ class Window(Adw.ApplicationWindow):
         else:
             execute()
 
+    def open_wsm_web(self):
+        try:
+            m.check()
+            with m.backup_lock(launch=True):
+                Gio.AppInfo.launch_default_for_uri('http://127.0.0.1:17421/', None)
+        except Exception as exc:
+            self.report('Error', exc)
+
     def openpath(self, path):
         try:
             m.check()
             Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
         except Exception as e:
             self.report('Error', e)
+
+    def selection(self, *_):
+        if self.updating_copies:
+            return
+        i = self.pick.get_selected()
+        self.selected_copy = None
+        if i < len(self.copies):
+            path = self.copies[i]
+            try:
+                inventory = m.backup_inventory(path)
+                kind = (tr('Recuperación tras restauración') if m.re.fullmatch(r'Anterior-[0-9]{8}-[0-9]{6}', path.name)
+                        else tr('Copia de la máquina'))
+                self.copyinfo.set_title(GLib.markup_escape_text(kind + ' · ' + m.copy_label(path)))
+                self.copyinfo.set_subtitle(GLib.markup_escape_text(str(path)))
+                self.copyinfo.set_tooltip_text(str(path))
+                self.selected_copy = (path, inventory)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self.copyinfo.set_title(tr('Actualiza las copias'))
+                self.notice.set_label(str(exc))
+        else:
+            self.copyinfo.set_title(tr('Selecciona una copia válida.') if self.copies else tr('Sin copias disponibles'))
+        valid = self.selected_copy is not None
+        if not valid:
+            self.copyinfo.set_subtitle('')
+            self.copyinfo.set_tooltip_text(None)
+        self.copyinfo.set_sensitive(valid)
+        self.verify_button.set_sensitive(valid)
+        self.restore_button.set_sensitive(valid)
+        manual = valid and not m.dated_backup(self.selected_copy[0])
+        self.delete_button.set_sensitive(valid and not manual and len(self.copies) > 1)
+        self.delete_button.set_tooltip_text(tr('Solo se pueden eliminar copias con fecha y hora en el nombre.') if manual else None)
+
+    def set_copies(self, paths):
+        # Gtk.DropDown selects index 0 as soon as its model changes. Never let
+        # that transient choice authorize an operation, even with one item left.
+        previous = self.selected_copy
+        self.copies = paths
+        self.updating_copies = True
+        try:
+            labels = [p.name for p in paths]
+            self.pick.set_model(Gtk.StringList.new(labels + [tr('Selecciona una copia válida.')]))
+            self.pick.set_selected(paths.index(previous[0]) if previous and previous[0] in paths else len(paths))
+        finally:
+            self.updating_copies = False
+        self.selection()
+        if previous and self.selected_copy != previous:
+            self.pick.set_selected(len(paths))
+            self.notice.set_label(tr('La copia ha cambiado o ya no está disponible. Selecciona otra vez.'))
+
+    def confirmed_copy(self):
+        if not self.selected_copy:
+            return None
+        try:
+            m.check_selection(*self.selected_copy)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.pick.set_selected(len(self.copies))
+            self.report('Error', exc)
+            return None
+        return self.selected_copy
 
     def refresh(self):
         if self.busy or self.update_restart_required:
@@ -2056,36 +2105,39 @@ class Window(Adw.ApplicationWindow):
             m.check()
             self.listapps()
             m.check_location()
-            self.copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and not p.is_symlink() and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
-            self.copies.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            self.pick.set_model(Gtk.StringList.new([p.name for p in self.copies]))
-            self.selection()
+            copies = sorted([p for p in m.back.glob('*') if not p.name.startswith('.') and not p.is_symlink() and (p / 'SHA256SUMS').is_file() and (p / 'wsm-default/disk.qcow2').is_file()], reverse=True)
+            copies.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
+            self.set_copies(copies)
         except Exception as e:
+            self.set_copies([])
             self.notice.set_label(str(e))
             return
         if not self.resources_dirty():
             self.readcfg()
 
     def copyaction(self, restore):
-        n = self.pick.get_selected()
-        if n >= len(self.copies):
-            return self.report(tr('Copias'), tr('Selecciona una copia válida.'))
-        p = self.copies[n]
+        selected = self.confirmed_copy()
+        if not selected:
+            return
+        p, inventory = selected
         if restore:
             detail = tr('Origen: ') + str(p) + '\n' + tr('Destino activo: ') + str(m.vm)
+            detail += '\n\n' + tr('Solo se activarán los cinco archivos verificados. Los auxiliares y qemu.pid quedan fuera.')
             detail += '\n\n' + tr('La copia elegida se conserva. La máquina actual pasará a una carpeta Anterior en backups. Mantén WSM cerrado.')
             self.confirm(tr('¿Sustituir la máquina actual?'), detail,
-                         lambda: self.task(tr('Restauración'), lambda report: self.reverse_before(m.restore, p, report), tracked=True))
+                         lambda: self.task(tr('Restauración'), lambda report: self.reverse_before(m.restore, p, report, inventory), tracked=True))
         else:
-            self.task(tr('Verificación'), lambda report: m.verify(p, report), tracked=True)
+            self.task(tr('Verificación'), lambda report: m.verify(p, report, inventory), tracked=True)
 
     def delete_copy(self):
-        n = self.pick.get_selected()
-        if n >= len(self.copies) or len(self.copies) < 2:
+        selected = self.confirmed_copy()
+        if not selected:
+            return
+        if len(self.copies) < 2:
             return self.report(tr('Copias'), tr('No hay otra copia verificada. Se conserva la copia seleccionada.'))
-        p = self.copies[n]
+        p, inventory = selected
         try:
-            expected = m.backup_identity(p)
+            expected = inventory[0]
             details = m.copy_label(p)
         except (OSError, ValueError) as e:
             return self.report('Error', e)
@@ -2093,20 +2145,20 @@ class Window(Adw.ApplicationWindow):
                      p.name + '\n' + details + '\n\n' +
                      tr('Se comprobará otra copia completa antes de eliminar toda la carpeta seleccionada, incluidos sus archivos auxiliares. No se puede deshacer. Mantén macOS y WSM cerrados.'),
                      lambda: self.task(tr('Verificando y eliminando copia'),
-                                       lambda: m.delete_backup(p, expected)), True)
+                                       lambda: m.delete_backup(p, expected, inventory)), True)
 
     def analyze_disk(self):
         if self.launches or self.scanning or self.update_restart_required:
             return self.toast(tr('Espera a que terminen las operaciones en curso.'))
-        i = self.pick.get_selected()
-        backup = self.copies[i] if i < len(self.copies) else None
+        selected = self.confirmed_copy()
+        backup, inventory = selected or (None, None)
         def done(data, err):
             if err:
                 return self.report('Error', err)
-            self.compact_dialog(data, backup)
+            self.compact_dialog(data, backup, inventory=inventory)
         self.task(tr('Analizando disco QCOW2'), m.compact_analysis, finish=done)
 
-    def compact_dialog(self, data, backup=None, result=False):
+    def compact_dialog(self, data, backup=None, result=False, inventory=None):
         title = tr('Resultado de la compactación') if result else tr('Compactar disco QCOW2')
         w = Adw.Window(transient_for=self, modal=True, default_width=620, title=title)
         outer = box(space=0)
@@ -2152,7 +2204,7 @@ class Window(Adw.ApplicationWindow):
                 w.close()
                 self.confirm(tr('¿Compactar el disco de macOS?'),
                              tr('Comprueba que la copia seleccionada es reciente. Mantén macOS, el servicio WSM y las demás aplicaciones de Mac cerrados hasta finalizar. Desconecta ~/Mac. El proceso puede tardar varios minutos.'),
-                             lambda: self.start_compaction(data['identity'], backup))
+                             lambda: self.start_compaction(data['identity'], backup, inventory))
             start = button(tr('Compactar…'), proceed, 'suggested-action')
             start.set_sensitive(backup is not None and data['free'] >= data['required'])
             buttons.append(start)
@@ -2160,13 +2212,13 @@ class Window(Adw.ApplicationWindow):
         w.present()
         return w
 
-    def start_compaction(self, expected, backup):
+    def start_compaction(self, expected, backup, inventory):
         if self.launches or self.scanning or self.update_restart_required:
             return self.toast(tr('Espera a que terminen las operaciones en curso.'))
         def operation(report):
             if self.reverse.status()['kind'] != 'off':
                 raise RuntimeError(tr('Desconecta los archivos de macOS antes de compactar.'))
-            return m.compact_disk(expected, backup, report)
+            return m.compact_disk(expected, backup, report, inventory)
         def done(data, err):
             if err:
                 return self.report('Error', err)
@@ -2438,8 +2490,9 @@ class Window(Adw.ApplicationWindow):
         def send():
             m.check()
             m.check_launch()
-            if not a.launch([], None):
-                raise RuntimeError(tr('No se pudo iniciar ') + name)
+            with m.backup_lock(launch=True):
+                if not a.launch([], None):
+                    raise RuntimeError(tr('No se pudo iniciar ') + name)
         worker(send, sent)
 
     def newcopy(self):

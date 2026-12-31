@@ -1,5 +1,7 @@
-from gestor import Adw,Gtk,Window,DesktopAppInfo,m,Gio,MountBusy
 import os
+if __name__ == '__main__':
+ os.umask(0o077)
+from gestor import Adw,Gtk,Window,DesktopAppInfo,m,Gio,MountBusy
 m.check()
 print('Catálogo WSM:',len(m.catalog()),'aplicaciones')
 if not Gtk.init_check() or not (os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY')):
@@ -240,7 +242,7 @@ from unittest.mock import patch
 saved_copies = w.copies
 from pathlib import Path
 fake = [Path('/tmp/Tahoe-20261229-224758'), Path('/tmp/Tahoe-20261228-215511')]
-with patch.object(m,'copy_label',return_value='1 GiB'), patch.object(m,'backup_identity',return_value=(1,2,3)), patch.object(m,'delete_backup') as delete:
+with patch.object(m,'copy_label',return_value='1 GiB'), patch.object(m,'backup_inventory',return_value=((1,2,3),())), patch.object(m,'delete_backup') as delete:
  w.copies=fake[:1]
  w.pick.set_model(Gtk.StringList.new([p.name for p in w.copies]))
  w.selection()
@@ -263,10 +265,125 @@ with patch.object(m,'copy_label',return_value='1 GiB'), patch.object(m,'backup_i
   assert confirmations[0][3] is True
   delete.assert_not_called()
   confirmations[0][2]()
-  delete.assert_called_once_with(fake[1],(1,2,3))
-w.copies=saved_copies
-w.pick.set_model(Gtk.StringList.new([p.name for p in saved_copies]))
-w.selection()
+  delete.assert_called_once_with(fake[1],(1,2,3),((1,2,3),()))
+# Reordering and replacing the model must not change the authorized directory.
+with TemporaryDirectory() as temp, patch.object(m,'back',Path(temp)):
+ def add_backup(name):
+  p=m.back/name
+  (p/'wsm-default').mkdir(parents=True)
+  for n in m.files:(p/'wsm-default'/n).write_text(name)
+  (p/'SHA256SUMS').write_text(''.join(m.sha(p/'wsm-default'/n)+'  '+n+'\n' for n in m.files))
+  return p
+ a=add_backup('A-20261229-224758')
+ b=add_backup('B-20261229-225758')
+ with patch.object(m,'check_location'), patch.object(m,'check'), patch.object(m.equipo,'mounts',return_value={}):
+  w.refresh()
+  assert not w.selected_copy
+  w.pick.set_selected(w.copies.index(a))
+  initial=w.selected_copy
+  assert initial==(a,m.backup_inventory(a))
+  with patch.object(w,'task',side_effect=lambda title,fn,**kw:fn(m.no_progress)), patch.object(m,'verify') as verify:
+   w.verify_button.emit('clicked')
+   verify.assert_called_once_with(a,m.no_progress,initial[1])
+  w.refresh()
+  assert w.selected_copy==initial
+  for name in ('Nueva-20261230-100000','Anterior-20261230-110000'):
+   add_backup(name)
+   w.refresh()
+   assert w.selected_copy==initial and w.copies[w.pick.get_selected()]==a
+  confirmations=[]
+  with patch.object(w,'confirm',side_effect=lambda *args:confirmations.append(args)), \
+       patch.object(w,'task',side_effect=lambda title,fn,**kw:fn(m.no_progress)), \
+       patch.object(w.reverse,'disconnect'), patch.object(m,'restore') as restore:
+   w.restore_button.emit('clicked')
+   assert len(confirmations)==1 and str(a) in confirmations[0][1]
+   a.rename(m.back/'.original')
+   add_backup(a.name)
+   confirmations[0][2]()
+   restore.assert_called_once_with(a,m.no_progress,initial[1])
+  w.refresh()
+  assert w.selected_copy is None and not w.restore_button.get_sensitive()
+  w.refresh()
+  assert w.selected_copy is None and not w.delete_button.get_sensitive()
+  w.pick.set_selected(w.copies.index(a))
+  assert w.selected_copy and w.selected_copy!=initial
+  (a/'wsm-default/vm.toml').write_text('changed')
+  w.refresh()
+  assert w.selected_copy is None and not w.verify_button.get_sensitive()
+  w.pick.set_selected(w.copies.index(b))
+  b.rename(m.back/'.deleted')
+  w.refresh()
+  assert w.selected_copy is None and w.pick.get_selected()==len(w.copies)
+  w.pick.set_selected(w.copies.index(a))
+  assert w.selected_copy[0]==a and w.restore_button.get_sensitive()
+  manual=add_backup('Mi copia de casa')
+  custom=add_backup('Anterior-oficina-20261230-110000')
+  w.refresh()
+  w.pick.set_selected(w.copies.index(manual))
+  assert w.verify_button.get_sensitive() and w.restore_button.get_sensitive()
+  assert not w.delete_button.get_sensitive()
+  w.pick.set_selected(w.copies.index(custom))
+  assert w.copyinfo.get_title().startswith(tr('Copia de la máquina'))
+  w.pick.set_selected(w.copies.index(m.back/'Anterior-20261230-110000'))
+  assert w.copyinfo.get_title().startswith(tr('Recuperación tras restauración'))
+w.selected_copy=None
+w.set_copies(saved_copies)
+# Pending recovery must block launch requests without disabling stop or doctor.
+from unittest.mock import Mock
+def immediate(fn, done):
+ try:
+  value=fn()
+ except RuntimeError as err:
+  done(None,str(err))
+ else:
+  done(value,None)
+def tool_action(title):
+ page=w.stack.get_child_by_name(tr('Herramientas'))
+ item=next(v for v in descendants(page) if isinstance(v,Adw.ActionRow) and v.get_title()==tr(title))
+ next(v for v in descendants(item) if isinstance(v,Gtk.Button) and v.get_label()==tr('Abrir')).emit('clicked')
+with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.object(m,'back',Path(temp)/'backups'), \
+     patch.object(m,'vm',Path(temp)/'wsm-default'), patch.object(m,'check_location'), \
+     patch.object(m,'check'), patch.object(m.equipo,'mounts',return_value={}), \
+     patch.object(w.reverse,'disconnect') as disconnect, patch.object(m,'run') as command, \
+     patch('gestor.worker',immediate), patch.object(w,'report') as report, \
+     patch.object(w,'refresh'), patch.object(w,'notify_completion'), \
+     patch.object(Gio.AppInfo,'launch_default_for_uri') as web:
+ m.vm.mkdir()
+ (m.vm/'vm.toml').write_text('memory_mib=1')
+ pending=m.back/'.restaurar-interrupted'
+ pending.mkdir(parents=True)
+ for mode in ('window','start','apps'):
+  w.action(mode)
+ tool_action('Biblioteca y ajustes')
+ tool_action('WSM en el navegador')
+ launcher=Mock()
+ w.launchapp(launcher,'test-pending','Test')
+ assert report.call_count==6
+ assert all(c.args[0]=='Error' and str(pending) in str(c.args[1]) for c in report.call_args_list)
+ command.assert_not_called()
+ disconnect.assert_not_called()
+ launcher.launch.assert_not_called()
+ web.assert_not_called()
+ w.action('stop')
+ command.assert_called_once_with(m.binario,'stop','--service',timeout=300)
+ tool_action('Diagnóstico')
+ command.assert_called_with(m.binario,'doctor',ok=(0,1))
+ assert pending.is_dir()
+ pending.rename(m.back/'archived-test')
+ command.reset_mock()
+ with patch.object(m,'check_startup') as startup:
+  w.action('ui')
+  command.assert_called_once_with(m.root/'scripts/mac.sh','ui',timeout=600)
+  startup.assert_not_called()
+ command.reset_mock()
+ disconnect.side_effect=pending.mkdir
+ w.action('window')
+ command.assert_not_called()
+ assert str(pending) in str(report.call_args.args[1])
+ with patch.object(w.overlay,'add_toast') as toast:
+  for title in ('Restauración','Copiando y verificando'):
+   w.result(tr(title),'unexpected success','I/O')
+  toast.assert_not_called()
 # Exercise the common progress lifecycle; obsolete GTK show/hide methods fail CI.
 import warnings
 from unittest.mock import patch
@@ -287,6 +404,10 @@ def progress_worker(fn, done):
  assert w.task_elapsed.get_label()=='00:00:43'
  assert w.task_remaining.get_label()=='00:00:35'
  assert w.progress.get_fraction()==.55
+ final_phase=tr('Verificación final antes del intercambio')
+ w.paint_task_progress('Test',final_phase,.25,44,4)
+ assert w.task_phase.get_label()==final_phase and w.task_percent.get_label()==tr('Fase: ')+'25%'
+ assert w.task_elapsed.get_label()=='00:00:44' and w.task_remaining.get_label()=='00:00:12'
  w.paint_task_progress('Test', 'Check', None, 45, 0)
  assert w.task_percent.get_label()==tr('En curso')
  assert w.task_remaining.get_label()==tr('Sin estimación')

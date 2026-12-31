@@ -1,3 +1,4 @@
+import ctypes
 import idioma
 from idioma import tr
 import os, re, json, shutil, subprocess as sp, hashlib, time, urllib.request as web, urllib.error, tempfile, stat, fcntl, contextlib, secrets
@@ -11,13 +12,12 @@ back = root / 'backups'
 base=vm
 binario=equipo.binary(root)
 files = ['disk.qcow2', 'opencore.qcow2', 'vm.toml', 'OVMF_CODE.fd', 'OVMF_VARS.fd']
-os.umask(63)
 os.environ['WSM_ROOT'] = str(root)
 
-def run(*args, timeout=60, ok=(0,), progress=None, observe=None):
+def run(*args, timeout=60, ok=(0,), progress=None, observe=None, pass_fds=()):
     if progress is not None or observe is not None:
-        return run_progress(args, timeout, ok, progress, observe)
-    p = sp.run(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=timeout)
+        return run_progress(args, timeout, ok, progress, observe, pass_fds)
+    p = sp.run(args, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=timeout, pass_fds=pass_fds)
     if p.returncode not in ok:
         raise RuntimeError(p.stdout[-900:] or f"{tr('Error en ')}{args[0]}")
     return p.stdout.strip()
@@ -28,11 +28,11 @@ def qemu_progress(output):
     return min(1.0, float(values[-1])/100) if values else None
 
 
-def run_progress(args, timeout, ok, progress=None, observe=None):
+def run_progress(args, timeout, ok, progress=None, observe=None, pass_fds=()):
     # A temporary output file avoids a pipe deadlock and provides bounded polling
     # even when the subprocess is silent. No shell, same timeout/exit contract.
     with tempfile.TemporaryFile() as output:
-        with sp.Popen(args, stdout=output, stderr=sp.STDOUT) as proc:
+        with sp.Popen(args, stdout=output, stderr=sp.STDOUT, pass_fds=pass_fds) as proc:
             deadline = time.monotonic() + timeout
             last = None
             try:
@@ -150,6 +150,7 @@ def check_startup(memory=True):
 
 
 def check_launch():
+    check_pending_restore()
     # A running VM already holds its RAM. A stale PID file is not proof.
     try:
         pid = int((vm/'qemu.pid').read_text())
@@ -209,6 +210,7 @@ def restart_vm(mode, disconnect):
     if mode not in ('window', 'start', 'apps'):
         raise ValueError(tr('Modo de arranque desconocido.'))
     check()
+    check_pending_restore()
     pidfile = vm/'qemu.pid'
     status = api('vm/status')
     pid = status.get('pid') if isinstance(status, dict) else None
@@ -243,7 +245,8 @@ def restart_vm(mode, disconnect):
         time.sleep(0.5)
     check()
     check_startup()
-    run(root/'scripts/mac.sh', mode, timeout=600)
+    with backup_lock(launch=True):
+        run(root/'scripts/mac.sh', mode, timeout=600)
     final = api('vm/status')
     if not isinstance(final,dict) or type(final.get('pid')) is not int or final['pid'] <= 0 or final['pid'] == pid:
         raise RuntimeError(tr('No se pudo confirmar el nuevo arranque. Comprueba el estado de macOS.'))
@@ -270,16 +273,31 @@ def add(path, found=()):
     if not supported(path): raise ValueError(tr("Ruta desconocida"))
     if path not in [x[2] for x in found] and path not in [x[2] for x in catalog()]:
         raise ValueError(tr('Ruta desconocida'))
-    api('apps/add-builtin', path)
+    with backup_lock(launch=True):
+        api('apps/add-builtin', path)
     return tr('Solicitud aceptada. Actualiza la lista cuando WSM termine de añadir la aplicación.')
 
 def offline():
     check()
-    if running() or (vm / 'qemu.pid').exists() or run('pgrep', '-u', str(os.getuid()), '-x', 'wsmd', ok=(0, 1)):
+    # A timeout, malformed reply or empty JSON object is not proof of shutdown.
+    try:
+        api('settings/resources')
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, ConnectionRefusedError):
+            raise RuntimeError(tr('No se pudo confirmar que WSM esté cerrado.')) from exc
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise RuntimeError(tr('No se pudo confirmar que WSM esté cerrado.')) from exc
+    else:
+        raise RuntimeError(tr('Cierra WSM y apaga macOS antes de continuar.'))
+    if os.path.lexists(vm / 'qemu.pid') or run('pgrep', '-u', str(os.getuid()), '-x', 'wsmd', ok=(0, 1)):
         raise RuntimeError(tr('Cierra WSM y apaga macOS antes de continuar.'))
 
+def no_follow(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+
 def sha(p, progress=None):
-    with p.open('rb') as f:
+    with open(p, 'rb', opener=no_follow) as f:
         if progress is None:
             return hashlib.file_digest(f, 'sha256').hexdigest()
         total = os.fstat(f.fileno()).st_size
@@ -302,33 +320,66 @@ def hash_files(folder, progress, phase):
         progress(message)
         yield name, sha(folder/name, lambda value: progress(message, value))
 
-def verify(folder, progress=no_progress):
+def read_sums(folder):
+    # Accept GNU sha256sum text and binary markers. No duplicate/partial lists.
+    sums = {}
+    with open(folder/'SHA256SUMS', 'rb', opener=no_follow) as stream:
+        raw = stream.read(4097)
+    if len(raw) <= 4096:
+        for line in raw.splitlines():
+            match = re.fullmatch(rb'([0-9a-f]{64}) [ *]([a-zA-Z0-9_.-]+)', line)
+            if not match or match[2].decode() in sums:
+                break
+            sums[match[2].decode()] = match[1].decode()
+        else:
+            if set(sums) == set(files):
+                return sums
+    raise ValueError(tr('SHA256SUMS debe contener una suma por cada uno de los cinco archivos de la máquina.'))
+
+
+def check_hashes(folder, sums, progress=None):
+    hashes = (hash_files(folder, progress, tr('Verificando SHA-256')) if progress is not None
+              else ((name, sha(folder/name)) for name in files))
+    for name, digest in hashes:
+        if digest != sums[name]:
+            raise ValueError(tr('Firma SHA-256 incorrecta en ') + name)
+
+
+def final_hashes(folder, sums, progress):
+    """Measure one read of the five files. No UI calls during the commit checks."""
+    phase = tr('Verificación final antes del intercambio')
+    progress(phase)
+    sizes = {name: (folder/name).lstat().st_size for name in files}
+    total = sum(sizes.values())
+    done = 0
+    for name, size in sizes.items():
+        def report(fraction):
+            if total:
+                progress(phase, (done + fraction * size) / total)
+        if sha(folder/name, report) != sums[name]:
+            raise ValueError(tr('Firma SHA-256 incorrecta en ') + name)
+        done += size
+
+
+def check_images(folder, progress):
+    img = compact_image_tool()
+    for name in files[:2]:
+        progress(tr('Comprobando QCOW2') + ' · ' + name)
+        require_independent(img, folder/name)
+        run(img, 'check', '-f', 'qcow2', folder/name, timeout=1800)
+
+
+def verify(folder, progress=no_progress, expected=None):
     check_location()
-    if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
     check()
     folder = P(folder)
-    if folder.resolve().parent != back.resolve() or folder.is_symlink():
-        raise ValueError(tr('Ubicación incorrecta'))
-    v = folder / 'wsm-default'
-    if v.is_symlink() or any((p.is_symlink() for p in v.rglob('*'))):
-        raise ValueError(tr('Enlaces no admitidos'))
-    if any(not (v/n).is_file() for n in files) or (folder/"SHA256SUMS").is_symlink(): raise ValueError(tr("Ubicación incorrecta"))
-    sums = {line[66:]: line[:64] for line in (folder / 'SHA256SUMS').read_text().splitlines()}
-    for n, digest in hash_files(v, progress, tr('Verificando SHA-256')):
-        if digest != sums.get(n):
-            raise ValueError(tr('Firma SHA-256 incorrecta en ') + n)
-    img = root / 'runtime/reims-ctl/qemu/current/bin/qemu-img'
-    if not img.exists():
-        img = 'qemu-img'
-    for n in files[:2]:
-        progress(tr('Comprobando QCOW2') + ' · ' + n)
-        info = json.loads(run(img, 'info', '--output=json', v / n))
-        if (info.get('format') != 'qcow2' or 'backing-filename' in info
-                or 'full-backing-filename' in info or info.get('data-file')
-                or info.get('format-specific', {}).get('data', {}).get('data-file')):
-            raise ValueError(tr('Imagen dependiente o formato inesperado'))
-        run(img, 'check', '-f', 'qcow2', v / n, timeout=1800)
+    before = check_selection(folder, expected)
+    sums = read_sums(folder)
+    check_hashes(folder/'wsm-default', sums, progress)
+    check_images(folder/'wsm-default', progress)
+    check_selection(folder, before)
     return tr('Verificados cinco SHA-256 y ambos discos QCOW2.')
+
 
 def backup_identity(folder):
     st = P(folder).lstat()
@@ -375,7 +426,6 @@ def check_location():
 
 
 def move_backups(parent, progress=no_progress):
-    import ctypes
     global back
     offline()
     check_location()
@@ -432,19 +482,77 @@ def move_backups(parent, progress=no_progress):
     return tr('Directorio de copias') + '\n' + str(back)
 
 
-def backup_mounts(folder):
-    if any(equipo.is_under(p, folder) for p in equipo.mounts()):
-        raise ValueError(tr('La copia contiene un punto de montaje. No se puede eliminar.'))
+def backup_mounts(folder, mounts=None):
+    if mounts is None:
+        mounts = equipo.mounts()
+    if any(equipo.is_under(p, folder) for p in mounts):
+        raise ValueError(tr('La copia contiene un punto de montaje.'))
+
+def machine_inventory(path, *, stored=False):
+    """Only these five files are portable. Never restore runtime state."""
+    identity = backup_identity(path)
+    if path.resolve(strict=True) != path.absolute() or path.lstat().st_uid != os.getuid():
+        raise ValueError(tr('La ruta de la máquina no es segura.'))
+    names = {p.name for p in path.iterdir()}
+    for name in files:
+        if name not in names:
+            raise ValueError(tr('Falta un archivo de la máquina: ') + name)
+    # WSM Linux-port f809034 and its reims-ctl keep generated state here.
+    # Record its identity but never copy it into a prepared machine.
+    allowed = set(files) | {'wsm-profile', 'wsm-welcome-restart', 'qemu.log'}
+    if stored:
+        allowed.add('qemu.pid')
+    entries = {}
+
+    def record(name, directory=False):
+        st = (path/name).lstat()
+        valid = stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode) and st.st_nlink == 1
+        if not valid or st.st_dev != identity[0] or st.st_uid != os.getuid():
+            raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
+        entries[name] = file_identity(st)
+
+    for name in sorted(names):
+        if name in allowed or re.fullmatch(r'qemu\.pid\.stale-[0-9]+', name):
+            record(name)
+        elif name in ('snapshots', 'logs'):
+            record(name, directory=True)
+            for child in (path/name).iterdir():
+                item = name + '/' + child.name
+                if name != 'logs' or not re.fullmatch(r'(?:qemu|serial)(?:\.[1-4])?\.log', child.name):
+                    raise ValueError(tr('La máquina contiene elementos no admitidos: ') + item)
+                record(item)
+        else:
+            raise ValueError(tr('La máquina contiene elementos no admitidos: ') + name)
+    return identity, entries
+
+
+def file_identity(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def check_selection(folder, expected):
+    current = backup_inventory(folder)
+    if expected is not None and current != expected:
+        raise RuntimeError(tr('La copia seleccionada ha cambiado. Actualiza la lista.'))
+    return current
+
+
+def dated_backup(folder):
+    return bool(re.fullmatch(r'[\w .-]+-\d{8}-\d{6}', folder.name))
+
 
 def backup_inventory(folder):
     # Direct, visible, complete backups only; never follow links or mounts.
     folder = P(folder)
     if back.is_symlink():
         raise ValueError(tr('Enlaces no admitidos'))
-    if (folder.parent != back or folder.name.startswith('.')
-            or not re.fullmatch(r'[\w .-]+-\d{8}-\d{6}', folder.name)):
+    if folder.parent != back or folder.name.startswith('.') or folder.is_symlink() or not folder.is_dir():
+        raise ValueError(tr('Ubicación incorrecta'))
+    if not folder.name.isprintable() or not folder.name.strip():
         raise ValueError(tr('La copia debe ser una carpeta directa de backups con un nombre válido.'))
     identity = backup_identity(folder)
+    if identity[0] != back.stat().st_dev or folder.lstat().st_uid != os.getuid():
+        raise ValueError(tr('Ubicación incorrecta'))
     if (folder.resolve(strict=True) != folder.absolute()
             or folder.resolve() == vm.resolve()
             or equipo.is_under(vm.resolve(), folder.resolve())):
@@ -466,14 +574,7 @@ def backup_inventory(folder):
         valid_type = (layout | legacy)[name]
         if not valid_type((folder/name).lstat().st_mode):
             raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
-    v = folder/'wsm-default'
-    for name in files:
-        try:
-            st = (v/name).lstat()
-        except FileNotFoundError:
-            raise ValueError(tr('Falta un archivo de la máquina: ') + name) from None
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
+    machine_inventory(folder/'wsm-default', stored=True)
     # Reject unexpected objects, links and filesystem boundaries in the tree.
     def walk_error(exc):
         raise exc
@@ -482,39 +583,119 @@ def backup_inventory(folder):
         for name in sorted(dirs+names):
             p = P(current)/name
             st = p.lstat()
-            if (st.st_dev != identity[0] or not
-                    (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode))):
+            if (st.st_dev != identity[0] or not (stat.S_ISDIR(st.st_mode) or
+                    (stat.S_ISREG(st.st_mode) and st.st_nlink == 1))):
                 raise ValueError(tr('Enlaces no admitidos'))
-            entries.append((str(p.relative_to(folder)), st.st_dev, st.st_ino,
-                            st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+            entries.append((str(p.relative_to(folder)), *file_identity(st)))
     return identity, tuple(sorted(entries))
 
-@contextlib.contextmanager
-def backup_lock():
-    # The lock lives on the backups directory itself, without creating a file.
-    fd = os.open(back, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+def legacy_restore_remnant(path, mounts):
+    # A successful 2.9.6 restore left mkdtemp's eight-character suffix and
+    # only a copy of the selected manifest. Never follow or remove this entry.
+    if not re.fullmatch(r'\.restaurar-[a-z0-9_]{8}', path.name):
+        return False
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError(tr('Hay otra operación de copias en curso.')) from None
+        backup_mounts(path, mounts)
+        if not stat.S_ISDIR(path.lstat().st_mode) or {p.name for p in path.iterdir()} != {'SHA256SUMS'}:
+            return False
+        manifest = (path/'SHA256SUMS').lstat()
+        if not stat.S_ISREG(manifest.st_mode) or manifest.st_nlink != 1:
+            return False
+        read_sums(path)
+    except (OSError, ValueError, RuntimeError, sp.SubprocessError):
+        return False
+    return True
+
+
+def check_pending_restore(fd=None):
+    """Use the configured directory. A missing first-ever backups folder is normal."""
+    try:
         check_location()
-        yield fd
-    finally:
-        os.close(fd)
+        try:
+            current = back.lstat()
+        except FileNotFoundError:
+            if fd is None and back == root/'backups':
+                return
+            raise
+        mounts = equipo.mounts()
+        if (not stat.S_ISDIR(current.st_mode) or back.resolve(strict=True) != back
+                or (fd is not None and not os.path.samestat(current, os.fstat(fd)))
+                or back in mounts):
+            raise ValueError(tr('Ubicación incorrecta'))
+        paths = []
+        for path in sorted(back.iterdir()):
+            if path.name.startswith('.restaurar-') and not legacy_restore_remnant(path, mounts):
+                paths.append(path)
+            if path.name.startswith('.pendiente-Anterior-'):
+                paths.extend((path, back/path.name.removeprefix('.pendiente-')))
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, sp.SubprocessError) as exc:
+        raise RuntimeError(tr('No se pudo comprobar si hay una restauración pendiente. Revisa la ubicación de las copias.')
+                           + '\n' + str(back) + '\n' + str(exc)) from exc
+    if paths:
+        raise RuntimeError(tr('Restauración pendiente. No arranques WSM ni borres archivos. Revisa las rutas en los detalles.')
+                           + '\n' + '\n'.join(map(str, (vm, *paths))))
+
+
+def lock_directory(stack, path, mode):
+    # Each acquisition needs its own open file description, also within one
+    # process. Closing it releases the flock even on exceptional exits.
+    try:
+        fd = stack.enter_context(directory_fd(path))
+        fcntl.flock(fd, mode | fcntl.LOCK_NB)
+        if path.resolve(strict=True) != path or not os.path.samestat(os.fstat(fd), path.lstat()):
+            raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+        return fd
+    except BlockingIOError:
+        raise RuntimeError(tr('Hay otra operación de copias en curso.')) from None
+    except OSError as exc:
+        raise RuntimeError(tr('No se pudo adquirir o comprobar el bloqueo. Revisa la carpeta y sus permisos.')
+                           + '\n' + str(path) + '\n' + str(exc)) from exc
+
+
+@contextlib.contextmanager
+def backup_lock(*, launch=False, create=False):
+    """Lock the installation first, then its backups directory if present."""
+    if launch and create:
+        raise ValueError('launch and create are mutually exclusive')
+    mode = fcntl.LOCK_SH if launch else fcntl.LOCK_EX
+    with contextlib.ExitStack() as locks:
+        installation = lock_directory(locks, root, mode)
+        # Only the first backup can create this directory. A configured
+        # location that disappeared must never be recreated implicitly.
+        if create:
+            check_location()
+        missing = False
+        if (launch or create) and back == root/'backups':
+            try:
+                os.stat(back.name, dir_fd=installation, follow_symlinks=False)
+            except FileNotFoundError:
+                if create:
+                    os.mkdir(back.name, mode=0o700, dir_fd=installation)
+                else:
+                    missing = True
+        fd = None if missing else lock_directory(locks, back, mode)
+        check_pending_restore(fd)
+        if not os.path.samestat(os.fstat(installation), root.lstat()):
+            raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+        yield installation if missing else fd
+
+
+def require_independent(img, path):
+    info = json.loads(run(img, 'info', '--output=json', path))
+    if (info.get('format') != 'qcow2' or 'backing-filename' in info
+            or 'full-backing-filename' in info or info.get('data-file')
+            or info.get('format-specific', {}).get('data', {}).get('data-file')):
+        raise RuntimeError(tr('Imagen dependiente o formato inesperado'))
+
 
 def independent_live_disks():
-    img = root/'runtime/reims-ctl/qemu/current/bin/qemu-img'
-    if not img.exists():
-        img = 'qemu-img'
+    img = compact_image_tool()
     for name in files[:2]:
-        info = json.loads(run(img, 'info', '--output=json', vm/name))
-        if (info.get('format') != 'qcow2' or 'backing-filename' in info
-                or 'full-backing-filename' in info or info.get('data-file')
-                or info.get('format-specific', {}).get('data', {}).get('data-file')):
-            raise RuntimeError(tr('La máquina activa tiene discos dependientes. No se eliminarán copias.'))
+        require_independent(img, vm/name)
 
-def delete_backup(folder, expected):
+
+def delete_backup(folder, expected, inventory=None):
     """Delete one explicitly selected backup only after verifying another."""
     folder = P(folder)
     offline()
@@ -522,17 +703,19 @@ def delete_backup(folder, expected):
         raise ValueError(tr('Enlaces no admitidos'))
     if equipo.device(back) != perfil['uuid']:
         raise ValueError(tr('El volumen de copias no coincide con el volumen WSM registrado.'))
+    if not dated_backup(folder):
+        raise ValueError(tr('La copia debe ser una carpeta directa de backups con un nombre válido.'))
     if not shutil.rmtree.avoids_symlink_attacks:
         raise RuntimeError(tr('No se puede garantizar un borrado seguro.'))
     with backup_lock() as fd:
-        original = backup_inventory(folder)
+        original = check_selection(folder, inventory)
         if original[0] != expected:
             raise RuntimeError(tr('La copia seleccionada ha cambiado. Actualiza la lista.'))
         independent_live_disks()
         remaining = None
         # Try the other backups until one can be independently verified.
         for candidate in sorted(back.iterdir(), reverse=True):
-            if candidate == folder:
+            if candidate == folder or not dated_backup(candidate):
                 continue
             try:
                 before = backup_inventory(candidate)
@@ -581,7 +764,7 @@ def delete_backup(folder, expected):
 
 
 def copy(src, dst, progress=no_progress):
-    if shutil.disk_usage(dst.parent).free < sum((p.stat().st_size for p in src.rglob('*') if p.is_file())) + 5 * 2 ** 30:
+    if shutil.disk_usage(dst.parent).free < sum((src/name).lstat().st_size for name in files) + 5 * 2 ** 30:
         raise RuntimeError(tr('Espacio insuficiente para la copia y el margen de 5 GiB.'))
     # Sparse copies do not expose reliable percentages through GNU cp.
     # Report the allocation actually observed in the destination QCOW2, without
@@ -600,60 +783,335 @@ def copy(src, dst, progress=no_progress):
             progress(tr('Copiando QCOW2 · Espacio asignado en destino: ') +
                      f'{allocated/2**30:.2f} GiB')
             last = allocated
-    run('cp', '-a', '--sparse=always', '--reflink=never', src, dst, timeout=7200,
-        observe=observe)
+    # Pin all inputs and outputs before the first progress callback. GNU cp
+    # reopens these exact inodes, never a later occupant of a staging path.
+    with contextlib.ExitStack() as stack:
+        pairs = []
+        for name in files:
+            inp = stack.enter_context(open(src/name, 'rb', opener=no_follow))
+            out = stack.enter_context(open(dst/name, 'r+b', opener=no_follow))
+            for stream in (inp, out):
+                st = os.fstat(stream.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid():
+                    raise ValueError(tr('Tipo de archivo no admitido en la copia: ') + name)
+            destination = os.fstat(out.fileno())
+            if destination.st_size or destination.st_mode & 0o077:
+                raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+            pairs.append((inp.fileno(), out.fileno()))
+        deadline = time.monotonic() + 7200
+        for index, pair in enumerate(pairs):
+            run('cp', '--sparse=always', '--reflink=never', '--',
+                *(f'/proc/self/fd/{fd}' for fd in pair), pass_fds=pair,
+                timeout=max(0, deadline-time.monotonic()), observe=observe if index == 0 else None)
+
+
+def check_unused(paths):
+    fuser = shutil.which('fuser')
+    if not fuser:
+        raise RuntimeError(tr('Instala psmisc para comprobar si el disco está en uso.'))
+    message = tr('Hay archivos en uso o no se pudo comprobar. Cierra WSM y las aplicaciones que los utilizan.')
+    try:
+        result = sp.run([fuser, *map(str, paths)], capture_output=True, timeout=10)
+    except (OSError, sp.SubprocessError) as exc:
+        raise RuntimeError(message) from exc
+    if result.returncode != 1 or result.stdout.strip() or result.stderr.strip():
+        raise RuntimeError(message)
+
+
+@contextlib.contextmanager
+def idle_files(*folders):
+    """Probe visible users first, then hold advisory locks through copy/exchange."""
+    paths = [folder/name for folder in folders for name in files]
+    check_unused(paths)
+    with contextlib.ExitStack() as stack:
+        for path in paths:
+            stream = stack.enter_context(open(path, 'rb', opener=no_follow))
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise RuntimeError(tr('No se pudo bloquear el archivo: ') + path.name) from exc
+        yield
+
+
+def storage_guard(fd):
+    offline()
+    check_location()
+    if (back.resolve(strict=True) != back.absolute() or not os.path.samestat(os.fstat(fd), back.lstat())
+            or equipo.device(back) != perfil['uuid'] or back.stat().st_dev != vm.stat().st_dev):
+        raise RuntimeError(tr('La máquina o el volumen de copias han cambiado. Comprueba el montaje.'))
+    mounts = equipo.mounts()
+    if back in mounts or any(equipo.is_under(p, vm) for p in mounts):
+        raise ValueError(tr('No se admiten montajes dentro de la máquina ni en la carpeta de copias.'))
+    # Bind mounts can have matching st_dev and UUID but cannot exchange names.
+    def containing_mount(path):
+        parents = (p for p in mounts if equipo.is_under(path, p))
+        return max(parents, key=lambda p: len(p.parts), default=None)
+    mount = containing_mount(vm)
+    if mount is None or mount != containing_mount(back) or not equipo.local_mount(vm, mounts):
+        raise ValueError(tr('La máquina y las copias deben compartir un único montaje local identificable.'))
+
+
+def unchanged(actual, expected):
+    if actual != expected:
+        raise RuntimeError(tr('Los archivos han cambiado durante la operación. Revisa la máquina y la copia.'))
+
+
+def rename_directory(src_fd, src, dst_fd, dst, flags):
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(src_fd, os.fsencode(src), dst_fd, os.fsencode(dst), flags):
+        raise OSError(ctypes.get_errno(), tr('No se pudo completar el cambio atómico de directorios.'))
+
+
+@contextlib.contextmanager
+def directory_fd(path):
+    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def sync_machine(folder):
+    for name in files:
+        compact_fsync(folder/name)
+    compact_fsync(folder, True)
+
+
+class BackupStage:
+    """A private skeleton. Only remove the exact entries created here, before exchange."""
+    def __init__(self, fd, prefix, target):
+        self.fd = fd
+        self.path = back/(prefix + secrets.token_hex(12))
+        self.machine = self.path/'wsm-default'
+        self.target = target
+        self.marker = back/('.pendiente-' + target.name)
+        self.owned = {}
+        self.directories = {}
+        self.committing = False
+
+    def prepare(self):
+        for path in (self.path, self.machine):
+            path.mkdir(mode=0o700)
+            self.owned[path] = path.lstat()
+        for name in files:
+            path = self.machine/name
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                self.owned[path] = os.fstat(fd)
+            finally:
+                os.close(fd)
+        self.directories = {p: backup_identity(p) for p in (self.path, self.machine)}
+
+    def write_sums(self, sums):
+        self.check()
+        path = self.path/'SHA256SUMS'
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as stream:
+            self.owned[path] = os.fstat(fd)
+            self.directories[self.path] = backup_identity(self.path)
+            for name in files:
+                stream.write(sums[name] + '  ' + name + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+
+    def check(self):
+        if not os.path.samestat(os.fstat(self.fd), back.lstat()):
+            raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+        backup_mounts(self.path)
+        for folder, identity in self.directories.items():
+            unchanged(backup_identity(folder), identity)
+        for path, original in self.owned.items():
+            current = path.lstat()
+            if (not os.path.samestat(original, current) or current.st_mode & 0o077
+                    or (stat.S_ISREG(current.st_mode) and current.st_nlink != 1)):
+                raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+        for folder in (self.path, self.machine):
+            if folder in self.owned:
+                unchanged(set(folder.iterdir()), {p for p in self.owned if p.parent == folder})
+
+    def cleanup(self):
+        self.check()
+        # No recursive removal. Resolve names against their checked parent.
+        with contextlib.ExitStack() as stack:
+            parents = {back: self.fd}
+            for path, original in self.owned.items():
+                if stat.S_ISDIR(original.st_mode):
+                    fd = stack.enter_context(directory_fd(path))
+                    if not os.path.samestat(original, os.fstat(fd)):
+                        raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+                    parents[path] = fd
+            for path, original in reversed(self.owned.items()):
+                parent = parents[path.parent]
+                current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+                if not os.path.samestat(original, current):
+                    raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+                remove = os.rmdir if stat.S_ISDIR(original.st_mode) else os.unlink
+                remove(path.name, dir_fd=parent)
+        os.fsync(self.fd)
+
+    def publish(self, machine, sums):
+        # RENAME_NOREPLACE: never replace an existing backup, even an empty directory.
+        self.committing = True
+        rename_directory(self.fd, self.path.name, self.fd, self.target.name, 1)
+        os.fsync(self.fd)
+        storage_guard(self.fd)
+        if not os.path.samestat(self.owned[self.path], self.target.lstat()):
+            raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+        backup_inventory(self.target)
+        unchanged(machine_inventory(self.target/'wsm-default'), machine)
+        unchanged(read_sums(self.target), sums)
+
+    def mark_pending(self):
+        # Once the stage becomes Anterior-*, its name alone cannot warn a
+        # different process that publication has not yet been confirmed.
+        os.mkdir(self.marker.name, mode=0o700, dir_fd=self.fd)
+        self.marker_identity = os.stat(self.marker.name, dir_fd=self.fd, follow_symlinks=False)
+        os.fsync(self.fd)
+
+    def confirm_restore(self):
+        marker = os.stat(self.marker.name, dir_fd=self.fd, follow_symlinks=False)
+        if (not os.path.samestat(marker, self.marker_identity)
+                or marker.st_ctime_ns != self.marker_identity.st_ctime_ns):
+            raise RuntimeError(tr('Ha cambiado la carpeta temporal.'))
+        os.rmdir(self.marker.name, dir_fd=self.fd)
+        try:
+            os.fsync(self.fd)
+        except OSError:
+            # A failed sync leaves deletion uncertain. Restore the warning
+            # exclusively, never replacing an entry created by somebody else.
+            self.mark_pending()
+            raise
+
+
+@contextlib.contextmanager
+def staging(fd, prefix, target):
+    if os.path.lexists(target):
+        raise RuntimeError(tr('Ya existe una copia con ese nombre. No se sobrescribirá.'))
+    stage = BackupStage(fd, prefix, target)
+    try:
+        stage.prepare()
+        yield stage
+    except Exception as exc:
+        if not stage.committing:
+            try:
+                stage.cleanup()
+            except Exception as cleanup_error:
+                raise RuntimeError(tr('Revisa la carpeta temporal. No borres su contenido: ') +
+                                   str(stage.path) + '\n' + str(exc)) from cleanup_error
+            raise
+        # The exchange/publication may have succeeded even if a subsequent sync failed.
+        paths = [vm, stage.path, target]
+        if prefix.startswith('.restaurar-'):
+            paths.append(stage.marker)
+        raise RuntimeError(tr('Operación sin confirmar. No arranques WSM ni borres archivos. Revisa estas rutas: ')
+                           + '\n' + '\n'.join(map(str, (*paths, exc)))) from exc
+
 
 def backup(name='', progress=no_progress):
-    name = re.sub('[^\\w -]', '', name.strip())[:40].strip() or 'Tahoe'
+    name = re.sub(r'[^\w -]', '', name.strip())[:40].strip() or 'Tahoe'
     offline()
-    if back.is_symlink(): raise ValueError(tr("Enlaces no admitidos"))
-    check_location()
-    back.mkdir(exist_ok=True)
-    with backup_lock():
-        return _backup_locked(name, progress)
-
-def _backup_locked(name, progress=no_progress):
-    d = P(tempfile.mkdtemp(prefix='.parcial-', dir=back))
-    progress(tr('Copiando la máquina activa'))
-    copy(vm, d / 'wsm-default', progress)
-    (d / 'SHA256SUMS').write_text(''.join(digest + '  ' + n + '\n' for n, digest in hash_files(vm, progress, tr('Calculando SHA-256 del original'))))
-    offline()
-    verify(d, progress)
-    offline()
-    progress(tr('Guardando la copia verificada'))
-    target = back / (name + time.strftime('-%Y%m%d-%H%M%S'))
-    d.rename(target)
+    if back.is_symlink():
+        raise ValueError(tr('Enlaces no admitidos'))
+    with backup_lock(create=True) as fd:
+        storage_guard(fd)
+        compact_fsync(back.parent, True)
+        live = machine_inventory(vm)
+        target = back / (name + time.strftime('-%Y%m%d-%H%M%S'))
+        with staging(fd, '.parcial-', target) as stage:
+            progress(tr('Copiando la máquina activa'))
+            storage_guard(fd)
+            with idle_files(vm):
+                independent_live_disks()
+                stage.check()
+                unchanged(machine_inventory(vm), live)
+                copy(vm, stage.machine, progress)
+            sums = dict(hash_files(vm, progress, tr('Calculando SHA-256 del original')))
+            stage.write_sums(sums)
+            stage.check()
+            copied = machine_inventory(stage.machine)
+            check_hashes(stage.machine, sums, progress)
+            check_images(stage.machine, progress)
+            sync_machine(stage.machine)
+            compact_fsync(stage.path, True)
+            progress(tr('Guardando la copia verificada'))
+            storage_guard(fd)
+            with idle_files(vm, stage.machine):
+                stage.check()
+                unchanged(read_sums(stage.path), sums)
+                unchanged(machine_inventory(vm), live)
+                unchanged(machine_inventory(stage.machine), copied)
+                stage.publish(copied, sums)
     return tr('Copia verificada en ') + str(target)
 
-def restore(d, progress=no_progress):
-    offline()
-    with backup_lock():
-        return _restore_locked(d, progress)
 
-def _restore_locked(d, progress=no_progress):
-    verify(d, progress)
-    stage = P(tempfile.mkdtemp(prefix='.restaurar-', dir=back))
-    progress(tr('Preparando la máquina restaurada'))
-    copy(P(d) / 'wsm-default', stage / 'wsm-default', progress)
-    shutil.copyfile(P(d) / 'SHA256SUMS', stage / 'SHA256SUMS')
-    verify(stage, progress)
-    old = back / time.strftime('Anterior-%Y%m%d-%H%M%S')
-    old.mkdir()
-    (old / 'SHA256SUMS').write_text(''.join(digest + '  ' + n + '\n' for n, digest in hash_files(vm, progress, tr('Calculando SHA-256 de la máquina anterior'))))
+def restore(d, progress=no_progress, expected=None):
+    d = P(d)
     offline()
-    if vm.stat().st_dev != old.stat().st_dev:
-        raise RuntimeError(tr('Se requiere el mismo volumen'))
-    import ctypes
-    libc = ctypes.CDLL(None, use_errno=True)
-    progress(tr('Intercambiando la máquina activa'))
-    other = stage / 'wsm-default'
-    if libc.renameat2(-100, os.fsencode(vm), -100, os.fsencode(other), 2):
-        raise OSError(ctypes.get_errno(), tr('No se pudo intercambiar la VM. Se conserva la original.'))
-    try:
-        other.rename(old / 'wsm-default')
-    except Exception:
-        raise RuntimeError(tr('VM restaurada. La anterior está en ') + str(other))
+    with backup_lock() as fd:
+        storage_guard(fd)
+        selected = check_selection(d, expected)
+        live = machine_inventory(vm)
+        source = d/'wsm-default'
+        with idle_files(vm, source):
+            independent_live_disks()
+        verify(d, progress, selected)
+        sums = read_sums(d)
+        old = back / time.strftime('Anterior-%Y%m%d-%H%M%S')
+        # After EXCHANGE the stage itself is the complete previous backup.
+        # Its name records the previous VM directory inode for crash recovery.
+        with staging(fd, f'.restaurar-{live[0][1]}-', old) as stage:
+            progress(tr('Preparando la máquina restaurada'))
+            storage_guard(fd)
+            with idle_files(vm, source):
+                stage.check()
+                check_selection(d, selected)
+                unchanged(machine_inventory(vm), live)
+                copy(source, stage.machine, progress)
+            stage.check()
+            prepared = machine_inventory(stage.machine)
+            check_hashes(stage.machine, sums, progress)
+            check_images(stage.machine, progress)
+            prior = dict(hash_files(vm, progress, tr('Calculando SHA-256 de la máquina anterior')))
+            stage.write_sums(prior)
+            sync_machine(stage.machine)
+            sync_machine(vm)
+            compact_fsync(stage.path, True)
+            os.fsync(fd)
+            stage.check()
+            with directory_fd(vm.parent) as parent, directory_fd(stage.path) as temp:
+                os.fsync(parent)
+                # Rehash against the selected manifest, never a mutable staging manifest.
+                final_hashes(stage.machine, sums, progress)
+                progress(tr('Intercambiando la máquina activa'))
+                # From here through exchange, no progress or other UI callbacks.
+                storage_guard(fd)
+                with idle_files(vm, source, stage.machine):
+                    stage.check()
+                    check_selection(d, selected)
+                    unchanged(read_sums(stage.path), prior)
+                    if (not os.path.samestat(os.fstat(parent), vm.parent.lstat())
+                            or not os.path.samestat(os.fstat(temp), stage.path.lstat())):
+                        raise RuntimeError(tr('La ubicación ha cambiado. Reinicia el gestor.'))
+                    unchanged(machine_inventory(vm), live)
+                    unchanged(machine_inventory(stage.machine), prepared)
+                    stage.committing = True
+                    rename_directory(parent, vm.name, temp, 'wsm-default', 2)  # RENAME_EXCHANGE
+                    os.fsync(parent)
+                    os.fsync(temp)
+                    # Directory ctime changes on exchange. File identities must be exact.
+                    active_id, active_files = machine_inventory(vm)
+                    old_id, old_files = machine_inventory(stage.machine)
+                    unchanged((active_id[:2], active_files), (prepared[0][:2], prepared[1]))
+                    unchanged((old_id[:2], old_files), (live[0][:2], live[1]))
+                    unchanged(read_sums(stage.path), prior)
+                    check_selection(d, selected)
+                    stage.mark_pending()
+                    stage.publish((old_id, old_files), prior)
+                    unchanged(machine_inventory(vm), (active_id, active_files))
+                    check_selection(d, selected)
+                    stage.confirm_restore()
     return tr('VM restaurada. La anterior se conserva en ') + str(old)
+
 
 # Compact only the primary, independent image, with the VM fully stopped.
 COMPACT_MARGIN = 2 * 2**30
@@ -696,12 +1154,7 @@ def compact_guard(stage=None):
         raise ValueError(tr('La compactación requiere un volumen local sin montajes dentro de la máquina.'))
     # Check same-user open file references as well as the WSM service and PID file.
     # Do not stop or kill any process, and never bypass QEMU's image locks.
-    fuser = shutil.which('fuser')
-    if not fuser:
-        raise RuntimeError(tr('Instala psmisc para comprobar si el disco está en uso.'))
-    p = sp.run([fuser, str(disk)], capture_output=True, timeout=10)
-    if p.returncode != 1 or p.stdout.strip() or p.stderr.strip():
-        raise RuntimeError(tr('El disco está en uso o no se pudo comprobar. No se compactará.'))
+    check_unused([disk])
     return identity
 
 def compact_info(img, path):
@@ -737,7 +1190,7 @@ def compact_analysis():
                 free=shutil.disk_usage(vm).free)
 
 def compact_fsync(path, directory=False):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory else 0))
+    fd = no_follow(path, os.O_RDONLY | (os.O_DIRECTORY if directory else 0))
     try:
         os.fsync(fd)
     finally:
@@ -745,12 +1198,11 @@ def compact_fsync(path, directory=False):
 
 def compact_exchange(disk, new):
     # Atomic exchange keeps the original in staging until durability is confirmed.
-    import ctypes
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.renameat2(-100, os.fsencode(disk), -100, os.fsencode(new), 2):
         raise OSError(ctypes.get_errno(), tr('No se pudo intercambiar el disco. Se conserva el original.'))
 
-def compact_disk(expected, backup_folder, progress=no_progress):
+def compact_disk(expected, backup_folder, progress=no_progress, expected_backup=None):
     """No guest commands, no repair, no resize; publish only a verified exact copy."""
     if back.is_symlink() or equipo.device(back) != perfil['uuid']:
         raise ValueError(tr('El volumen de copias no coincide con el volumen WSM registrado.'))
@@ -761,7 +1213,7 @@ def compact_disk(expected, backup_folder, progress=no_progress):
         if analysis['free'] < analysis['required']:
             raise RuntimeError(tr('Espacio insuficiente para compactar con el margen de 2 GiB.'))
         candidate = P(backup_folder)
-        original_backup = backup_inventory(candidate)
+        original_backup = check_selection(candidate, expected_backup)
         progress(tr('Verificando la copia de seguridad'))
         verify(candidate, progress)
         if backup_inventory(candidate) != original_backup:
@@ -1078,8 +1530,9 @@ def set_share(enabled):
 def open_finder():
     if not share_status():
         raise RuntimeError(tr('Activa primero el acceso desde macOS.'))
-    if api('fs/open', '').get('ok') is not True:
-        raise RuntimeError(tr('WSM no pudo abrir Finder.'))
+    with backup_lock(launch=True):
+        if api('fs/open', '').get('ok') is not True:
+            raise RuntimeError(tr('WSM no pudo abrir Finder.'))
     return tr('Solicitud enviada a Finder.')
 
 

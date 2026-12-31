@@ -1,11 +1,22 @@
 """Offline regression tests. No real guest, desktop, account or network."""
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 import equipo
 import idioma
+
+def process_mask():
+    return next(line.split()[1] for line in Path('/proc/self/status').read_text().splitlines()
+                if line.startswith('Umask:'))
+
+
+INITIAL_MASK = process_mask()
+
 
 class Manager(unittest.TestCase):
     def setUp(self):
@@ -15,6 +26,9 @@ class Manager(unittest.TestCase):
         with patch.object(equipo, 'profile', return_value={'root':str(self.root)}):
             import motor
         self.m = motor
+        self.enterContext(patch.object(motor, 'root', self.root))
+        self.enterContext(patch.object(motor, 'back', self.root/'backups'))
+        self.assertEqual(process_mask(), INITIAL_MASK)
 
     def test_languages(self):
         self.assertEqual(idioma.detect({'LANG':'es_ES.UTF-8'}), 'es')
@@ -107,6 +121,10 @@ class OperationFeedback(unittest.TestCase):
             self.skipTest('GNU cp unavailable')
         src, dst = self.root/'src', self.root/'dst'
         src.mkdir()
+        dst.mkdir(mode=0o700)
+        for name in self.m.files:
+            (src/name).touch()
+            (dst/name).touch(mode=0o600)
         (src/'disk.qcow2').write_bytes(b'data' * 1024)
         events=[]
         with patch.object(self.m.shutil,'disk_usage',return_value=type('Usage',(),{'free':20*2**30})()):
@@ -127,12 +145,19 @@ class OperationFeedback(unittest.TestCase):
         (selected/'SHA256SUMS').write_text(''.join(
             self.m.sha(selected/'wsm-default'/n)+'  '+n+'\n' for n in self.m.files))
         events=[]
+        def copy_fixture(src,dst,progress):
+            for name in self.m.files:
+                shutil.copyfile(src/name,dst/name)
         def fake_run(*args, **kwargs):
             return '{"format":"qcow2"}' if args[1]=='info' else ''
         with patch.object(self.m,'vm',vm), patch.object(self.m,'back',back), \
                 patch.object(self.m,'offline'), patch.object(self.m,'check'), \
                 patch.object(self.m,'run',side_effect=fake_run), \
-                patch.object(self.m,'copy',side_effect=lambda src,dst,progress: shutil.copytree(src,dst)):
+                patch.object(equipo, 'device', return_value='lab'), \
+                patch.object(equipo, 'mounts', return_value={self.root: 'ext4'}), \
+                patch.object(self.m, 'perfil', {'uuid':'lab'}), \
+                patch.object(self.m, 'check_unused'), \
+                patch.object(self.m,'copy',side_effect=copy_fixture):
             self.m.restore(selected,lambda *event: events.append(event))
             previous, = list(back.glob('Anterior-*'))
             self.m.verify(previous)
@@ -237,6 +262,8 @@ class RestartVM(unittest.TestCase):
                     raise RuntimeError('stop failed')
                 if fault != 'still_running':
                     pidfile.unlink()
+                if fault == 'pending_after_stop':
+                    (self.m.back/'.restaurar-interrupted').mkdir(parents=True)
             else:
                 self.assertEqual(args,(self.root/'scripts/mac.sh',mode))
                 self.assertFalse(pidfile.exists())
@@ -285,6 +312,14 @@ class RestartVM(unittest.TestCase):
     def test_failed_boot_or_wrong_mode_not_success(self):
         for fault in ('boot_missing','mode'):
             self.assertEqual(self.scenario(fault=fault),['unmount','stop','boot'])
+
+    def test_pending_restart_before_and_after_stop(self):
+        with patch.object(equipo, 'mounts', return_value={}):
+            for mode in ('window', 'start', 'apps'):
+                with self.subTest(mode=mode), patch.object(self.m, 'back', self.root/mode/'backups'):
+                    self.m.back.mkdir(parents=True)
+                    self.assertEqual(self.scenario(mode, 'pending_after_stop'), ['unmount','stop'])
+                    self.assertEqual(self.scenario(mode, 'pending_before_stop'), [])
 
 class Sharing(unittest.TestCase):
     setUp = Manager.setUp
@@ -386,6 +421,31 @@ class BackupDeletion(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.m.backup()
             self.assertFalse(self.back.exists())
+
+    def test_launch_excludes_maintenance_after_move(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
+            self.m.move_backups(Path(temp))
+            moved = self.m.back
+            selected = moved/self.old.name
+            before = self.m.backup_inventory(selected)
+            busy = idioma.tr('Hay otra operación de copias en curso.')
+            with self.m.backup_lock(launch=True):
+                for operation in (self.m.backup, lambda: self.m.restore(selected),
+                                  lambda: self.m.compact_disk(None, selected),
+                                  lambda: self.delete(selected), lambda: self.m.move_backups(self.root)):
+                    with self.assertRaises(RuntimeError) as err:
+                        operation()
+                    self.assertEqual(str(err.exception), busy)
+                self.assertEqual(self.m.backup_inventory(selected), before)
+            # A stale instance must not recreate the default folder after the move.
+            with patch.object(self.m, 'back', self.back):
+                with self.assertRaises(RuntimeError):
+                    self.m.backup()
+                with self.assertRaises(RuntimeError), self.m.backup_lock(launch=True):
+                    self.fail('stale backup location accepted')
+            self.assertFalse(self.back.exists())
+            self.m.move_backups(self.root)
+            self.m.verify(self.old)
 
     def test_move_refusals(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')):
@@ -751,6 +811,7 @@ class DiskCompaction(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.m.compact_analysis()
 
     def test_real_qcow2(self):
+        self.assertEqual(process_mask(), INITIAL_MASK)
         import shutil, subprocess
         img=shutil.which('qemu-img')
         io=shutil.which('qemu-io')
@@ -862,3 +923,808 @@ class StartupAndUSB(unittest.TestCase):
         with patch.object(self.m,'api',side_effect=OSError):
             with self.assertRaisesRegex(RuntimeError,'USB'):
                 self.m.usb_devices()
+
+
+class RestoreIntegrity(unittest.TestCase):
+    """No WSM, network, real installation or production backups."""
+    def setUp(self):
+        Manager.setUp(self)
+        self.vm = self.root/'vms/wsm-default'
+        self.back = self.root/'backups'
+        self.selected = self.back/'Tahoe-20261229-224758'
+        self.source = self.selected/'wsm-default'
+        for folder in (self.vm, self.source):
+            folder.mkdir(parents=True)
+            for name in self.m.files:
+                (folder/name).write_bytes(b'current' if folder == self.vm else b'selected')
+        self.original = self.vm.stat().st_ino
+        self.sums()
+        self.enterContext(patch.multiple(self.m, root=self.root, vm=self.vm, back=self.back,
+                                        perfil=dict(root=str(self.root), uuid='lab', vm_uuid='lab')))
+        self.enterContext(patch.object(equipo, 'device', return_value='lab'))
+        # The lab can be on overlayfs. Model a local volume, retaining all
+        # real nested mounts and using the actual files and renameat2.
+        mounts = equipo.mounts
+        self.enterContext(patch.object(equipo, 'mounts', side_effect=lambda: {**mounts(), self.root:'ext4'}))
+        self.enterContext(patch.object(self.m, 'check'))
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'preferences')))
+        # Exercise the actual offline guard, simulating only the API and pgrep.
+        self.api = self.enterContext(patch.object(self.m, 'api',
+            side_effect=self.m.urllib.error.URLError(ConnectionRefusedError())))
+        self.run = self.m.run
+        self.enterContext(patch.object(self.m, 'run', side_effect=self.command))
+        self.expected = self.m.backup_inventory(self.selected)
+
+    def sums(self):
+        (self.selected/'SHA256SUMS').write_text(''.join(
+            self.m.sha(self.source/n)+'  '+n+'\n' for n in self.m.files))
+
+    def command(self, *args, **kwargs):
+        if args[0] == 'pgrep':
+            return ''
+        if args[0] == 'cp':
+            return self.run(*args, **kwargs)
+        if args[1] == 'info':
+            return '{"format":"qcow2"}'
+        if args[1] == 'check':
+            return ''
+        raise AssertionError(args)
+
+    def simulated(self):
+        # Keep real inventory, hashing, locks, sync, rename and recovery.
+        self.enterContext(patch.object(self.m, 'check_unused'))
+        self.enterContext(patch.object(equipo, 'mounts', return_value={self.root:'ext4'}))
+        def transfer(src, dst, progress):
+            for name in self.m.files:
+                shutil.copyfile(src/name, dst/name)
+        self.enterContext(patch.object(self.m, 'copy', side_effect=transfer))
+
+    def unchanged(self):
+        self.assertEqual(self.vm.stat().st_ino, self.original)
+        for name in self.m.files:
+            self.assertEqual((self.vm/name).read_bytes(), b'current')
+        self.assertTrue(self.selected.is_dir())
+        self.assertFalse(list(self.back.glob('Anterior-*')))
+
+    def test_import_preserves_process_umask(self):
+        code = """
+import os, equipo
+from pathlib import Path
+def mask():
+    return Path('/proc/self/status').read_text().split('Umask:')[1].split()[0]
+equipo.profile=lambda: dict(root=os.getcwd())
+before=mask()
+import motor
+assert mask()==before
+print(mask())
+"""
+        self.assertEqual(subprocess.check_output([sys.executable,'-B','-c',code],
+                         text=True).strip(), INITIAL_MASK)
+
+    def test_real_open_files(self):
+        if not shutil.which('fuser'):
+            self.skipTest('psmisc unavailable')
+        for name in self.m.files:
+            with self.subTest(name=name), (self.vm/name).open('rb'):
+                with self.assertRaises(RuntimeError):
+                    self.m.restore(self.selected)
+                with self.assertRaises(RuntimeError):
+                    self.m.backup()
+                self.unchanged()
+        with (self.source/'opencore.qcow2').open('rb'), self.assertRaises(RuntimeError):
+            self.m.restore(self.selected)
+        self.assertFalse(list(self.back.glob('.*-*')))
+
+    def test_open_after_verification(self):
+        if not shutil.which('fuser'):
+            self.skipTest('psmisc unavailable')
+        def change(message, *args):
+            if message == idioma.tr('Intercambiando la máquina activa'):
+                self.enterContext((self.vm/'OVMF_VARS.fd').open('rb'))
+        with patch.object(self.m.shutil,'disk_usage',return_value=shutil.disk_usage(self.root)._replace(free=10*2**30)):
+            with self.assertRaises(RuntimeError):
+                self.m.restore(self.selected, change)
+        self.unchanged()
+        self.assertFalse(list(self.back.glob('.restaurar-*')))
+
+    def test_lock_even_if_probe_reports_free(self):
+        self.simulated()
+        with (self.vm/'vm.toml').open('rb') as stream:
+            self.m.fcntl.flock(stream, self.m.fcntl.LOCK_SH)
+            with self.assertRaises(RuntimeError):
+                self.m.restore(self.selected)
+        self.unchanged()
+
+    def test_ambiguous_probe_and_service(self):
+        with patch.object(self.m.shutil, 'which', return_value='/synthetic/fuser'), \
+             patch.object(self.m.sp, 'run', return_value=subprocess.CompletedProcess([],1,b'',b'error')):
+            with self.assertRaises(RuntimeError):
+                self.m.check_unused([self.vm/'disk.qcow2'])
+        self.api.side_effect = self.m.urllib.error.URLError(TimeoutError())
+        with self.assertRaises(RuntimeError):
+            self.m.restore(self.selected)
+        self.api.side_effect = None
+        self.api.return_value = {}
+        with self.assertRaises(RuntimeError):
+            self.m.backup()
+        self.unchanged()
+
+    def test_confirmed_backup_replaced(self):
+        self.simulated()
+        self.selected.rename(self.back/'original')
+        shutil.copytree(self.back/'original',self.selected)
+        with self.assertRaises(RuntimeError):
+            self.m.restore(self.selected, expected=self.expected)
+        self.unchanged()
+        self.assertTrue((self.back/'original').is_dir())
+
+    def test_confirmed_files_changed_in_place(self):
+        self.simulated()
+        (self.source/'disk.qcow2').write_bytes(b'modified')
+        self.sums()  # Even an internally consistent replacement requires confirmation.
+        self.assertEqual(self.m.backup_identity(self.selected),self.expected[0])
+        for operation in (self.m.verify, self.m.restore):
+            with self.assertRaises(RuntimeError):
+                operation(self.selected, expected=self.expected)
+        with self.assertRaises(RuntimeError):
+            self.m.delete_backup(self.selected,self.expected[0],self.expected)
+        self.unchanged()
+
+    def test_stage_changed_after_verification(self):
+        self.simulated()
+        def change(message, *args):
+            if message == idioma.tr('Verificación final antes del intercambio') and not args:
+                stage, = self.back.glob('.restaurar-*')
+                (stage/'wsm-default/vm.toml').write_text('unexpected')
+                (stage/'SHA256SUMS').write_bytes((self.selected/'SHA256SUMS').read_bytes())
+        with patch.object(self.m,'rename_directory') as rename, self.assertRaises(ValueError):
+            self.m.restore(self.selected, change, self.expected)
+        rename.assert_not_called()
+        self.unchanged()
+        self.assertFalse(list(self.back.glob('.restaurar-*')))
+
+    def test_source_changed_during_preparation(self):
+        self.simulated()
+        def change(message, *args):
+            if message == idioma.tr('Intercambiando la máquina activa'):
+                (self.source/'disk.qcow2').write_bytes(b'new')
+                self.sums()
+        with self.assertRaises(RuntimeError):
+            self.m.restore(self.selected, change)
+        self.unchanged()
+
+    def test_final_guard_rejects_live_change(self):
+        self.simulated()
+        def change(message, *args):
+            if message == idioma.tr('Intercambiando la máquina activa'):
+                (self.vm/'vm.toml').write_text('updated')
+        with self.assertRaises(RuntimeError):
+            self.m.restore(self.selected, change)
+        self.assertEqual(self.vm.stat().st_ino, self.original)
+        self.assertEqual((self.vm/'vm.toml').read_text(),'updated')
+        self.assertFalse(list(self.back.glob('.restaurar-*')))
+
+    def test_volume_mount_and_service_rechecked(self):
+        self.simulated()
+        for change in ('volume','mount','service'):
+            with self.subTest(change=change), patch.object(equipo,'device',return_value='lab') as device, \
+                 patch.object(equipo,'mounts',return_value={self.root:'ext4'}) as mounts, \
+                 patch.object(self.m,'api',side_effect=self.api.side_effect) as api:
+                def interrupt(message,*args):
+                    if message == idioma.tr('Intercambiando la máquina activa'):
+                        if change == 'volume':
+                            device.return_value='other'
+                        elif change == 'mount':
+                            mounts.return_value={self.root:'ext4',self.vm/'disk.qcow2':'ext4'}
+                        else:
+                            api.side_effect=None
+                            api.return_value={'running':True}
+                with self.assertRaises((ValueError,RuntimeError)):
+                    self.m.restore(self.selected,interrupt)
+                self.unchanged()
+
+    def test_ambiguous_remote_or_split_mount(self):
+        self.simulated()
+        for table in ({}, {self.root:'nfs'}, {self.root:'ext4', self.vm.parent:'ext4'}):
+            with self.subTest(table=table), patch.object(equipo,'mounts',return_value=table):
+                for operation in (self.m.backup, lambda:self.m.restore(self.selected)):
+                    with self.assertRaises(ValueError):
+                        operation()
+                    self.unchanged()
+                    self.assertEqual(list(self.back.iterdir()), [self.selected])
+
+    def test_reject_unsafe_contents(self):
+        self.simulated()
+        extra = self.source/'extra'
+        for kind in ('file','symlink','fifo','hardlink','pid-link','snapshot'):
+            with self.subTest(kind=kind):
+                path = extra
+                if kind=='symlink':
+                    path.symlink_to(self.vm)
+                elif kind=='fifo':
+                    os.mkfifo(path)
+                elif kind=='hardlink':
+                    path.hardlink_to(self.vm/'disk.qcow2')
+                elif kind=='pid-link':
+                    path=self.source/'qemu.pid'
+                    path.symlink_to(self.vm/'vm.toml')
+                elif kind=='snapshot':
+                    path=self.source/'snapshots'
+                    path.mkdir()
+                    (path/'data').touch()
+                else:
+                    path.touch()
+                with self.assertRaises(ValueError):
+                    self.m.restore(self.selected)
+                self.unchanged()
+                if kind=='snapshot':
+                    (path/'data').unlink()
+                    path.rmdir()
+                else:
+                    path.unlink()
+        for name in ('disk.qcow2','vm.toml'):
+            path=self.source/name
+            path.unlink()
+            path.hardlink_to(self.vm/name)
+            with self.assertRaises(ValueError):
+                self.m.restore(self.selected)
+            path.unlink()
+            path.write_bytes(b'selected')
+        with patch.object(equipo,'mounts',return_value={self.root:'ext4',self.source:'ext4'}), self.assertRaises(ValueError):
+            self.m.restore(self.selected)
+
+    def test_invalid_manifest_is_never_used(self):
+        self.simulated()
+        path=self.selected/'SHA256SUMS'
+        raw=path.read_bytes()
+        for data in (raw+raw, raw.splitlines()[0], b'bad\n'+raw):
+            path.write_bytes(data)
+            with self.assertRaises(ValueError):
+                self.m.restore(self.selected)
+        path.unlink()
+        os.mkfifo(path)
+        with self.assertRaises(ValueError):
+            self.m.restore(self.selected)
+        self.unchanged()
+
+    def test_legacy_and_pid_not_activated(self):
+        self.simulated()
+        BackupDeletion.legacy_layout(self,self.selected)
+        (self.source/'snapshots').mkdir()
+        (self.source/'qemu.pid').write_text('0\n')
+        before=self.m.backup_inventory(self.selected)
+        self.m.restore(self.selected,expected=before)
+        self.assertEqual(self.m.backup_inventory(self.selected),before)
+        self.assertEqual(set(p.name for p in self.vm.iterdir()),set(self.m.files))
+        self.assertEqual((self.selected/'config/guest/settings').read_text(),'legacy configuration')
+        self.m.offline()
+
+    def test_space_preflight(self):
+        self.enterContext(patch.object(self.m,'check_unused'))
+        with patch.object(shutil,'disk_usage',return_value=shutil.disk_usage(self.root)._replace(free=1)):
+            for operation in (lambda:self.m.restore(self.selected),self.m.backup):
+                with self.assertRaises(RuntimeError):
+                    operation()
+                self.unchanged()
+                self.assertEqual(list(self.back.iterdir()),[self.selected])
+
+    def test_write_and_sync_failures(self):
+        self.simulated()
+        for method in ('write','sync','copy'):
+            with self.subTest(method=method):
+                operation = {'write':(self.m.BackupStage,'write_sums'),
+                             'sync':(self.m.os,'fsync'),'copy':(self.m,'copy')}[method]
+                with patch.object(*operation,side_effect=[OSError('I/O'), None]):
+                    with self.assertRaises(OSError):
+                        self.m.restore(self.selected)
+                self.unchanged()
+                self.assertEqual(list(self.back.iterdir()),[self.selected])
+
+    def test_interrupted_exchange_and_rename(self):
+        self.simulated()
+        rename = self.m.rename_directory
+        def fail(*args):
+            if args[-1] == 1:
+                raise OSError('rename')
+            rename(*args)
+        with patch.object(self.m,'rename_directory',side_effect=fail), self.assertRaises(RuntimeError) as err:
+            self.m.restore(self.selected)
+        self.assert_recoverable(err)
+
+    def assert_recoverable(self,err):
+        stage, = self.back.glob('.restaurar-*')
+        self.assertIn(str(stage),str(err.exception))
+        self.assertEqual((stage/'wsm-default').stat().st_ino,self.original)
+        self.m.check_hashes(stage/'wsm-default',self.m.read_sums(stage))
+        self.m.check_hashes(self.vm,self.m.read_sums(self.selected))
+        self.assertEqual(self.m.backup_inventory(self.selected),self.expected)
+        with self.assertRaises(RuntimeError):
+            self.m.restore(self.selected)
+
+    def test_exchange_fails_without_swapping(self):
+        self.simulated()
+        with patch.object(self.m,'rename_directory',side_effect=OSError('exchange')), \
+             self.assertRaises(RuntimeError) as err:
+            self.m.restore(self.selected)
+        self.unchanged()
+        stage, = self.back.glob('.restaurar-*')
+        self.assertIn(str(stage),str(err.exception))
+        self.assertNotEqual((stage/'wsm-default').stat().st_ino,self.original)
+
+    def test_sync_failure_after_exchange(self):
+        self.simulated()
+        rename = self.m.rename_directory
+        def swap(*args):
+            rename(*args)
+            self.enterContext(patch.object(os,'fsync',side_effect=OSError('sync')))
+        with patch.object(self.m,'rename_directory',side_effect=swap), self.assertRaises(RuntimeError) as err:
+            self.m.restore(self.selected)
+        self.assert_recoverable(err)
+
+    def test_never_delete_replaced_stage(self):
+        self.simulated()
+        def change(message,*args):
+            if message == idioma.tr('Intercambiando la máquina activa'):
+                stage, = self.back.glob('.restaurar-*')
+                stage.rename(self.back/'.moved')
+                stage.mkdir()
+                (stage/'preserve').write_text('keep')
+        with self.assertRaises(RuntimeError):
+            self.m.restore(self.selected,change)
+        self.unchanged()
+        self.assertEqual(next(self.back.glob('.restaurar-*/preserve')).read_text(),'keep')
+        self.assertTrue((self.back/'.moved/wsm-default/disk.qcow2').is_file())
+
+    def test_real_restore_qcow2(self):
+        for exe in ('qemu-img','qemu-io','fuser','cp'):
+            if not shutil.which(exe):
+                self.skipTest(exe+' unavailable')
+        if shutil.disk_usage(self.root).free < 5*2**30 + 64*2**20:
+            self.skipTest('less than the required 5 GiB of staging headroom')
+        def run(*args,**kwargs):
+            return '' if args[0]=='pgrep' else self.run(*args,**kwargs)
+        self.m.run.side_effect=run
+        self.assertEqual(process_mask(),INITIAL_MASK)
+        for name in self.m.files[:2]:
+            disk=self.vm/name
+            disk.unlink()
+            self.run('qemu-img','create','-f','qcow2',disk,'4M')
+            self.run('qemu-io','-f','qcow2','-c','write -P 0x11 0 64k',disk)
+        self.m.backup('Real')
+        saved,=self.back.glob('Real-*')
+        before=self.m.backup_inventory(saved)
+        self.run('qemu-io','-f','qcow2','-c','write -P 0x22 0 64k',self.vm/'disk.qcow2')
+        (self.vm/'vm.toml').write_text('changed')
+        prior={n:self.m.sha(self.vm/n) for n in self.m.files}
+        self.m.restore(saved,expected=before)
+        previous,=self.back.glob('Anterior-*')
+        self.assertEqual((previous/'wsm-default').stat().st_ino,self.original)
+        self.assertEqual(self.m.backup_inventory(saved),before)
+        self.assertFalse(list(self.back.glob('.*-*')))
+        for folder in (previous,saved):
+            self.m.verify(folder)
+            self.assertEqual(folder.stat().st_mode & 0o777,0o700)
+            self.assertEqual((folder/'SHA256SUMS').stat().st_mode & 0o777,0o600)
+        for folder in (saved/'wsm-default',self.vm):
+            self.assertEqual(folder.stat().st_mode & 0o777,0o700)
+            for name in self.m.files:
+                self.assertEqual((folder/name).stat().st_mode & 0o777,0o600)
+        for name in self.m.files:
+            self.assertEqual(self.m.sha(self.vm/name),self.m.sha(saved/'wsm-default'/name))
+            self.assertEqual(self.m.sha(previous/'wsm-default'/name),prior[name])
+        for name in self.m.files[:2]:
+            self.run('qemu-img','compare','-f','qcow2','-F','qcow2',self.vm/name,saved/'wsm-default'/name)
+            self.run('qemu-img','check','-f','qcow2',self.vm/name)
+        self.assertEqual(process_mask(),INITIAL_MASK)
+
+    def test_first_backup_excluded_by_launch_without_backups(self):
+        self.back.rename(self.root/'legacy')
+        space = shutil.disk_usage(self.root)._replace(free=10*2**30)
+        busy = idioma.tr('Hay otra operación de copias en curso.')
+        with patch.object(shutil, 'disk_usage', return_value=space):
+            with self.m.backup_lock(launch=True):
+                self.assertFalse(self.back.exists())
+                try:
+                    result = self.m.backup('concurrent')
+                except RuntimeError as exc:
+                    self.assertEqual(str(exc), busy)
+                else:
+                    self.fail(f'Concurrent backup succeeded: {result}')
+                self.assertFalse(self.back.exists())
+            self.m.backup('first')
+        saved, = self.back.glob('first-*')
+        self.m.verify(saved)
+        self.assertEqual(self.back.stat().st_mode & 0o777, 0o700)
+
+    def test_creation_permissions_and_retained_legacy_temp(self):
+        self.back.rename(self.root/'legacy')
+        with patch.object(self.m,'check_unused'), patch.object(shutil,'disk_usage',
+                return_value=shutil.disk_usage(self.root)._replace(free=10*2**30)):
+            self.m.backup('Private')
+        saved,=self.back.iterdir()
+        for folder in (self.back,saved,saved/'wsm-default'):
+            self.assertEqual(folder.stat().st_mode & 0o777,0o700)
+        for path in [saved/'SHA256SUMS',*(saved/'wsm-default'/n for n in self.m.files)]:
+            self.assertEqual(path.stat().st_mode & 0o777,0o600)
+        # 2.9.6 left the manifest alone after successful restore.
+        legacy = self.back/'.restaurar-ab1_cd23'
+        legacy.mkdir()
+        original = (saved/'SHA256SUMS').read_bytes()
+        (legacy/'SHA256SUMS').write_bytes(original)
+        self.simulated()
+        self.m.restore(saved)
+        self.assertEqual((legacy/'SHA256SUMS').read_bytes(),original)
+        self.assertEqual(list(self.back.glob('.restaurar-*')),[legacy])
+
+    def test_incomplete_new_stage_is_not_a_legacy_remnant(self):
+        self.simulated()
+        valid = (self.selected/'SHA256SUMS').read_bytes()
+        for suffix, data in ((f'{self.original}-' + 'a'*24, valid),
+                             ('unknown', valid), ('ab1_cd23', b'truncated')):
+            with self.subTest(suffix=suffix):
+                pending = self.back / ('.restaurar-' + suffix)
+                pending.mkdir()
+                sums = pending/'SHA256SUMS'
+                sums.write_bytes(data)
+                with self.assertRaises(RuntimeError) as err:
+                    self.m.restore(self.selected)
+                self.assertIn(str(pending), str(err.exception))
+                self.assertEqual(sums.read_bytes(), data)
+                self.unchanged()
+                pending.rename(self.root/suffix)
+
+    def test_sparse_copy_does_not_follow_replaced_destination(self):
+        untouched=self.root/'untouched'
+        untouched.write_text('keep')
+        def change(message,*args):
+            if message.startswith(idioma.tr('Copiando QCOW2 · Espacio asignado en destino: ')):
+                stage,=self.back.glob('.restaurar-*')
+                target=stage/'wsm-default/vm.toml'
+                if not target.is_symlink():
+                    target.rename(stage/'original')
+                    target.symlink_to(untouched)
+        with patch.object(self.m,'check_unused'), patch.object(shutil,'disk_usage',
+                return_value=shutil.disk_usage(self.root)._replace(free=10*2**30)):
+            with self.assertRaises(RuntimeError):
+                self.m.restore(self.selected,change)
+        self.unchanged()
+        self.assertEqual(untouched.read_text(),'keep')
+        stage,=self.back.glob('.restaurar-*')
+        self.assertTrue((stage/'wsm-default/vm.toml').is_symlink())
+        self.assertEqual((stage/'original').read_bytes(),b'selected')
+
+    def test_no_replace_if_target_appears_during_exchange(self):
+        self.simulated()
+        rename=self.m.rename_directory
+        def conflict(*args):
+            if args[-1]==1:
+                (self.back/args[3]).mkdir()
+            rename(*args)
+        with patch.object(self.m,'rename_directory',side_effect=conflict), self.assertRaises(RuntimeError) as err:
+            self.m.restore(self.selected)
+        self.assert_recoverable(err)
+        self.assertFalse(list(next(self.back.glob('Anterior-*')).iterdir()))
+
+    def test_unexpected_post_exchange_result_refuses_publication(self):
+        self.simulated()
+        rename=self.m.rename_directory
+        def change(*args):
+            rename(*args)
+            if args[-1]==2:
+                (self.vm/'vm.toml').write_text('changed')
+        with patch.object(self.m,'rename_directory',side_effect=change), self.assertRaises(RuntimeError):
+            self.m.restore(self.selected)
+        stage,=self.back.glob('.restaurar-*')
+        self.assertEqual((stage/'wsm-default').stat().st_ino,self.original)
+        self.m.check_hashes(stage/'wsm-default', self.m.read_sums(stage))
+        self.assertFalse(list(self.back.glob('Anterior-*')))
+        self.assertEqual(self.m.backup_inventory(self.selected),self.expected)
+
+    def test_last_sync_failure_reports_published_previous(self):
+        self.simulated()
+        rename=self.m.rename_directory
+        def fail(*args):
+            rename(*args)
+            if args[-1]==1:
+                self.enterContext(patch.object(os,'fsync',side_effect=OSError('sync')))
+        with patch.object(self.m,'rename_directory',side_effect=fail), self.assertRaises(RuntimeError) as err:
+            self.m.restore(self.selected)
+        old,=self.back.glob('Anterior-*')
+        self.assertIn(str(old),str(err.exception))
+        self.assertEqual((old/'wsm-default').stat().st_ino,self.original)
+        self.m.verify(old)
+        self.m.verify(self.selected)
+        marker, = self.back.glob('.pendiente-Anterior-*')
+        self.assertIn(str(marker), str(err.exception))
+        with self.assertRaises(RuntimeError) as blocked:
+            self.m.check_launch()
+        self.assertIn(str(old), str(blocked.exception))
+        with self.assertRaises(RuntimeError), self.m.backup_lock():
+            self.fail('maintenance must be blocked')
+
+    def test_marker_cleanup_sync_failure_reinstates_warning(self):
+        self.simulated()
+        rmdir = os.rmdir
+        def finish(name, **kwargs):
+            rmdir(name, **kwargs)
+            self.enterContext(patch.object(os, 'fsync', side_effect=[OSError('sync'), None]))
+        with patch.object(os, 'rmdir', side_effect=finish), self.assertRaises(RuntimeError):
+            self.m.restore(self.selected)
+        self.assertEqual(len(list(self.back.glob('.pendiente-Anterior-*'))), 1)
+        with self.assertRaises(RuntimeError):
+            self.m.check_pending_restore()
+        previous, = self.back.glob('Anterior-*')
+        self.m.verify(previous)
+        self.assertEqual(self.m.backup_inventory(self.selected), self.expected)
+
+    def test_final_progress_by_bytes_before_commit_checks(self):
+        self.simulated()
+        (self.source/'disk.qcow2').write_bytes(b'x'*48)
+        self.sums()
+        trace = []
+        events = []
+        def report(message, fraction=None):
+            trace.append('progress')
+            if message == idioma.tr('Verificación final antes del intercambio'):
+                events.append(fraction)
+        guard, rename = self.m.storage_guard, self.m.rename_directory
+        def guarded(fd):
+            trace.append('guard')
+            guard(fd)
+        def swap(*args):
+            trace.append('exchange' if args[-1]==2 else 'publish')
+            rename(*args)
+        with patch.object(self.m,'storage_guard',side_effect=guarded), \
+                patch.object(self.m,'rename_directory',side_effect=swap):
+            self.m.restore(self.selected,report)
+        self.assertEqual(events,[None, .6, .7, .8, .9, 1.0])
+        self.assertEqual(trace[trace.index('exchange')-1:], ['guard','exchange','publish','guard'])
+        self.assertFalse(list(self.back.glob('.*-*')))
+
+    def test_final_progress_cannot_change_already_read_bytes(self):
+        self.simulated()
+        def report(message, fraction=None):
+            if message == idioma.tr('Verificación final antes del intercambio') and fraction == 1:
+                stage, = self.back.glob('.restaurar-*')
+                (stage/'wsm-default/disk.qcow2').write_bytes(b'TAMPERED')
+        with patch.object(self.m, 'rename_directory') as rename, self.assertRaises(RuntimeError):
+            self.m.restore(self.selected, report)
+        rename.assert_not_called()
+        self.unchanged()
+
+    def test_renamed_copy_verifies_restores_but_cannot_be_deleted(self):
+        self.simulated()
+        manual = self.selected.rename(self.back/'Mi copia de casa (área 1)')
+        inventory = self.m.backup_inventory(manual)
+        self.m.verify(manual, expected=inventory)
+        self.m.restore(manual, expected=inventory)
+        self.assertEqual(self.m.backup_inventory(manual), inventory)
+        with self.assertRaises(ValueError):
+            self.m.delete_backup(manual, inventory[0], inventory)
+        self.assertTrue(manual.is_dir())
+
+    def test_wsm_generated_files_and_historical_recovery(self):
+        self.simulated()
+        for folder in (self.source, self.vm):
+            (folder/'logs').mkdir()
+            for name in ('wsm-profile','wsm-welcome-restart','qemu.pid.stale-4242','qemu.log',
+                         'logs/serial.log','logs/qemu.1.log','logs/serial.4.log'):
+                (folder/name).write_text('generated')
+        old = self.selected.rename(self.back/'Anterior-20250101-010203')
+        before = self.m.backup_inventory(old)
+        self.m.restore(old,expected=before)
+        self.assertEqual(set(p.name for p in self.vm.iterdir()),set(self.m.files))
+        self.assertEqual(self.m.backup_inventory(old),before)
+        previous, = set(self.back.glob('Anterior-*')) - {old}
+        self.m.verify(previous)
+        self.assertTrue((previous/'wsm-default/logs/serial.4.log').is_file())
+
+    def test_unsafe_wsm_auxiliaries_refused(self):
+        self.simulated()
+        (self.source/'logs').mkdir()
+        for name in ('wsm-installing','qemu.pid.stale-x','logs/qemu.5.log','logs/unknown','wsm27-work.qcow2'):
+            with self.subTest(name=name):
+                path = self.source/name
+                path.touch()
+                with self.assertRaises(ValueError):
+                    self.m.restore(self.selected)
+                path.unlink()
+        for name in ('logs/qemu.log','wsm-profile','qemu.pid.stale-42'):
+            path = self.source/name
+            path.symlink_to(self.vm/'vm.toml')
+            with self.assertRaises(ValueError):
+                self.m.restore(self.selected)
+            path.unlink()
+        self.unchanged()
+
+
+class InstallationLock(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'prefs')))
+        self.enterContext(patch.object(self.m, 'perfil', {'root':str(self.root)}))
+
+    def test_first_launch_shared_private_and_specific_to_installation(self):
+        before = self.root.stat().st_mode
+        with self.m.backup_lock(launch=True) as first, self.m.backup_lock(launch=True) as second:
+            self.assertNotEqual(first, second)
+            for fd in (first, second):
+                self.assertTrue(os.path.samestat(self.root.stat(), os.fstat(fd)))
+                self.assertFalse(os.get_inheritable(fd))
+            self.assertEqual(list(self.root.iterdir()), [])
+            with tempfile.TemporaryDirectory() as other, patch.object(self.m,'root',Path(other)), \
+                    patch.object(self.m,'back',Path(other)/'backups'):
+                with self.m.backup_lock(create=True):
+                    self.assertTrue(self.m.back.is_dir())
+        self.assertEqual(self.root.stat().st_mode, before)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_exclusive_precedes_first_mkdir(self):
+        mkdir = os.mkdir
+        def attempt(*args, **kwargs):
+            self.assertFalse(self.m.back.exists())
+            with self.assertRaises(RuntimeError), self.m.backup_lock(launch=True):
+                self.fail('launch during first mkdir')
+            return mkdir(*args, **kwargs)
+        with patch.object(os, 'mkdir', side_effect=attempt) as create:
+            with self.m.backup_lock(create=True) as fd:
+                self.assertTrue(os.path.samestat(self.m.back.stat(), os.fstat(fd)))
+        create.assert_called_once()
+
+    def test_exception_and_secondary_lock_release(self):
+        with self.assertRaisesRegex(ValueError, 'inside'), self.m.backup_lock(create=True):
+            raise ValueError('inside')
+        # Also coordinate with a process locking only the existing backups folder.
+        with self.m.directory_fd(self.m.back) as fd:
+            self.m.fcntl.flock(fd, self.m.fcntl.LOCK_EX | self.m.fcntl.LOCK_NB)
+            with self.assertRaises(RuntimeError), self.m.backup_lock(launch=True):
+                self.fail('secondary lock ignored')
+        with self.m.backup_lock():
+            self.assertTrue(self.m.back.is_dir())
+
+    def test_lock_or_identity_failure_never_dispatches(self):
+        for error in (patch.object(self.m.fcntl, 'flock', side_effect=OSError('unsupported')),
+                      patch.object(os.path, 'samestat', return_value=False),
+                      patch.object(os, 'open', side_effect=PermissionError('denied'))):
+            with error:
+                for request in (dict(launch=True), dict(create=True)):
+                    with self.assertRaises(RuntimeError), self.m.backup_lock(**request):
+                        self.fail('unverified lock accepted')
+        self.assertFalse(self.m.back.exists())
+        with self.m.backup_lock(create=True):
+            self.assertTrue(self.m.back.is_dir())
+
+    def test_replaced_installation_before_dispatch(self):
+        installation = self.root/'installation'
+        installation.mkdir()
+        def replace(fd):
+            installation.rename(self.root/'previous')
+            installation.mkdir()
+        with patch.object(self.m, 'root', installation), patch.object(self.m, 'back', installation/'backups'), \
+                patch.object(self.m, 'check_pending_restore', side_effect=replace):
+            with self.assertRaises(RuntimeError), self.m.backup_lock(launch=True):
+                self.fail('launch after installation replacement')
+        self.assertEqual(list(installation.iterdir()), [])
+        self.assertEqual(list((self.root/'previous').iterdir()), [])
+
+    def test_independent_processes_and_abrupt_exit(self):
+        # A fresh interpreter cannot reuse an inherited open file description.
+        code = """
+import os, sys
+sys.path.insert(0,sys.argv[1])
+import equipo
+equipo.profile=lambda: dict(root=sys.argv[2])
+import motor
+launch=sys.argv[3]=='launch'
+try:
+    with motor.backup_lock(launch=launch,create=not launch):
+        os._exit(83)
+except RuntimeError as err:
+    if str(err)!=motor.tr('Hay otra operación de copias en curso.'):
+        raise
+    sys.exit(71)
+"""
+        def child(action, expected):
+            proc = subprocess.run([sys.executable,'-I','-B','-c',code,
+                                   str(Path(__file__).resolve().parent),str(self.root),action],
+                                  timeout=10, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, expected, proc.stderr)
+        with self.m.backup_lock(launch=True):
+            child('launch',83)
+            child('maintenance',71)
+            self.assertFalse(self.m.back.exists())
+            self.m.back.mkdir(mode=0o700)
+            child('maintenance',71)
+        child('maintenance',83)
+        with self.m.backup_lock():
+            child('launch',71)
+            child('maintenance',71)
+        child('launch',83)
+        with self.m.backup_lock():
+            self.assertEqual(list(self.m.back.iterdir()), [])
+
+
+class PendingRestore(unittest.TestCase):
+    def setUp(self):
+        Manager.setUp(self)
+        self.vm = self.root/'wsm-default'
+        self.vm.mkdir()
+        (self.vm/'vm.toml').write_text('memory_mib=1')
+        self.enterContext(patch.object(self.m, 'vm', self.vm))
+        self.enterContext(patch.object(self.m, 'check'))
+        self.enterContext(patch.object(equipo, 'mounts', return_value={}))
+        self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.root/'preferences')))
+        self.pending = self.m.back/'.restaurar-interrupted'
+
+    def test_same_block_for_maintenance_launch_and_active_pid(self):
+        self.pending.mkdir(parents=True)
+        another = self.m.back/'.restaurar-12345678'
+        another.mkdir()
+        (another/'SHA256SUMS').write_text('incomplete')
+        with self.assertRaises(RuntimeError) as maintenance, self.m.backup_lock():
+            self.fail('maintenance accepted')
+        for lang in ('es', 'en'):
+            with patch.object(idioma,'active',lang), self.assertRaises(RuntimeError) as launch:
+                self.m.check_launch()
+            for path in (self.vm,self.pending,another):
+                self.assertIn(str(path),str(launch.exception))
+            self.assertIn('Restauración pendiente' if lang=='es' else 'Unresolved restore',str(launch.exception))
+            if lang==idioma.active:
+                self.assertEqual(str(launch.exception),str(maintenance.exception))
+        (self.vm/'qemu.pid').write_text('123')
+        with patch.object(Path,'samefile',return_value=True), self.assertRaises(RuntimeError):
+            self.m.check_launch()
+        self.assertEqual((another/'SHA256SUMS').read_text(),'incomplete')
+
+    def test_legacy_or_no_backup_allows_launch_without_creation(self):
+        self.m.check_launch()
+        with self.m.backup_lock(launch=True):
+            self.assertFalse(self.m.back.exists())
+        old = self.m.back/'.restaurar-ab1_cd23'
+        old.mkdir(parents=True)
+        sums = old/'SHA256SUMS'
+        data = ''.join('a'*64+'  '+name+'\n' for name in self.m.files)
+        sums.write_text(data)
+        with self.m.backup_lock(launch=True):
+            self.m.check_launch()
+            with self.assertRaises(RuntimeError), self.m.backup_lock():
+                self.fail('overlapping maintenance')
+        self.assertEqual(sums.read_text(), data)
+        (old/'wsm-default').mkdir()
+        with self.assertRaises(RuntimeError):
+            self.m.check_launch()
+
+    def test_unknown_backup_location_or_link_fails_closed(self):
+        with patch.object(self.m, 'back', self.root/'.unavailable-backup-location'), self.assertRaises(RuntimeError):
+            self.m.check_launch()
+        self.m.back.symlink_to(self.vm, target_is_directory=True)
+        with self.assertRaises(RuntimeError), self.m.backup_lock(launch=True):
+            self.fail('unsafe location')
+
+    def test_legacy_looking_symlink_or_mount_is_not_exempt(self):
+        self.m.back.mkdir()
+        folder = self.m.back/'.restaurar-ab1_cd23'
+        folder.mkdir()
+        original = self.root/'sums'
+        original.write_text(''.join('b'*64+'  '+name+'\n' for name in self.m.files))
+        sums = folder/'SHA256SUMS'
+        sums.symlink_to(original)
+        with self.assertRaises(RuntimeError):
+            self.m.check_launch()
+        self.assertTrue(sums.is_symlink())
+        sums.unlink()
+        sums.write_bytes(original.read_bytes())
+        with patch.object(equipo,'mounts',return_value={sums:'ext4'}), self.assertRaises(RuntimeError):
+            self.m.check_launch()
+        self.assertEqual(sums.read_bytes(),original.read_bytes())
+
+    def test_finder_and_add_do_not_send_start_requests(self):
+        self.pending.mkdir(parents=True)
+        app = '/Applications/Example.app'
+        with patch.object(self.m,'share_status',return_value=True), \
+                patch.object(self.m,'running',return_value={'running':True}), patch.object(self.m,'api') as api:
+            with self.assertRaises(RuntimeError):
+                self.m.open_finder()
+            with self.assertRaises(RuntimeError):
+                self.m.add(app, [('example','Example',app)])
+            api.assert_not_called()

@@ -37,7 +37,7 @@ Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revi
 ```bash
 sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     desktop-file-utils libgtk-3-bin openssh-client git \
-    qemu-utils xdg-user-dirs util-linux procps curl unzip
+    qemu-utils xdg-user-dirs util-linux procps psmisc curl unzip
 ```
 
 Si WSM está en un disco externo, móntalo antes. Ejecuta lo siguiente sin `sudo`.
@@ -172,6 +172,40 @@ Resumen distingue la ruta de la máquina activa (`runtime/reims-ctl/vms/wsm-defa
 Apaga macOS y el servicio WSM desde Resumen. No abras otras aplicaciones de Mac hasta terminar. En Copias, crea una copia, espera a la verificación y conserva otra fuera del equipo. Se necesita el tamaño lógico de los archivos más 5 GiB libres. Las copias nuevas creadas por el gestor guardan en el directorio `backups` configurado el directorio de la máquina virtual, sin incluir la configuración global, claves SSH, lanzadores ni instaladores. Las copias manuales antiguas pueden incluir archivos auxiliares de configuración.
 
 **Verificar** comprueba las sumas SHA-256 de `disk.qcow2`, `opencore.qcow2`, `vm.toml` y los dos archivos OVMF, además de la estructura de ambos discos. No autentica el origen de la copia. Restaura únicamente copias propias. El intercambio requiere el mismo volumen y compatibilidad con `renameat2`. La máquina anterior se conserva en `Anterior-*`. Si aparece un error, conserva las carpetas temporales y revisa el mensaje antes de repetir.
+
+### Integridad de las copias · cambios en desarrollo
+
+Selecciona una copia en la lista y revisa las rutas de origen y destino. Al refrescar, verificar o crear otra copia, el gestor conserva la selección si coinciden la ruta y el inventario. Restaurar también conserva la copia elegida. Si se elimina, desaparece o cambia, hay que volver a elegir. Nunca se autoriza otra copia por ocupar el mismo puesto en la lista.
+
+Para copiar o restaurar, cierra WSM, macOS y los programas que tengan abiertos los discos o la configuración. Necesitas GNU cp, `fuser` (psmisc), un mismo montaje local identificable, espacio libre para los cinco tamaños lógicos más 5 GiB y, para restaurar, intercambio atómico de directorios. No abras WSM desde otra herramienta mientras trabaja el gestor. Si falla la comprobación de uso, no intentes saltarla.
+
+**Inventario admitido**
+
+| Ubicación | Contenido |
+|---|---|
+| Raíz de la copia | `SHA256SUMS` y `wsm-default/` obligatorios. Se reconocen también `config/` con directorios y archivos regulares, `kernel.txt` y `version-wsm.txt`. |
+| `wsm-default/` · archivos que se activan | Solo `disk.qcow2`, `opencore.qcow2`, `vm.toml`, `OVMF_CODE.fd` y `OVMF_VARS.fd`. Cada uno debe figurar una sola vez en las cinco entradas SHA-256. Los dos discos deben ser QCOW2 independientes. |
+| `wsm-default/` · auxiliares que permanecen en origen | `wsm-profile`, `wsm-welcome-restart`, `qemu.log`, `qemu.pid.stale-` seguido de dígitos, `snapshots/` vacío y `logs/` según la fila siguiente. Un `qemu.pid` regular solo se tolera en la copia almacenada. Nunca retires el de la máquina activa para forzar una operación. |
+| `wsm-default/logs/` | Vacío o con `qemu.log`, `serial.log` y sus rotaciones `qemu.1.log` a `qemu.4.log` y `serial.1.log` a `serial.4.log`. |
+
+Los archivos de la máquina deben ser regulares, propios y sin enlaces. Los directorios han de ser reales. Se rechazan archivos especiales, montajes internos, enlaces duros o simbólicos, elementos desconocidos e instantáneas con contenido. El perfil de referencia de WSM para Linux regenera `wsm-profile` y puede volver a configurar NVMe. Antes de restaurar, confirma que `vm.toml` usa los discos previstos. Las máquinas con discos de trabajo o imágenes adicionales, instalaciones en curso y configuraciones con dependencias externas requieren revisión específica.
+
+Las copias de 2.9.6 con este diseño siguen siendo válidas. Puedes verificar y restaurar carpetas directas visibles de `backups` con nombres imprimibles, incluso si se renombraron sin fecha. Para eliminar una copia se conserva la exigencia de nombres con sufijo `-AAAAMMDD-HHMMSS` tanto para la elegida como para la copia alternativa que la protege. La indicación de recuperación se reserva al patrón exacto `Anterior-AAAAMMDD-HHMMSS`. El nombre no demuestra el origen.
+
+La tarjeta muestra **Verificación final antes del intercambio**. El porcentaje mide los bytes leídos de los cinco archivos y el tiempo transcurrido abarca la operación completa. El tiempo restante se estima para esa fase una vez transcurridos dos segundos y leído al menos el 5 %. Alcanzar el 100 % de la lectura deja pendientes los controles finales y el intercambio. Espera al resultado del gestor.
+
+### Recuperación de una restauración interrumpida
+
+Una restauración pendiente bloquea el arranque en ventana, pantalla completa y apps, el reinicio y las aperturas desde el gestor mediante favoritos, catálogo, alta de aplicaciones, Finder, biblioteca y web local. Apagar y Diagnóstico siguen disponibles. **No uses WSM directamente, accesos externos, scripts ni sesiones web ya abiertas** mientras exista una advertencia. El gestor carece de control sobre esos arranques.
+
+1. **Mantén apagados macOS y WSM.** No borres, mezcles ni sobrescribas directorios. Conserva el mensaje y las rutas localmente. Comprueba el montaje y el UUID del volumen. Antes de intervenir, conserva una copia independiente de todos los estados disponibles.
+2. Identifica la carpeta activa, la copia elegida y las carpetas ocultas de preparación. En el diseño en desarrollo, el número de `.restaurar-<inodo anterior>-<aleatorio>` identifica el directorio de la máquina anterior en ese volumen. Compara los números de dispositivo e inodo con `stat -c '%d %i %n' -- RUTA` sobre cada directorio de máquina. El nombre por sí solo no prueba el resultado.
+3. Si ese inodo sigue en la ruta activa, la preparación puede estar incompleta. Si está en `.restaurar-*/wsm-default` o en `Anterior-*/wsm-default`, el intercambio pudo completarse. El `SHA256SUMS` nuevo de esa carpeta de recuperación corresponde a la máquina **anterior**. Contrasta el otro conjunto con el manifiesto original de la copia seleccionada. No uses un manifiesto incompleto ni de origen desconocido.
+4. Comprueba por separado las cinco sumas y ambos discos con `qemu-img check -f qcow2` sin reparación. No utilices un directorio `.parcial-*` como única copia de confianza. Si la identidad es dudosa, falta un archivo, las sumas discrepan o hubo un error de sincronización, detente y solicita revisión técnica antes de arrancar o mover nada.
+5. Solo tras confirmar ambos estados, un mantenedor puede archivar fuera de la carpeta de copias una preparación previa al intercambio o terminar de guardar la máquina anterior con un nombre `Anterior-AAAAMMDD-HHMMSS` libre, en el mismo volumen y sin reemplazar nada. Verifica de nuevo antes de arrancar. La aplicación bloquea las operaciones de mantenimiento con una restauración pendiente y nunca reanuda ni limpia automáticamente una operación de otra sesión.
+6. Antes de guardar la anterior se crea el directorio vacío `.pendiente-Anterior-AAAAMMDD-HHMMSS`. Si aparece, inspecciona el `Anterior-*` del mismo sufijo y cualquier `.restaurar-*`. La marca puede coexistir con cualquiera de ellos. El gestor la retira en la operación normal solo tras confirmar ambas máquinas y sincronizar el resultado. Si persiste tras una interrupción, un mantenedor debe resolver la causa, verificar los conjuntos y archivar la marca fuera de `backups` junto a las evidencias. No la borres para forzar un arranque.
+
+**Carpetas de 2.9.6.** El esquema anterior no codificaba el inodo. Podía dejar solo `SHA256SUMS` en la carpeta temporal tras un éxito. El gestor conserva ese resto sin bloquear el mantenimiento cuando reconoce el sufijo antiguo de ocho caracteres y un manifiesto regular con las cinco entradas válidas. Las carpetas ambiguas requieren revisión. Si además hay una máquina, comprueba también la carpeta `Anterior-*` de la misma intervención. En 2.9.6 sus sumas podían estar separadas de los archivos anteriores.
 
 ### Eliminar una copia (desde 2.5.2)
 
