@@ -922,8 +922,12 @@ for key in list(w.cards)[:1]:
  w.launches.clear()
  w.paint_launch(key)
  assert not w.cards[key][1].get_spinning()
-if w.stack.get_pages().get_n_items()!=6:raise RuntimeError('No se pudieron crear las seis páginas')
-for i in range(6):w.stack.set_visible_child(w.stack.get_pages().get_item(i).get_child())
+panel=w.stack.get_child_by_name(tr("Experimentales"))
+assert panel is not None
+switches=[v for v in descendants(panel) if isinstance(v,Gtk.Switch)]
+assert len(switches)==2 and not any(v.get_active() for v in switches)
+if w.stack.get_pages().get_n_items()!=7:raise RuntimeError('No se pudieron crear las siete páginas')
+for i in range(7):w.stack.set_visible_child(w.stack.get_pages().get_item(i).get_child())
 w.result("Configuración","Ajustes guardados",None)
 w.result("Verificación",None,"Prueba de error\nDetalles de prueba")
 w.result("Diagnosticando","Prueba de informe",None)
@@ -976,4 +980,4 @@ assert not w.quick.get_first_child() and not w.applist.get_first_child()
 w.listapps()
 assert w.app_index is None
 w.destroy()
-print('Comprobación de las seis pestañas superada.')
+print('Comprobación de las siete pestañas superada.')

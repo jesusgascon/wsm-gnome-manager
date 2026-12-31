@@ -130,3 +130,9 @@ Sin lanzador previo, el gestor mantiene abierto el archivo preparado hasta termi
 ## Preparación de 2.9.10
 
 Base 26ab401 y revisión 3 verificada. Se actualizan el instalador, la versión, las guías y ambos historiales. El manifiesto se publica por separado tras la CI. Pendiente comprobar la actualización y reversión en casa y oficina, el arranque en ventana y Finder en GNOME Wayland. Los prototipos gráficos para WSM Linux-port siguen fuera del gestor.
+
+## 2.9.11 · Experimentales
+
+Motor opcional bajo ~/.local/share/wsm-experiments/f809034-lab02/motor. La preparación comprueba el ZIP por SHA-256 y modifica solo fuentes temporales. El servicio alternativo omite el arranque automático y la reanudación del instalador. Comparte puerto y perfil con WSM. La selección dura una sesión del servicio. Comprobar la identidad del proceso tras cambiar de modo. El gestor usa pidfd para cerrar solo el motor identificado con el invitado detenido. Evitar clientes concurrentes ajenos al bloqueo.
+
+Ejecutar WSM_LAB_TESTS=1 python3 -B -m unittest test_experimentales para las pruebas de procesos temporales con cc y puerto efímero. Pendientes compilación completa, geometría real de NSScreen, transporte RFB y pruebas de Finder en casa y oficina. No dar por resuelto el fallo de Wayland.

@@ -1,0 +1,103 @@
+"""Fake WSM, ephemeral loopback port, disposable process and filesystem."""
+import contextlib, os, socket, subprocess, tempfile, unittest
+from unittest.mock import patch, Mock
+from pathlib import Path
+import experimentales as lab
+C=r'''
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <stdlib.h>
+int main(void){
+ int s=socket(AF_INET,SOCK_STREAM,0);
+ struct sockaddr_in a={.sin_family=AF_INET,.sin_port=htons(atoi(getenv("WSM_PORT"))),.sin_addr.s_addr=htonl(INADDR_LOOPBACK)};
+ if(bind(s,(void*)&a,sizeof a)||listen(s,2))return 1;
+ pause();
+}
+'''
+@unittest.skipUnless(os.getenv('GITHUB_ACTIONS')=='true' or os.getenv('WSM_LAB_TESTS')=='1','Opt-in local process tests')
+@unittest.skipUnless(__import__("shutil").which("cc"),"cc")
+class Test(unittest.TestCase):
+    def setUp(self):
+        stack=contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        d=Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0))
+            stack.enter_context(patch.object(lab,'PORT',sock.getsockname()[1]))
+        exe=d/'wsmd'
+        labtest_umask=os.umask(0o077)
+        stack.callback(os.umask,labtest_umask)
+        stack.enter_context(patch.object(lab,'BIN',exe))
+        stack.enter_context(patch.object(lab,'unmounted'))
+        subprocess.run(['cc','-x','c','-','-o',exe],input=C,text=True,check=True)
+        (d/'SHA256SUMS').write_text(lab.sha(exe)+'  wsmd\n')
+        m=self.m=Mock(root=d,vm=d)
+        m.boot_lock.side_effect=contextlib.nullcontext
+        m.list_backups.return_value=([d],False)
+        m.sha.return_value='20019ceb90be328278ec3f15592bc538780d9abc432eaa5be8652c86148729a2'
+        m.running.return_value=dict(running=False)
+        m.api.return_value=dict(state='stopped',pid=0)
+        self.child=None
+        def run(cmd,*a,**kw):
+            if cmd=='git':return lab.REV
+            return str(self.child.pid) if self.child and self.child.poll() is None else ''
+        m.run.side_effect=run
+        real=subprocess.Popen
+        def spawn(*a,**kw):
+            self.child=real(*a,**kw)
+            stack.callback(self.child.wait,3)
+            stack.callback(self.child.terminate)
+            return self.child
+        stack.enter_context(patch.object(lab.subprocess,'Popen',spawn))
+    def test_modes(self):
+        for bits in ['01','10','11']:
+            lab.start(self.m,bits)
+            self.assertEqual(lab.identify(self.m,self.child.pid),bits)
+            lab.stop(self.m)
+            self.assertIsNone(lab.find(self.m))
+    def test_running(self):
+        lab.start(self.m,'10')
+        self.m.api.return_value=dict(state='ready',pid=7)
+        with self.assertRaises(RuntimeError): lab.stop(self.m)
+        self.assertIsNone(self.child.poll())
+    def test_disabled(self):
+        with self.assertRaises(RuntimeError):lab.start(self.m,'00')
+    def test_port(self):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',lab.PORT))
+            sock.listen()
+            with self.assertRaises(RuntimeError):lab.start(self.m,'11')
+            with self.assertRaises(RuntimeError):lab.stop(self.m)
+    def test_backup(self):
+        self.m.list_backups.return_value=([],False)
+        with self.assertRaises(RuntimeError):lab.start(self.m,'01')
+        self.assertIsNone(self.child)
+    def test_changed(self):
+        self.m.verify.side_effect=lambda *_:lab.BIN.write_bytes(b'changed')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'10')
+        self.assertIsNone(self.child)
+    def test_failure(self):
+        lab.BIN.write_text('#!/bin/sh\nexit 1\n')
+        (self.m.root/'SHA256SUMS').write_text(lab.sha(lab.BIN)+'  wsmd\n')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'10')
+        self.assertIsNone(lab.find(self.m))
+    def test_auto(self):
+        p=self.m.root/'runtime/config/auto-start'
+        p.parent.mkdir(parents=True)
+        p.touch()
+        with self.assertRaises(RuntimeError):lab.start(self.m,'01')
+    def test_foreign(self):
+        self.m.run.side_effect=None
+        self.m.run.return_value=str(os.getpid())
+        with self.assertRaises(RuntimeError):lab.stop(self.m)
+        self.m.api.assert_not_called()
+    def test_incomplete(self):
+        lab.start(self.m,'01')
+        self.m.api.return_value=dict(pid=False,state='stopped')
+        with self.assertRaises(RuntimeError):lab.stop(self.m)
+        self.assertIsNone(self.child.poll())
+    def test_revision(self):
+        self.m.run.side_effect=None
+        self.m.run.return_value='other'
+        with self.assertRaises(RuntimeError):lab.start(self.m,'11')
+        self.assertIsNone(self.child)

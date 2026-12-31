@@ -6,9 +6,15 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.10 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
+**Version 2.9.11 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
+
+## 2.9.11 · Experiments
+
+Both switches default to off. Dynamic geometry queries macOS screen dimensions again. RFB repaint requests a full frame after a resize. Both need physical testing. The original engine stays in place.
+
+Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. Select one switch and enable the service. This verifies the latest complete backup. Check the engine before and after starting App mode. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
 
 ## Changes in 2.9.10
 

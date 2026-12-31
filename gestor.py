@@ -427,6 +427,7 @@ class Window(Adw.ApplicationWindow):
         for name, desc, fn in [(tr('Biblioteca y ajustes'), tr('Abre el gestor original de WSM.'), lambda: self.action('ui')), (tr('Diagnóstico'), tr('Ejecuta wsm doctor.'), lambda: self.task(tr('Diagnosticando'), lambda: m.run(m.binario, 'doctor', ok=(0, 1)))), (tr('Registros'), tr('Abrir la carpeta logs en Archivos.'), lambda: self.openpath(m.root / 'logs')), (tr('Comparar versiones'), tr('Consulta GitHub sin instalar cambios.'), lambda: self.task(tr('Consultando GitHub'), m.updates)), (tr('WSM en el navegador'), tr('Abre la interfaz local de WSM si un diálogo aparece recortado.'), self.open_wsm_web)]:
             row(g, name, desc, button(tr('Abrir'), fn))
         self.build_help()
+        self.build_experiments()
         self.adapt_navigation(side, divider, (head, actions, bar, save_bar, catalog_header))
         self.nav_sync()
         self.paint_update_status()
@@ -499,6 +500,49 @@ class Window(Adw.ApplicationWindow):
             row(versions, name, f'{lib.get_major_version()}.{lib.get_minor_version()}.{lib.get_micro_version()}')
         win.present()
         return win
+
+    def build_experiments(self):
+        from experimentales import describe, prepare, start, status, stop
+        title=tr('Experimentales')
+        page=self.page(title,icon='applications-engineering-symbolic')
+        page.append(label(title,'title-1'))
+        page.append(label(tr('La selección solo afecta al próximo servicio experimental. Todas las aplicaciones WSM comparten el servicio y la máquina real.')))
+        options=group(page,tr('Próxima sesión'))
+        switches=[]
+        for name,sub in [
+            (tr('Geometría dinámica'),tr('Revisa el tamaño de pantalla que comunica macOS.')),
+            (tr('Repintado RFB'),tr('Solicita el fotograma completo tras un cambio de tamaño.'))]:
+            sw=Gtk.Switch(valign=Gtk.Align.CENTER)
+            row(options,name,sub,sw)
+            switches.append(sw)
+        state=label('')
+        def do(label,fn):
+            if self.launches:
+                self.toast(tr("Espera a que terminen las aperturas de aplicaciones."))
+                return
+            def done(out,err):
+                state.set_label(str(err or out))
+                if not err and fn is stop:
+                    for sw in switches:
+                        sw.set_active(False)
+            state.set_label(tr('Comprobando…'))
+            self.task(label,lambda:fn(m),finish=done)
+        def activate():
+            bits=''.join(str(int(sw.get_active())) for sw in switches)
+            if bits=='00':
+                state.set_label(tr('Selecciona al menos un parche. Para volver al original usa Desactivar.'))
+                return
+            self.confirm(describe(bits),tr('Se verificará la última copia y se iniciará el servicio con tu perfil real. Espera al resultado antes de abrir apps.'),
+                         lambda:do(tr('Verificando copia y servicio'),lambda manager:start(manager,bits)))
+        page.append(button(tr('Preparar motor'),lambda:self.confirm(
+            title,tr('Descarga las fuentes de WSM desde GitHub y compila una copia local. Necesita herramientas de desarrollo y puede tardar varios minutos. No arranca macOS.'),
+            lambda:do(tr('Preparando motor'),prepare))))
+        page.append(button(tr('Activar servicio experimental'),activate,'suggested-action'))
+        page.append(button(tr('Comprobar motor activo'),lambda:do(title,status)))
+        page.append(button(tr('Desactivar y volver al original'),
+            lambda:self.confirm(title,tr('Con macOS apagado se cerrará el servicio experimental. El arranque siguiente será normal.'),lambda:do(title,stop))))
+        page.append(state)
+        state.set_label(tr('Estado sin comprobar. Cerrar el gestor no detiene el servicio.'))
 
     def build_help(self):
         help_page=self.page(tr('Ayuda'), icon='help-browser-symbolic')

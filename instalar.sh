@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 d="${XDG_DATA_HOME:-$HOME/.local/share}"
-p="$HOME/.local/share/wsm-gtk-2.9.10"
+p="$HOME/.local/share/wsm-gtk-2.9.11"
 b="$d/applications/wsm-mantenimiento-local.desktop"
 if [[ ${1:-} == reactivar ]]; then
  /usr/bin/python3 -B - "$p" <<'PYCODE'
@@ -40,7 +40,7 @@ PYCODE
 }
 if [[ ${1:-} == revertir ]]; then
  /usr/bin/python3 -B -c 'from archivos import mounts_at; from pathlib import Path; import sys; sys.exit(bool(mounts_at(Path("/proc/self/mountinfo").read_text(),Path.home()/"Mac")))' || { echo 'Desconecta los archivos de macOS desde el gestor antes de revertir.'; exit 1; }
- [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.9.10'; exit 1; }
+ [[ -f "$p/nuevo.desktop" ]] || { echo 'No está instalada la versión 2.9.11'; exit 1; }
  [[ ! -L "$p" && ! -L "$p/nuevo.desktop" && ! -L "$p/antes.desktop" && ! -L "$b" && -f "$b" &&
     ( ! -e "$p/antes.desktop" || -f "$p/antes.desktop" ) ]] || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
  cmp -s "$b" "$p/nuevo.desktop" || { echo 'El lanzador se ha modificado. No se sobrescribe.'; exit 1; }
@@ -52,11 +52,11 @@ if [[ ${1:-} == revertir ]]; then
  fi
  activate_launcher "$tmp" revertir
  mv "$p" "$p.anterior-$(date +%s)"
- echo 'Revertida la instalación 2.9.10'
+ echo 'Revertida la instalación 2.9.11'
  exit
 fi
 if [[ -f "$p/nuevo.desktop" ]] && cmp -s "$b" "$p/nuevo.desktop"; then
- echo 'El gestor 2.9.10 ya está instalado'
+ echo 'El gestor 2.9.11 ya está instalado'
  exit
 fi
 [[ ! -e "$p" && ! -L "$p" && ! -L "$b" ]] || { echo "Comprueba las rutas existentes $p y $b"; exit 1; }
@@ -73,7 +73,7 @@ fi
 mkdir -p "$HOME/.local/share" "$d/applications"
 if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then /usr/bin/python3 -B comprobar.py; else echo "Sin sesión gráfica. Prueba visual pendiente."; fi
 if [[ -f "$b" ]]; then cp -p "$b" "$tmp/antes.desktop"; echo 'Lanzador previo guardado'; else echo 'Instalación independiente'; fi
-cp equipo.py idioma.py en.json motor.py gestor.py archivos.py actualizaciones.py escritorio.py README.md GUIA.md SECURITY.md CHANGELOG.md THIRD_PARTY_NOTICES.md LICENSE "$tmp/"
+cp equipo.py idioma.py en.json motor.py gestor.py archivos.py actualizaciones.py escritorio.py experimentales.py README.md GUIA.md SECURITY.md CHANGELOG.md THIRD_PARTY_NOTICES.md LICENSE "$tmp/"
 # Reuse only public SSH pins from the same existing WSM installation.
 /usr/bin/python3 -B -c 'from actualizaciones import migrate_previous_trust; import sys; print("Identidad SSH anterior conservada" if migrate_previous_trust(sys.argv[1]) else "Registra la identidad SSH desde Aplicaciones si es necesario")' "$tmp"
 cp -R docs "$tmp/"

@@ -17,16 +17,16 @@ import zipfile
 from idioma import tr
 from archivos import migrate_trust, mounts_at, trusted_host_file
 
-VERSION = '2.9.10'
+VERSION = '2.9.11'
 REPO = 'jesusgascon/wsm-gnome-manager'
 CHANNEL = 'https://raw.githubusercontent.com/' + REPO + '/main/update.json'
 ARCHIVE = 'https://codeload.github.com/' + REPO + '/zip/'
 MAX_ARCHIVE = 16 * 1024 * 1024
 MAX_FILE = 4 * 1024 * 1024
-REQUIRED = {'gestor.py','motor.py','equipo.py','idioma.py','archivos.py',
+REQUIRED = {'experimentales.py','gestor.py','motor.py','equipo.py','idioma.py','archivos.py',
             'actualizaciones.py','escritorio.py','en.json','docs/gestor.png','README.md','GUIA.md',
             'SECURITY.md','CHANGELOG.md','LICENSE','THIRD_PARTY_NOTICES.md'}
-TESTS = {'comprobar.py','test_actualizaciones.py','test_archivos.py','test_equipo.py','test_manager.py','test_escritorio.py'}
+TESTS = {'test_experimentales.py','comprobar.py','test_actualizaciones.py','test_archivos.py','test_equipo.py','test_manager.py','test_escritorio.py'}
 SAFE_FILE = re.compile(r'(?:[A-Za-z0-9_-]+\.(?:py|json|md|sh|svg)|LICENSE|docs/[A-Za-z0-9_-]+\.(?:png|webp|svg|md))\Z')
 FORBIDDEN = {'equipo.json','known_hosts','preferences.json','mount.json','update.json'}
 
@@ -326,6 +326,8 @@ class ManagerUpdate:
             modules.append('actualizaciones.py')
         if version_key(version)>=(2,8,0):
             modules.append('escritorio.py')
+        if version_key(version)>=(2,9,11):
+            modules.append('experimentales.py')
         for name in modules:
             data=safe_regular(place/name)
             if not data:

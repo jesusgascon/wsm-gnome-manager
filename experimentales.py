@@ -1,0 +1,195 @@
+"""One session only. Never replace the original daemon or start a guest."""
+import hashlib, os, select, signal, subprocess, time
+from pathlib import Path as P
+
+import shutil, tempfile, zipfile
+from idioma import tr
+HERE = P.home()/'.local/share/wsm-experiments/f809034-lab02'
+BIN = HERE/'motor/wsmd'
+REV = 'f809034e9d3e8ba63b997b84457502886d0101b6'
+KEYS = ('WSM_LAB_GEOMETRY', 'WSM_LAB_RFB')
+
+PORT = 17421
+
+def require(test,es):
+    if not test:
+        raise RuntimeError(tr(es))
+
+def sha(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f,'sha256').hexdigest()
+
+def listeners():
+    result = []
+    for path in (P('/proc/net/tcp'),P('/proc/net/tcp6')):
+        if path.name=='tcp6' and not path.exists():
+            continue
+        for line in path.read_text().splitlines()[1:]:
+            a=line.split()
+            if a[3]=='0A' and int(a[1].split(':')[1],16)==PORT:
+                result.append((a[1].split(':')[0],a[9]))
+    return result
+
+def owner(pid):
+    ports=listeners()
+    if len(ports)!=1 or ports[0][0]!='0100007F':
+        return False
+    for fd in P(f'/proc/{pid}/fd').iterdir():
+        try:
+            if os.readlink(fd)=='socket:['+ports[0][1]+']':
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+def verify_binary():
+    require(BIN.exists(), 'Prepara el motor primero.')
+    for path in (BIN.parent,BIN,BIN.parent/'SHA256SUMS'):
+        st=path.lstat()
+        require(st.st_uid==os.getuid() and not path.is_symlink() and not st.st_mode & 0o022, 'Motor sin verificar.')
+    require(BIN.is_file() and (BIN.parent/'SHA256SUMS').read_text()==sha(BIN)+'  wsmd\n', 'La huella de wsmd ha cambiado.')
+
+def identify(m,pid):
+    proc=P(f'/proc/{pid}')
+    require((proc/'exe').samefile(BIN) and owner(pid), 'No se confirma el servicio experimental.')
+    env=(proc/'environ').read_bytes().split(b'\0')
+    require(b'WSM_ROOT='+os.fsencode(m.root) in env, 'Otro perfil activo.')
+    bits=''.join('1' if (k+'=1').encode() in env else '0' for k in KEYS)
+    require(bits!='00', 'Sin parches confirmados.')
+    return bits
+
+def find(m):
+    raw=m.run('pgrep','-u',str(os.getuid()),'-x','wsmd',ok=(0,1),timeout=3).strip()
+    if not raw and not listeners():
+        return None
+    require(raw.isdecimal() and BIN.exists() and P('/proc',raw,'exe').samefile(BIN), 'Servicio original, ajeno o sin confirmar. No se toca.')
+    return int(raw)
+
+def status(m):
+    pid=find(m)
+    if pid is None:
+        m.offline()
+        return tr('Sin servicio. El próximo arranque normal usará el original.')
+    bits=identify(m,pid)
+    return tr('Motor experimental activo')+' · '+describe(bits)
+
+def describe(bits):
+    return ' + '.join(s for s,b in zip((tr('Geometría'),'RFB'),bits) if b=='1')
+
+def unmounted():
+    import archivos
+    require(not archivos.mounts_at(P('/proc/self/mountinfo').read_text(),P.home()/'Mac'), 'Desconecta ~/Mac.')
+
+def compatible(m):
+    m.offline()
+    unmounted()
+    require(not listeners(), 'Puerto ocupado.')
+    require(m.run('git','-C',m.root,'rev-parse','--verify','HEAD').strip()==REV, 'Se requiere WSM f809034.')
+    require(m.sha(m.root/'src/wsm-runtime/src/window_streamer.cpp')==
+            '20019ceb90be328278ec3f15592bc538780d9abc432eaa5be8652c86148729a2', 'Fuentes locales diferentes.')
+    require(not os.path.lexists(m.root/'runtime/config/auto-start'), 'Arranque automático activado.')
+    m.check_launch()
+
+def preflight(m):
+    compatible(m)
+    verify_binary()
+
+def stopped(m):
+    data=m.api('vm/status')
+    return (m.valid_reply(data) and data.get('state')=='stopped' and
+            type(data.get('pid')) is int and data['pid']==0 and not m.running().get('running',True)
+            and not os.path.lexists(m.vm/'qemu.pid'))
+
+def start(m,bits):
+    require(bits in ('10','01','11'), 'Selecciona un parche.')
+    with m.boot_lock():
+        require(hasattr(os,'pidfd_open') and hasattr(signal,'pidfd_send_signal'), 'No hay cierre seguro disponible.')
+        preflight(m)
+        copies,_=m.list_backups()
+        require(copies, 'Falta una copia completa.')
+        m.verify(copies[0])
+        preflight(m)
+        env=dict(os.environ,WSM_ROOT=str(m.root),WSM_PORT=str(PORT),**dict(zip(KEYS,bits)))
+        proc=subprocess.Popen([str(BIN)],cwd=m.root,env=env,start_new_session=True,
+            stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            require(proc.poll() is None, 'El motor salió. Comprueba el estado.')
+            if owner(proc.pid):
+                require(identify(m,proc.pid)==bits and stopped(m) and proc.poll() is None, 'Estado inesperado. No arranques macOS.')
+                require(identify(m,proc.pid)==bits, 'No se confirma el servicio experimental.')
+                return tr('Motor experimental activo')+' · '+describe(bits)+'\n'+tr('En Resumen pulsa Modo apps.')
+            time.sleep(.15)
+        raise RuntimeError(tr('Sin confirmar. Comprueba el servicio antes de arrancar.'))
+
+def stop(m):
+    with m.boot_lock():
+        unmounted()
+        pid=find(m)
+        if pid is None:
+            return status(m)
+        fd=os.pidfd_open(pid)
+        try:
+            identify(m,pid)
+            require(stopped(m), 'Apaga primero macOS de forma ordenada.')
+            identify(m,pid)
+            signal.pidfd_send_signal(fd,signal.SIGTERM)
+            poll=select.poll()
+            poll.register(fd,select.POLLIN)
+            require(poll.poll(15000), 'Cierre sin confirmar.')
+        finally:
+            os.close(fd)
+        m.offline()
+        return status(m)
+
+
+# WSM Linux port modifications. Attribution and terms in docs/WSM-LICENSE.md.
+PATCH = '--- a/src/wsm-runtime/src/window_streamer.cpp\n+++ b/src/wsm-runtime/src/window_streamer.cpp\n@@ -100,9 +100,19 @@\n         std::chrono::steady_clock::now().time_since_epoch()).count();\n }\n \n-// Runtime-side window reporter. Prints "S <w> <h>" once, then "W <list>" whenever the set of\n+// Runtime-side window reporter. Reports screen changes with "S <w> <h>", then "W <list>" whenever the set of\n // windows or their geometry changes ("K" as a keepalive otherwise). Entries are\n // wid|pid|layer|x|y|w|h|owner|bundle, separated by \';\'. Runs until the SSH session closes.\n+// Only an explicit opt-in in the experimental daemon enables each trial.\n+bool experiment_enabled(const char* name) {\n+#ifdef __linux__\n+    const char* value = std::getenv(name);\n+    return value && std::strcmp(value, "1") == 0;\n+#else\n+    return false;\n+#endif\n+}\n+\n const char* kWindowScript = R"JXA(\n ObjC.import(\'CoreGraphics\'); ObjC.import(\'AppKit\');\n // Declared as returning an object, so the list can be released below: JXA never does, and the\n@@ -158,6 +168,21 @@\n         out("C " + ObjC.unwrap(t.dataUsingEncoding($.NSUTF8StringEncoding).base64EncodedStringWithOptions(0)));\n     }\n   }\n+  // Prototype. Check that AppKit actually updates the screen in a long-lived JXA task.\n+  if (typeof wsmRefreshSize !== "undefined" && wsmRefreshSize && iter > 0 && iter % 20 == 0) {\n+    try {\n+      var screenNow = $.NSScreen.mainScreen;\n+      var frameNow = screenNow.frame, visibleNow = screenNow.visibleFrame;\n+      var sw = Math.round(frameNow.size.width), sh = Math.round(frameNow.size.height);\n+      var menuNow = Math.round(frameNow.size.height - (visibleNow.origin.y + visibleNow.size.height));\n+      if (isFinite(sw) && isFinite(sh) && sw > 0 && sh > 0 &&\n+          (sw != Math.round(f.size.width) || sh != Math.round(f.size.height) || menuNow != mh)) {\n+        f = frameNow; mh = menuNow;\n+        out("S " + sw + " " + sh + (mh >= 18 && mh <= 44 ? " " + mh : ""));\n+        last = null;  // Send a fresh list even when the window bounds did not change.\n+      }\n+    } catch (e) {}  // Keep the previous sample until the next check.\n+  }\n   var info = $.CGWindowListCopyWindowInfo(1 | 16, 0), l = [];\n   if (info && !info.isNil()) { l = ObjC.deepUnwrap(info) || []; info.release; }\n   var r = [], setup = false;\n@@ -1119,7 +1144,12 @@\n #else\n         const Child p = spawn_guest(reporter, watch_);\n         if (!p) { sleep_ms(running_.load() ? 2000 : 0); continue; }\n-        p->write(kWindowScript, std::strlen(kWindowScript));\n+        if (experiment_enabled("WSM_LAB_GEOMETRY")) {\n+            const std::string script = std::string("var wsmRefreshSize = true;\\n") + kWindowScript;\n+            p->write(script.data(), script.size());\n+        } else {\n+            p->write(kWindowScript, std::strlen(kWindowScript));\n+        }\n         p->close_stdin();\n #endif\n \n@@ -1777,6 +1807,7 @@\n         ok = ok && sock_write(s, setfmt, sizeof(setfmt));\n         const uint8_t setenc[12] = {2, 0, 0, 2, 0, 0, 0, 0 /*raw*/, 0xFF, 0xFF, 0xFF, 0x21 /*DesktopSize*/};\n         ok = ok && sock_write(s, setenc, sizeof(setenc));\n+        const bool full_after_resize = experiment_enabled("WSM_LAB_RFB");\n         auto request = [&](bool incremental) {\n             uint8_t r[10] = {3, static_cast<uint8_t>(incremental ? 1 : 0), 0, 0, 0, 0,\n                              static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w), static_cast<uint8_t>(h >> 8), static_cast<uint8_t>(h)};\n@@ -1803,6 +1834,7 @@\n             if (type == 0) {                                   // FramebufferUpdate\n                 if (!sock_read(s, b, 3)) break;\n                 int n = be16(b + 1);\n+                bool resized = false;\n                 int dx0 = INT_MAX, dy0 = INT_MAX, dx1 = 0, dy1 = 0;\n                 for (int i = 0; i < n && ok; ++i) {\n                     if (!sock_read(s, b, 12)) { ok = false; break; }\n@@ -1824,6 +1856,7 @@\n                         dx0 = std::min(dx0, rx); dy0 = std::min(dy0, ry);\n                         dx1 = std::max(dx1, rx + rw); dy1 = std::max(dy1, ry + rh);\n                     } else if (enc == -223) {                  // DesktopSize: the screen was resized\n+                        resized = true;\n                         w = rw; h = rh;\n                         std::lock_guard<std::mutex> lk(fb_mu_);\n                         fb_w_ = w; fb_h_ = h;\n@@ -1839,7 +1872,8 @@\n                 }\n                 cap_kick_.store(true);\n                 cap_cv_.notify_one();\n-                ok = request(true);\n+                // DesktopSize discarded the old pixels. Resynchronise once at the new size.\n+                ok = request(!(full_after_resize && resized));\n             } else if (type == 1) {                            // SetColourMapEntries (unused)\n                 if (!sock_read(s, b, 5)) break;\n                 std::vector<uint8_t> skip(static_cast<size_t>(be16(b + 3)) * 6);\n'
+
+def unpack(archive, directory):
+    require(sha(archive)=='804b637bc0b98de502eba71a22f9c45e3f75571e775fd680ed21baf6884c8a70', 'Fuentes de GitHub sin verificar.')
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(directory)
+    source=directory/('WSM-'+REV)
+    subprocess.run(['git','apply','--no-index','-'],cwd=source,input=PATCH,text=True,check=True)
+    cpp=source/'src/wsm-runtime/src'
+    daemon=cpp/'wsmd.cpp'
+    require(sha(cpp/'window_streamer.cpp')=='63b38aec79e0135069d8165cdbfcd6dcdc9c899e6bcc5abfdf50004dcfcf7bb4'
+            and sha(daemon)=='9d516b77631dbe51fd0f00f9c946c90d757724a3c764bbcfe63b4b268677484a', 'Cambio de código inesperado.')
+    lines=daemon.read_text().splitlines(keepends=True)
+    lines[1503:1508]=['        // Experimental build: no auto-start or installer resume.\n']
+    daemon.write_text(''.join(lines))
+    return source
+
+def prepare(m):
+    with m.boot_lock():
+        compatible(m)
+        require(os.getuid()!=0, 'Ejecuta sin sudo.')
+        HERE.mkdir(mode=0o700,parents=True,exist_ok=True)
+        require(HERE.resolve()==HERE and HERE.stat().st_uid==os.getuid() and not HERE.stat().st_mode & 0o077, 'La carpeta experimental debe ser privada.')
+        if not BIN.parent.exists():
+            missing=[name for name in ('cmake','ninja','git','curl','pkg-config','g++') if not shutil.which(name)]
+            if missing:
+                raise RuntimeError(tr('Faltan herramientas de compilación.')+' '+', '.join(missing))
+            with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+                folder=P(tmp)
+                archive=folder/'src.zip'
+                subprocess.run(['curl','-q','--proto','=https','--fail','--silent','--max-time','300',
+                                'https://codeload.github.com/kekurttel/WSM/zip/'+REV,'-o',archive],check=True)
+                source=unpack(archive,folder)
+                build=folder/'build'
+                for command in (['cmake','-S',source,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DWSM_BUILD_MANAGER=OFF'],
+                                ['cmake','--build',build,'--target','wsmd','-j2']):
+                    result=subprocess.run(command,cwd=source,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                          text=True,errors='replace',timeout=1800)
+                    if result.returncode:
+                        raise RuntimeError(tr('Error de compilación.')+'\n'+result.stdout[-850:])
+                ready=folder/'ready'
+                ready.mkdir(mode=0o700)
+                exe=ready/'wsmd'
+                shutil.copyfile(build/'bin/wsmd',exe)
+                exe.chmod(0o700)
+                (ready/'SHA256SUMS').write_text(sha(exe)+'  wsmd\n')
+                compatible(m)
+                ready.rename(BIN.parent)
+        verify_binary()
+        return tr('Motor preparado e inactivo. Selecciona un parche.')

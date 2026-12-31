@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.11 · Experiments
+
+Both switches default to off. Dynamic geometry queries macOS screen dimensions again. RFB repaint requests a full frame after a resize. Both need physical testing. The original engine stays in place.
+
 ## 2.9.10 · Startup, window diagnostics and settings
 
 - Show startup observations and keep overlapping launches blocked if the script outlives the wait.

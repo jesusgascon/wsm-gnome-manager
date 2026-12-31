@@ -2,6 +2,10 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.11 · Experimentales
+
+El gestor conserva el motor original. Los dos interruptores empiezan desactivados. La geometría dinámica vuelve a consultar las dimensiones de macOS. El repintado RFB pide una imagen completa al cambiar el tamaño. Falta validar ambos en equipos reales.
+
 ## 2.9.10 · Arranque, diagnóstico de ventanas y ajustes
 
 - Consulta el estado del arranque. Si el proceso sigue activo al agotarse la espera, el gestor evita que se duplique la operación.

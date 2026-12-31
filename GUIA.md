@@ -6,9 +6,18 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.10, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.11, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
+
+## 2.9.11 · Experimentales
+
+El gestor conserva el motor original. Los dos interruptores empiezan desactivados. La geometría dinámica vuelve a consultar las dimensiones de macOS. El repintado RFB pide una imagen completa al cambiar el tamaño. Falta validar ambos en equipos reales.
+
+1. Guarda el trabajo, desconecta ~/Mac y apaga macOS y WSM. Mantén una copia verificada y desactiva el arranque automático de WSM. Evita otros clientes durante el cambio.
+2. En **Experimentales**, pulsa **Preparar motor**. Descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias.
+3. Activa un solo interruptor y pulsa **Activar servicio experimental**. Se verifica la copia completa más reciente. Comprueba el motor antes y después de abrir **Resumen → Modo apps**. El servicio comparte tu máquina real, dispositivos y perfil con todas las aplicaciones. Comprueba Finder a la resolución que ya funciona.
+4. Para volver, apaga macOS, desconecta los montajes y pulsa **Desactivar y volver al original**. Comprueba el estado antes de arrancar normalmente o actualizar. Cerrar el gestor o mover un interruptor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
 
 ## Cambios en 2.9.10
 
