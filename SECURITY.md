@@ -2,7 +2,9 @@
 
 ## English
 
-Lab04's optional **Duplicate Finder windows** fix can send Command + grave accent to the real guest through QMP. A different keyboard layout, a remapped shortcut or a change of focus can trigger another action. Close menus, dialogs and sensitive documents. Test with empty folders and stop if an unexpected window responds. Matching window numbers cannot guarantee input delivery.
+Changes in macOS Displays affect the real guest and can persist after disabling Lab05. Note the original setting first. If the image is cropped or clicks miss their targets, avoid blind clicks and use the manager for a graceful shutdown.
+
+The optional **Duplicate Finder windows** fix can send Command + grave accent to the real guest through QMP. A different keyboard layout, a remapped shortcut or a change of focus can trigger another action. Close menus, dialogs and sensitive documents. Test with empty folders and stop if an unexpected window responds. Matching window numbers cannot guarantee input delivery.
 
 Use a trusted WSM checkout and a single local user session. The manager runs the checkout’s scripts and binaries as your user. It assumes the loopback service on port 17421 belongs to that instance. Do not expose it or run competing instances. The SSH inventory trusts the first local host key per installation and rejects changes. Verify unexpected changes independently.
 
@@ -22,7 +24,9 @@ Desktop preferences store favorites, notification and update-check settings, the
 
 ## Español
 
-Con **Ventanas duplicadas de Finder** activado, Lab04 puede enviar Comando + acento grave a la máquina real mediante QMP. Otra distribución del teclado, un atajo personalizado o un cambio de foco pueden provocar una acción distinta. Cierra menús, diálogos y documentos sensibles. Prueba con carpetas vacías y detente si responde otra ventana. Que coincidan los números del diagnóstico no garantiza que el clic llegue a su destino.
+Los cambios en Pantallas de macOS afectan al invitado real y pueden persistir tras desactivar Lab05. Anota primero el ajuste original. Si la imagen se recorta o los clics se desvían, evita pulsar a ciegas y usa el gestor para apagar de forma ordenada.
+
+Con **Ventanas duplicadas de Finder** activado, el motor puede enviar Comando + acento grave a la máquina real mediante QMP. Otra distribución del teclado, un atajo personalizado o un cambio de foco pueden provocar una acción distinta. Cierra menús, diálogos y documentos sensibles. Prueba con carpetas vacías y detente si responde otra ventana. Que coincidan los números del diagnóstico no garantiza que el clic llegue a su destino.
 
 El gestor ejecuta los scripts y binarios de WSM con tu cuenta de usuario. Usa una instalación de confianza y una única sesión local. Mantén el servicio del puerto `17421` limitado al equipo y evita ejecutar varias instancias. La primera conexión SSH guarda la clave del servidor. Si cambia, verifica la identidad de la máquina antes de continuar.
 

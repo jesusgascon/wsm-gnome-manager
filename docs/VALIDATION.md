@@ -126,7 +126,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` with the original archive. The test builds the patched streamer and checks all eight combinations of the three switches. It controls guest stacking and inspects a simulated QMP trace. Check the return to a covered window, a third window, focus changes, stale replies and a different frontmost process. This cannot validate the macOS shortcut or real Wayland input.
 
-**Physical test pending.** Follow the [setup and rollback steps](../README.md#2914--restoring-finder-window-focus). Keep the same resolution and scale. Start with geometry and the third switch on, RFB off. Record the guest keyboard layout, especially Spanish, and any custom window shortcut. Close menus and dialogs. Open a second Finder window with Ctrl+N, separate the windows in GNOME and release Super.
+**Physical test pending.** Follow the [setup and rollback steps](../README.md#restoring-finder-window-focus). Keep the same resolution and scale. Start with geometry and the third switch on, RFB off. Record the guest keyboard layout, especially Spanish, and any custom window shortcut. Close menus and dialogs. Open a second Finder window with Ctrl+N, separate the windows in GNOME and release Super.
 
 1. Switch **2 → 1 → 2**. Click once on blank space each time and wait up to two seconds. Lab04 can use that click to request activation and never replays it.
 2. In **Experiments → Check windows**, compare the last GNOME selection with the front window in macOS within the same sample. Numbers can change when windows open or close. Only if both numbers match, use a fresh click to select a test folder and check which window responds.
@@ -134,8 +134,26 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Sin conexión.** El guion anterior compila el transmisor con el parche y prueba las ocho combinaciones. Simula el orden de las ventanas y observa los eventos de entrada QMP. Comprueba el regreso a una ventana tapada, una tercera ventana, el cambio de foco, las respuestas tardías y otra aplicación en primer plano. La respuesta al atajo en macOS y la interacción con Wayland requieren una prueba física.
 
-**Prueba física pendiente.** Sigue la [preparación y reversión](../GUIA.md#2914--recuperar-el-foco-de-finder). Mantén resolución y escala. Empieza con geometría y el tercer interruptor activos, sin RFB. Anota la distribución del teclado del invitado, en especial la española, y si hay un atajo personalizado. Cierra menús y diálogos. Abre otra ventana de Finder con Ctrl+N, sepáralas en GNOME y suelta Super.
+**Prueba física pendiente.** Sigue la [preparación y reversión](../GUIA.md#recuperar-el-foco-de-finder). Mantén resolución y escala. Empieza con geometría y el tercer interruptor activos, sin RFB. Anota la distribución del teclado del invitado, en especial la española, y si hay un atajo personalizado. Cierra menús y diálogos. Abre otra ventana de Finder con Ctrl+N, sepáralas en GNOME y suelta Super.
 
 1. Alterna **2 → 1 → 2**. Haz un solo clic en un hueco de cada ventana y espera hasta dos segundos. Lab04 puede usarlo solo para intentar activarla. Ese clic se descarta y no se repite.
 2. En **Experimentales → Comprobar ventanas**, compara la última selección de GNOME con la ventana al frente de macOS en la misma muestra. Los números pueden cambiar al abrir o cerrar ventanas. Solo si coinciden, selecciona una carpeta de prueba con un clic nuevo y comprueba qué ventana responde.
 3. Si funciona, repite con tres ventanas. Anota por separado si la imagen se duplica. Detente si el atajo ejecuta otra acción, los números faltan o difieren, o responde otra ventana. Registra el fallo sin compartir rutas, títulos ni registros completos.
+
+## Lab05 · Live resolution changes / Cambio de resolución en modo apps
+
+**Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` from the checkout. The C++ test checks the first request after a simulated RFB `DesktopSize` in all eight combinations. With geometry enabled it then keeps the same VNC connection and a static 2560 × 1440 image while the reported logical size changes. Check the crop and pointer coordinates on both transitions. If `node` is available the script also tests the JavaScript reporter with simulated macOS APIs. Record a skipped JavaScript test separately.
+
+**Physical test pending.** Follow the [Lab05 setup and recovery steps](../README.md#2915--changing-resolution-in-app-mode). Start with geometry only. Keep the saved WSM resolution and GNOME scale unchanged.
+
+1. In macOS Displays, test 3360 × 1890 → 3840 × 2160 → 3360 × 1890 if supported. Keep Finder and Displays open. At each step record the reported logical size, source, image size, visible edges and click alignment. Do not share screenshots containing account details.
+2. Stop if the controls are clipped or clicks miss. Restore the initial setting when safe. Record **Issues** under **Last result per Lab05 combination** before shutting down if possible.
+3. If successful, repeat in a separate session with RFB repaint added. An unchanged image size alone cannot confirm a `DesktopSize` event. Test Finder focus separately at a fixed size.
+
+**Sin conexión.** Ejecuta el guion anterior desde el repositorio. La prueba C++ comprueba la primera petición tras un `DesktopSize` simulado en las ocho combinaciones. Con geometría activa, conserva la conexión VNC y una imagen fija de 2560 × 1440 mientras varía el tamaño lógico. Comprueba el recorte y las coordenadas del puntero en ambos cambios. Si hay `node`, el guion también prueba el observador JavaScript con las API de macOS simuladas. Registra por separado si se omite esta última prueba.
+
+**Prueba física pendiente.** Sigue la [preparación y recuperación de Lab05](../GUIA.md#2915--cambiar-de-resolución-en-modo-apps). Empieza solo con geometría. Mantén la resolución guardada en WSM y la escala de GNOME.
+
+1. En Pantallas de macOS, prueba 3360 × 1890 → 3840 × 2160 → 3360 × 1890 si está disponible. Deja abiertos Finder y Pantallas. En cada paso anota el tamaño lógico comunicado, su origen, el tamaño de la imagen, los bordes visibles y la precisión de los clics. Evita compartir capturas con datos de cuentas.
+2. Detente si los controles quedan cortados o los clics se desvían. Recupera el ajuste inicial cuando sea seguro. Si puedes, registra **Con fallos** en **Último resultado por combinación de Lab05** antes de apagar.
+3. Si funciona, añade el repintado RFB en otra sesión y repite. Que el tamaño de la imagen se mantenga no permite confirmar un aviso `DesktopSize`. Prueba el foco de Finder por separado a tamaño fijo.

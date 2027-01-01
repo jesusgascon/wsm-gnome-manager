@@ -417,6 +417,30 @@ def launch_observation():
     return state, tr('QEMU activo · Observador sin confirmar')
 
 
+def lab_display(data, transport):
+    """Lab05 telemetry only. Keep the report compatible with older engines."""
+    def size(width, height):
+        return all(type(n) is int and 2 <= n <= 32768 for n in (width, height))
+
+    def counter(n):
+        return type(n) is int and 0 <= n < 2**64
+
+    w, h, source = data.get('lab_sw'), data.get('lab_sh'), data.get('lab_source')
+    if not size(w, h) or type(source) is not int or source not in (0, 1):
+        return []
+    origin = ('NSScreen', 'CoreGraphics')[source]
+    lines = [tr('Pantalla usada para el recorte (puntos)') + f' · {w}×{h} · {origin}']
+    changes = data.get('lab_changes')
+    if counter(changes):
+        lines.append(tr('Cambios de tamaño lógico detectados') + f' · {changes}')
+    fw, fh, resizes = data.get('lab_fw'), data.get('lab_fh'), data.get('lab_resizes')
+    if transport == 'vnc' and size(fw, fh):
+        lines.append(tr('Imagen VNC (píxeles)') + f' · {fw}×{fh}')
+        if counter(resizes):
+            lines.append(tr('Avisos de cambio de tamaño por RFB') + f' · {resizes}')
+    return lines
+
+
 def graphics_report():
     """Manual bounded GETs. No screenshots, titles, log output or guest commands."""
     check()
@@ -448,6 +472,7 @@ def graphics_report():
              tr('Escritorio') if gpu is False and desktop is True else tr('Modo sin confirmar'))
     state = tr('macOS en marcha') if phase == 'ready' else launch_states().get(phase, tr('Estado de macOS sin confirmar'))
     lines.append(state + ' · ' + label)
+    measured = []
     if apps:
         scale = optional_status('settings/ui-scale').get('scale')
         if type(scale) is int and 1 <= scale <= 1000:
@@ -463,6 +488,8 @@ def graphics_report():
                          (transport if transport in ('vnc', 'screendump') else '?'))
             lines.append(tr('Fotogramas globales acumulados') + ' · ' +
                          (str(frames) if type(frames) is int and 0 <= frames < 2**64 else '?'))
+            measured = lab_display(optional_status('stream/latency'), transport)
+            lines.extend(measured)
             try:
                 windows = api('stream/windows', timeout=1)
             except (OSError, RuntimeError, ValueError):
@@ -470,7 +497,10 @@ def graphics_report():
             lines.append(finder_summary(windows))
     if active_pid() != pid:
         return tr('El estado de macOS ha cambiado. Vuelve a intentarlo.')
-    lines.append(tr('La resolución guardada puede estar pendiente. WSM no confirma qué imagen ves ni el tamaño lógico actual de macOS.'))
+    if measured:
+        lines.append(tr('El motor informa de las medidas que utiliza. Comprueba la imagen y los clics en macOS.'))
+    else:
+        lines.append(tr('La resolución guardada puede estar pendiente. WSM no confirma qué imagen ves ni el tamaño lógico actual de macOS.'))
     return '\n'.join(lines)
 
 

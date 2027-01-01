@@ -23,9 +23,19 @@ data = test.read_text()
 needle = 'const auto px = screen_.copy();'
 if data.count(needle) != 1:
     raise RuntimeError('Unexpected FakeVnc fixture')
-test.write_text(data.replace(needle, '''auto px = screen_.copy();
+data = data.replace(needle, '''auto px = screen_.copy();
                 for (size_t t = 0; t < px.size(); t += 4)
-                    if (px[t] == 254) { px[t] = 84; px[t+1] = 81; px[t+2] = 240; }'''))
+                    if (px[t] == 254) { px[t] = 84; px[t+1] = 81; px[t+2] = 240; }''')
+# Hand off to a one-shot DesktopSize and a static frame for the live scale test.
+needle = 'if (wants && (whole || screen_.take_dirty())) {'
+if data.count(needle) != 1:
+    raise RuntimeError('Unexpected FakeVnc request loop')
+test.write_text(data.replace(needle, '''if (wants && large_screen.load()) {
+                if (!serve_large_frame(s, b)) return;
+                wants = whole = false;
+                continue;
+            }
+            ''' + needle))
 # Keep the real streamer, input queue, cadence and QMP JSON. Route commands to
 # the fixture's recorder in memory, even on runners without Unix socket binds.
 test = src / 'tests/wsm_linux_streamer_tests.cpp'
@@ -41,6 +51,7 @@ client.write_text(data[:data.index('bool QmpSession::execute(')] +
 src.rename(src.parent / 'source')
 PY
 cd "$tmp/source"
+if command -v node >/dev/null; then node "$suite/check-geometry.cjs" src/wsm-runtime/src/window_streamer.cpp; fi
 g++ -std=c++20 -O1 -ffunction-sections -fdata-sections -pthread -I. \
     -Isrc/wsm-{compositor,core,runtime,platform,services,proto}/include \
     src/wsm-runtime/src/{window_streamer,linux/window_streamer_linux,guest_bridge,webdav_server,setup_assistant}.cpp \

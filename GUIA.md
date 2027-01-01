@@ -6,29 +6,44 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.14, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.15, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
-## 2.9.14 · Recuperar el foco de Finder
+## 2.9.15 · Cambiar de resolución en modo apps
+
+Si Finder o Ajustes aparecen recortados al cambiar de resolución dentro de macOS, prueba **Experimentales → Ventanas negras o recortadas**. Lab05 usa la primera opción para volver a medir la pantalla y recalcular qué parte de la imagen corresponde a cada ventana. La prueba usa tu máquina real.
+
+1. Guarda el trabajo, desconecta `~/Mac` y apaga macOS desde **Resumen**. Si sigue activo un motor experimental, pulsa **Desactivar y volver al original**. Espera a **Servicio detenido**. Evita la X del escritorio GPU.
+2. Revisa los [requisitos del motor experimental](#requisitos-del-motor-experimental). En **Experimentales**, pulsa **Preparar motor** si Lab05 está por preparar. Se conservan las compilaciones anteriores. Activa solo **Ventanas negras o recortadas** y pulsa **Activar correcciones**. El gestor verifica la última copia completa e inicia el servicio. Espera la confirmación y pulsa **Resumen → Modo apps**.
+3. Comprueba que figura Lab05 con geometría activa. Abre Finder en una carpeta vacía y **Ajustes del Sistema → Pantallas** de macOS. Anota el ajuste actual y cómo volver a él. Mantén la resolución guardada en WSM y la escala de GNOME.
+4. Si tienes disponibles los dos tamaños y puedes volver al inicial, prueba **3360 × 1890 → 3840 × 2160 → 3360 × 1890** en Pantallas. En cada paso pulsa **Experimentales → Comprobar ventanas**. Compara el tamaño lógico en puntos, su origen y la imagen en píxeles. Con escalado, los tamaños pueden diferir. Comprueba que se ven las barras y los bordes de ambas ventanas y que los clics seleccionan lo previsto.
+
+En **Comprobar ventanas**, el contador de cambios lógicos registra las variaciones de tamaño después de la primera medida. Con una ida y vuelta sin pasos intermedios debería subir dos veces. El contador de avisos RFB puede quedarse igual. Las dos medidas se leen por separado, así que espera a que se estabilice la imagen antes de comparar.
+
+Si se recorta la imagen, vuelve al ajuste anterior en Pantallas solo si ves bien el control y responde donde pulsas. Si no puedes hacerlo, evita los clics a ciegas y apaga de forma ordenada desde **Resumen**. Recupera el ajuste en el escritorio de macOS cuando sea visible. Para volver al motor original, repite el paso 1. Desactivarlo no revierte la resolución de macOS.
+
+**Imagen que no se actualiza** pide una imagen completa solo al recibir un aviso de cambio de tamaño por RFB. Cambiar la escala de macOS puede mantener el mismo tamaño de imagen. **Ventanas duplicadas de Finder** conserva la prueba de foco de Lab04. Puedes probarlas por separado en otra sesión.
+
+## Recuperar el foco de Finder
 
 Si puedes mover una ventana en GNOME pero Finder deja de responder al volver a ella, prueba **Experimentales → Ventanas duplicadas de Finder**. Este tercer interruptor conserva la corrección de imagen de Lab03. Lab04 añade un intento de activar la ventana que has pulsado cuando otra de Finder tapa ese punto en macOS.
 
 El motor puede enviar **Comando + acento grave** a macOS para cambiar de ventana. Con una distribución española o un atajo personalizado, esa combinación podría no funcionar o ejecutar otra acción. Prueba con carpetas vacías y cierra antes los menús y diálogos. No hace falta pulsar el atajo tú mismo.
 
 1. Guarda el trabajo, desconecta `~/Mac` y apaga macOS desde **Resumen**. Si sigue activo el motor experimental, pulsa **Desactivar y volver al original**. Espera a **Servicio detenido**. Evita la X del escritorio GPU.
-2. En **Experimentales**, pulsa **Preparar motor** una vez para Lab04. Se conservan Lab02 y Lab03. Hace falta una copia completa para elegir las correcciones.
+2. En **Experimentales**, pulsa **Preparar motor** una vez para Lab05 si aún no está preparado. Se conservan Lab02, Lab03 y Lab04. Hace falta una copia completa para elegir las correcciones.
 3. Para repetir la prueba de Lab03, activa **Ventanas negras o recortadas** y **Ventanas duplicadas de Finder**. Deja **Imagen que no se actualiza** apagada. Mantén la resolución y la escala. Pulsa **Activar correcciones**. El gestor verifica la copia más reciente e inicia el servicio con tu perfil real. Espera la confirmación, abre **Resumen → Modo apps** y comprueba el indicador del motor.
 4. Abre Finder, pulsa Ctrl+N, separa las ventanas con Super y arrastre y suelta Super. Alterna en el orden **2 → 1 → 2**. En cada cambio haz un solo clic en un hueco de la ventana y espera hasta dos segundos. El primer clic puede servir solo para activarla.
 5. Con ambas ventanas abiertas, pulsa **Experimentales → Comprobar ventanas**. Compara los números de **Última selección de Finder en GNOME** y **Ventana al frente en macOS** en esa misma muestra. Si coinciden, vuelve a Finder y selecciona una carpeta con un clic nuevo. Comprueba qué ventana responde. Si todo va bien, repite con una tercera ventana.
 
-Si los números difieren, aparece **Sin confirmar** o responde otra ventana, detén la prueba. Registra **Con fallos** en **Último resultado por combinación** y anota qué ocurrió. Para volver al motor original, repite el paso 1. Para usar de nuevo Lab03, revierte después el gestor a 2.9.13 si está disponible.
+Si los números difieren, aparece **Sin confirmar** o responde otra ventana, detén la prueba. Registra **Con fallos** en **Último resultado por combinación de Lab05** y anota qué ocurrió. Para volver al motor original, repite el paso 1. Para usar de nuevo Lab03, revierte después el gestor a 2.9.13 si está disponible.
 
 La coincidencia de los números es una pista. Solo la prueba manual confirma que el clic llega a su destino. Una zona tapada puede conservar la imagen anterior o un fondo uniforme. El diagnóstico también indica cuántas ventanas se solapan y advierte si alguna tiene posición horizontal negativa. El recorte al salir de pantalla completa se investiga por separado.
 
 ## Requisitos del motor experimental
 
-El gestor conserva el motor original. Los tres interruptores empiezan desactivados. La geometría dinámica vuelve a consultar las dimensiones de macOS. El repintado RFB pide una imagen completa al cambiar el tamaño. Falta validar ambos en equipos reales.
+El gestor conserva el motor original. Los tres interruptores empiezan desactivados. La prueba de cambio de resolución con Lab05 está pendiente de validación física.
 
 Desactiva el arranque automático y evita otros clientes. **Preparar motor** descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias. Cerrar el gestor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
 

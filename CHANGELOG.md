@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.15 · Live display changes in app mode
+
+Lab05 updates **Black or cropped windows**. It reads the logical screen size from Core Graphics with an AppKit fallback and discards cached window crops when the logical or image size changes. **Check windows** shows the reported dimensions and source when available.
+
+The RFB repaint and Finder focus switches remain independent. Switching to 4K in macOS Displays while apps are running still needs a physical test.
+
 ## 2.9.14 · Finder focus in app mode
 
 Lab04 extends the optional **Duplicate Finder windows** switch. Clicking a covered point can trigger a window switch in macOS using Command + grave accent. The engine discards the intercepted click. A custom shortcut or a different keyboard layout may change the result. Test with empty folders.

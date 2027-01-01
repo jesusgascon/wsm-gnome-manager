@@ -160,3 +160,9 @@ Lab04 conserva la máscara de Lab03. El tercer interruptor añade un intento de 
 En el laboratorio, dos ventanas del mismo proceso se solaparon por completo sobre la segunda. Al volver a ella con Lab03, el transmisor descartó el clic, pero envió la tecla de prueba mientras la primera seguía delante. Con Lab04, el transmisor retuvo la tecla y solo admitió una pulsación nueva tras el cambio de orden simulado. La prueba incluye un envío QMP demorado y un cambio de selección antes de que termine. El observador, las respuestas de macOS y el receptor QMP se simularon. La prueba no acredita que el atajo cambie de ventana en el invitado real.
 
 Pendiente en casa y oficina la [prueba de foco](../VALIDATION.md#lab04--finder-focus--foco-de-finder) con dos y tres ventanas, incluida la distribución española. Mantener la resolución y la escala de referencia. Registrar por separado la imagen, el foco comunicado y el destino efectivo de los clics. El recorte tras volver de pantalla completa sigue en estudio.
+
+## 2.9.15 · Cambio de resolución con las ventanas abiertas
+
+En casa, el mantenedor comunicó que podía usar tres ventanas de Finder con Lab04. En una prueba posterior en modo apps, al pasar de 3360 × 1890 a 3840 × 2160 en Pantallas de macOS, Finder y Ajustes aparecieron recortados y con zonas oscuras. Volver a 3360 × 1890 recuperó la imagen. Faltan las mediciones del momento del fallo para distinguir entre geometría obsoleta y un cambio de tamaño de la imagen transmitida.
+
+Lab05 modifica la primera opción y añade medidas al diagnóstico. Queda pendiente la [prueba en casa y oficina](../VALIDATION.md#lab05--live-resolution-changes--cambio-de-resolución-en-modo-apps), con el ajuste funcional de cada equipo como referencia. Si hace falta recuperar Lab04, restablecer primero el ajuste de macOS, desconectar los montajes, apagar macOS, desactivar Lab05 y volver al gestor 2.9.14 si está disponible.

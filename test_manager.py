@@ -730,6 +730,7 @@ class Graphics(unittest.TestCase):
                      'settings/desktop-mode':dict(enabled=False,gpu_desktop=False),
                      'settings/ui-scale':dict(scale=125),
                      'stream/status':dict(watching=True,frames=0,transport='vnc'),
+                     'stream/latency':dict(dump_ms=1),
                      'stream/windows':[dict(bundle='com.apple.finder',w=902,h=501,covered=1,
                                             layer=0,missing=0,title='PRIVATE',x=12345)]}
         def read(path,*,timeout):
@@ -746,6 +747,36 @@ class Graphics(unittest.TestCase):
         self.assertNotIn('PRIVATE',text)
         self.assertNotIn('12345',text)
         self.assertEqual([x.args[0] for x in self.api.call_args_list],list(self.info))
+
+    def test_lab05_scale_changes_without_desktop_size(self):
+        info = self.info['stream/latency']
+        info.update(lab_source=1, lab_fw=2560, lab_fh=1440, lab_resizes=0, extra='PRIVATE')
+        for n, (w, h) in enumerate(((3360,1890), (3840,2160), (3360,1890))):
+            info.update(lab_sw=w, lab_sh=h, lab_changes=n)
+            report = self.m.graphics_report()
+            self.assertIn(f'{w}×{h} · CoreGraphics', report)
+            self.assertIn('2560×1440', report)
+            self.assertIn(self.m.tr('Cambios de tamaño lógico detectados') + f' · {n}', report)
+            self.assertIn(self.m.tr('Avisos de cambio de tamaño por RFB') + ' · 0', report)
+            self.assertNotIn('PRIVATE', report)
+        info['lab_source'] = 0
+        self.info['stream/status']['transport'] = 'screendump'
+        report = self.m.graphics_report()
+        self.assertIn('3360×1890 · NSScreen', report)
+        self.assertNotIn('2560×1440', report)
+
+    def test_lab05_rejects_malformed_and_stale_measurements(self):
+        data = dict(lab_sw=3360, lab_sh=1890, lab_source=1, lab_fw=2560, lab_fh=True,
+                    lab_changes=-1, lab_resizes='PRIVATE')
+        self.assertEqual(len(self.m.lab_display(data,'vnc')), 1)
+        for key, bad in [('lab_sw',1), ('lab_sh',99999), ('lab_source',True),
+                         ('lab_source','PRIVATE'), ('lab_source',2), ('lab_sw',3.5)]:
+            self.assertEqual(self.m.lab_display(dict(data, **{key:bad}), 'vnc'), [])
+        self.info['stream/latency'] = dict(data, ok=False)
+        self.assertNotIn('CoreGraphics', self.m.graphics_report())
+        self.info['stream/latency'] = data
+        self.pid.side_effect = [15,16]
+        self.assertNotIn('CoreGraphics', self.m.graphics_report())
 
     def test_configuration_not_equated_with_current_display(self):
         self.info['settings/display']['resolution']='1920x1080'
