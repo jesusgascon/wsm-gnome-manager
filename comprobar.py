@@ -924,7 +924,8 @@ for key in list(w.cards)[:1]:
  assert not w.cards[key][1].get_spinning()
 panel=w.stack.get_child_by_name(tr("Experimentales"))
 assert panel is not None
-switches=[v for v in descendants(panel) if isinstance(v,Gtk.Switch)]
+switches=[v for v in descendants(w.lab_choices) if isinstance(v,Gtk.Switch)]
+assert set(switches)==set(w.lab_switches) and all(v.is_ancestor(panel) for v in switches)
 assert len(switches)==2 and not any(v.get_active() for v in switches)
 assert not any(sw.get_sensitive() and sw.get_active() for sw in switches)
 assert not w.lab_choices.get_visible()
