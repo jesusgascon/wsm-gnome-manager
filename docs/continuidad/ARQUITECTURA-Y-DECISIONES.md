@@ -1,22 +1,36 @@
 # Arquitectura y decisiones de diseño
-Base 2.9.0. Esta guía describe el código en el momento del corte; inspeccionar fuentes antes de cambiar.
+
+Referencia del gestor 2.9.18. Las secciones por versión explican cuándo se introdujo cada cambio. Consulta también el [historial](../cambios-es.md) y el [estado de las pruebas](../VALIDATION.md).
 
 ## Capas y archivos
 | Archivo | Responsabilidad |
 |---|---|
-| gestor.py | Interfaz GTK4/Libadwaita: Window, seis secciones, acciones y workers, estados de UI, diálogos, notificaciones, error y actualizaciones. |
+| gestor.py | Interfaz GTK4 y Libadwaita con siete secciones, incluida Experimentales. Gestiona las tareas en segundo plano, los diálogos y las notificaciones. |
 | motor.py | Integración con WSM, API HTTP local, detección de estado, configuración de recursos, acciones VM, catálogo, copias, validación e integridad, compactación y diagnóstico. |
+| experimentales.py | Parche integrado de Lab06, preparación y verificación de wsmd, identificación del servicio activo, control del arranque e historial de pruebas. |
 | equipo.py | Descubrimiento seguro de instalaciones, volumen y perfil; evitar instalaciones múltiples ambiguas. |
 | archivos.py | SFTP inverso, confianza SSH, seguridad de rutas y montaje rclone/FUSE; diagnóstico, estado, permisos y desmontaje no forzado. |
 | escritorio.py | Preferencias de escritorio por perfil WSM, favoritas, propuestas y correspondencia de CPU/RAM, frecuencia de avisos y asistente. |
 | actualizaciones.py | Canal estable, manifest, descarga/validación/instalación/switch de lanzador, versiones compatibles, UpdateMonitor. |
-| idioma.py / en.json | Idioma e internacionalización (ES base, traducción EN). Añadir textos a ambos. |
+| idioma.py / en.json | Selección de idioma y traducción al inglés de las cadenas base en español. |
 | instalar.sh | Instalación por usuario, detección, smoke, versiones previas, reactivación y reversión. |
 | make_channel.py | Generación del manifiesto aprobado; no genera una firma independiente. |
 | comprobar.py / check-gtk.sh | Pruebas GTK aisladas de visualización/acciones y lanzamiento. |
-| test_*.py | Unitarias/regresión, fixtures temporales y una prueba real de qcow2 desechable. |
-| README.md / GUIA.md / SECURITY.md / CHANGELOG.md / docs/VALIDATION.md | Documentación de usuario, límites, seguridad, cambios y alcance de validación. |
+| test_*.py | Pruebas unitarias y de regresión con perfiles temporales, procesos locales e imágenes QCOW2 desechables. |
+| tests/check-finder.sh | Compila el transmisor con el parche del gestor y ejecuta tests/finder_overlap.cpp. Si encuentra Node.js, ejecuta también tests/check-geometry.cjs. |
+| README.md / GUIA.md / SECURITY.md / CHANGELOG.md / docs/cambios-es.md / docs/VALIDATION.md | Documentación de usuario, límites, seguridad, cambios y alcance de validación. |
 | .github/workflows/checks.yml | CI Ubuntu 24.04, preparación de dependencias, cuatro umasks, smoke GTK. |
+| .github/ISSUE_TEMPLATE/bug.md y .github/PULL_REQUEST_TEMPLATE.md | Información necesaria para reproducir incidencias y revisar contribuciones. |
+| LICENSE, THIRD_PARTY_NOTICES.md y docs/WSM-LICENSE.md | Licencia del gestor, créditos y condiciones de las partes de WSM. |
+| docs/gestor.png, docs/*.webp y docs/screenshots/ | Icono del lanzador, ejemplos de la ayuda y [galería histórica](../screenshots/README.md). |
+| [gestor.svg](../../gestor.svg) | Icono vectorial anterior. El canal verifica su integridad, pero el lanzador utiliza el PNG. |
+| [update.json](../../update.json) | Identifica el paquete estable por commit, archivos verificados y subconjunto instalable. |
+
+### Qué se distribuye
+
+En 2.9.18, el actualizador comprueba 39 archivos e instala 27. Los otros 12 son pruebas y herramientas de publicación, el instalador, la guía para colaboradores y el SVG anterior. La instalación manual con `instalar.sh` copia además las subcarpetas de `docs/`. El lector integrado solo usa los archivos admitidos en la raíz y en el primer nivel de `docs/`.
+
+Las plantillas de GitHub, la CI, las instrucciones del repositorio y las pruebas C++ y JavaScript se mantienen con las fuentes. Las ramas de evidencia para WSM Linux se documentan en el [estado del proyecto](ESTADO-Y-HOJA-DE-RUTA.md#incidencias-comunicadas-a-wsm-linux). No se deben incluir en el paquete del gestor.
 
 ## Separación de tres componentes
 1. Nuestro gestor GNOME: este repositorio independiente, no contiene hipervisor ni imagen macOS.
@@ -27,6 +41,8 @@ Instalación normal: carpeta versionada ~/.local/share/wsm-gtk-VERSION, lanzador
 
 ## Configuración
 La API de recursos y display se consulta mientras el servicio WSM está disponible, aunque macOS esté apagado. Cambios CPU/RAM/resolución aplican al siguiente arranque; el gestor verifica guardado y no inicia macOS de forma implícita. Los perfiles son propuestas calculadas sobre capacidad y límites WSM, reservando recursos para Ubuntu; no controlan el governor ni la GPU. El valor real guardado es la fuente de verdad: si coincide con el perfil seleccionado, recordar la selección por instalación; si hay discrepancia, mostrar personalizado. Los widgets tienen baseline, cambios pendientes y confirmación de descarte. Modificar preferencias de avisos o favorita no debe alterar CPU/RAM.
+
+Desde 2.9.10 el guardado contrasta los valores leídos antes y después de las escrituras. La API no ofrece una transacción conjunta. Si solo se aplica una parte, el gestor informa del resultado y ofrece recargar desde WSM. Revertir a ciegas podría sobrescribir un cambio de otro cliente.
 
 ## Arranque y USB
 El gestor consulta el kernel en ejecución y MemAvailable en Linux. Una VM activa ya ocupa RAM y queda excluida del cálculo de arranque en frío. Referencia de integración USB en WSM Linux-port, revisión f809034, src/wsm-manager/app.js. La lista se obtiene con GET usb/devices y los cambios confirmados usan POST usb/attach o usb/detach con bus, dirección, producto y fabricante en decimal. Se vuelve a consultar la lista antes de ceder el dispositivo. No se modifican udev, GRUB ni las políticas de WSM.
@@ -70,9 +86,15 @@ Canal fijo https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/
 ## Upstream: fondo de escritorio
 El [observador de WSM Linux f809034](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp#L113-L129) crea y asigna `~/Library/Application Support/WSM/backdrop.png` al iniciarse incluso en escritorio. [WSM 0.3.0 para Windows](https://github.com/mxhm11cr/WSM/releases/tag/v0.3.0) incorporó el [PR #321 de bbisgoren](https://github.com/mxhm11cr/WSM/pull/321). Usa el fondo oscuro en modo apps y puede volver al fondo predeterminado de Apple al regresar al escritorio. El port de Linux de referencia sigue basado en 0.2.9.
 
+## Servicio experimental en 2.9.18
+
+`experimentales.py` verifica el ZIP de WSM Linux `f809034`, aplica el parche en una copia temporal y prepara `~/.local/share/wsm-experiments/f809034-lab06/motor/wsmd`. En esa copia también se desactiva el inicio automático de la VM y la reanudación del instalador en `wsmd.cpp`. La [licencia de WSM](../WSM-LICENSE.md) acompaña al parche. La compilación de 2.9.17 sigue siendo válida. El servicio experimental usa la misma máquina y el mismo perfil que WSM. Se activa expresamente para la sesión y conserva el ejecutable original.
+
+El orden de los bits es geometría, repintado RFB, Finder y fondo. Hay quince combinaciones activables. `0000` representa una selección vacía y sirve como control en las pruebas. Lab06 reúne las correcciones descritas a continuación. El gestor reconoce también servicios de Lab02 a Lab05 para distinguirlos del actual.
+
 ## Lab04 · Foco de Finder en modo apps
 
-El gestor prepara WSM `f809034` en `~/.local/share/wsm-experiments/f809034-lab04`. Mantiene los tres interruptores desactivados de inicio. El tercero (`WSM_LAB_OVERLAP`) conserva la máscara de Lab03 y añade la recuperación de foco. Los binarios y resultados de Lab02 y Lab03 se conservan aparte. El servicio comparte el perfil y la máquina real con WSM.
+El tercero (`WSM_LAB_OVERLAP`) conserva la máscara de Lab03 y añade la recuperación de foco.
 
 El orden de apilamiento del invitado puede diferir del de GNOME. Si otra ventana principal de Finder del mismo proceso cubre el punto pulsado en macOS, el transmisor retiene el clic. No lo reenvía después. Un punto expuesto puede recibir el clic habitual. Pasar el puntero o dar foco en GNOME por sí solo no solicita un cambio de ventana en macOS.
 
@@ -84,7 +106,7 @@ El campo opcional `finder_focus` suma 1 por la última selección local y 2 por 
 
 El primer interruptor (`WSM_LAB_GEOMETRY`) permite al observador procesar eventos y consultar el tamaño lógico de la pantalla principal mediante `CGDisplayBounds(CGMainDisplayID())`, con `NSScreen` como alternativa. El transmisor usa los puntos de macOS para situar las ventanas en la imagen recibida en píxeles. Al cambiar las dimensiones de cualquiera de las dos referencias, invalida los recortes anteriores. La resolución de arranque guardada en WSM puede diferir de ambas.
 
-El segundo interruptor (`WSM_LAB_RFB`) pide una actualización completa tras `DesktopSize`. Un cambio lógico puede producirse con el mismo framebuffer. El tercer interruptor conserva el tratamiento de Finder de Lab04. El gestor separa el motor y los resultados de Lab05 en `~/.local/share/wsm-experiments/f809034-lab05`.
+El segundo interruptor (`WSM_LAB_RFB`) pide una actualización completa tras `DesktopSize`. Un cambio lógico puede producirse con el mismo framebuffer. El tercer interruptor conserva el tratamiento de Finder de Lab04. Las versiones 2.9.15 y 2.9.16 guardaban el motor y los resultados de Lab05 en `~/.local/share/wsm-experiments/f809034-lab05`.
 
 En `GET /api/stream/latency` se añaden campos numéricos opcionales. `lab_sw`, `lab_sh`, `lab_source` (0 para NSScreen, 1 para CoreGraphics) y `lab_changes` describen la última referencia lógica aceptada y los cambios observados. `lab_fw`, `lab_fh` y `lab_resizes` describen el framebuffer VNC y los avisos DesktopSize. Se leen con bloqueos separados. Las medidas reflejan los valores que usa el motor, sin certificar la imagen que ve el usuario. Ante una lectura de CoreGraphics fallida tras una válida, se conserva la última medida y se vuelve a consultar. Si nunca fue válida se usa AppKit.
 

@@ -1,6 +1,6 @@
 # Historial de cambios
 
-Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
+Cada entrada describe lo que se sabía al publicar esa versión. Puedes ampliar la información en el [historial técnico en inglés](../CHANGELOG.md) y consultar los [resultados posteriores](VALIDATION.md#español). Revisa el [manifiesto estable](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/update.json) para saber qué versión ofrece el actualizador.
 
 ## 2.9.18 · Lab06 al reiniciar
 

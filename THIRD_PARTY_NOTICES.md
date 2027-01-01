@@ -10,6 +10,10 @@ WSM GNOME Manager is an independent companion. It uses a separately installed Li
 - [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) is kekurttel’s adaptation of WSM 0.2.9. This manager targets that branch. See its [license](https://github.com/kekurttel/WSM/blob/linux-port/LICENSE), [NOTICE](https://github.com/kekurttel/WSM/blob/linux-port/NOTICE) and [third-party notices](https://github.com/kekurttel/WSM/blob/linux-port/THIRD_PARTY_NOTICES.md).
 - WSM code and documentation generally use Apache-2.0, subject to file-specific exceptions. If you redistribute WSM itself, preserve applicable licenses, attribution and notices and mark modified files. This manager’s MIT license cannot replace those terms.
 
+### Optional Lab06 build
+
+The patch in `experimentales.py` modifies three WSM files in a temporary copy of [the Linux port at f809034](https://github.com/kekurttel/WSM/tree/f809034e9d3e8ba63b997b84457502886d0101b6). See the [modified files, attribution and Apache-2.0 terms](docs/WSM-LICENSE.md). The source repository also contains `tests/finder_overlap.cpp`, an Apache-2.0 test based on the upstream streamer fixture. The manager package contains no compiled WSM service. Preparing the optional engine downloads the pinned source and builds a separate local service using the [Linux development dependencies](README.md#experimental-engine-requirements).
+
 ### Software used
 
 | Layer / Capa | Software | Purpose / Función |
@@ -33,6 +37,8 @@ The [MIT license](LICENSE) applies to original manager code and documentation. T
 [WSM para Windows](https://github.com/mxhm11cr/WSM), de mxhm11cr y colaboradores, es el proyecto original. [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port), de kekurttel, adapta la versión 0.2.9. El gestor se comunica con esa adaptación mediante la API local, comandos y scripts. Lee el catálogo básico de `src/wsm-manager/app.js` en la instalación del usuario y solicita los iconos al servicio local. Consulta la tabla anterior para identificar el software que interviene en cada función.
 
 El código y la documentación de WSM se distribuyen en general bajo Apache-2.0, con excepciones por archivo. Si redistribuyes WSM, conserva las licencias, los créditos y los avisos aplicables e identifica los archivos modificados. Consulta el [NOTICE de la adaptación](https://github.com/kekurttel/WSM/blob/linux-port/NOTICE) y sus [avisos de terceros](https://github.com/kekurttel/WSM/blob/linux-port/THIRD_PARTY_NOTICES.md). Los componentes externos conservan sus licencias. Comparar versiones de WSM y Reims solo consulta GitHub. Desde 2.5.0, el actualizador independiente instala versiones aprobadas únicamente de este gestor, previa confirmación; no actualiza WSM, Reims ni macOS.
+
+El parche de Lab06 en `experimentales.py` modifica tres archivos en una copia temporal de [WSM Linux f809034](https://github.com/kekurttel/WSM/tree/f809034e9d3e8ba63b997b84457502886d0101b6). Consulta los [archivos modificados, créditos y términos de Apache-2.0](docs/WSM-LICENSE.md). El repositorio incluye también `tests/finder_overlap.cpp`, una prueba bajo Apache-2.0 basada en las pruebas del transmisor de WSM. El paquete del gestor se distribuye sin el servicio WSM compilado. La preparación opcional descarga las fuentes de esa revisión y compila un servicio local separado con las [dependencias de desarrollo para Linux](GUIA.md#requisitos-del-motor-experimental).
 
 La [licencia MIT](LICENSE) cubre el código y la documentación propios del gestor. Las marcas, interfaces e iconos de terceros visibles en las capturas pertenecen a sus titulares. El gestor es independiente y no cuenta con el respaldo de Apple, Microsoft, GNOME, WSM o Reims.
 

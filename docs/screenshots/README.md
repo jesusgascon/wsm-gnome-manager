@@ -2,7 +2,11 @@
 
 [Guía en español](../../GUIA.md#capturas) · [English guide](../../README.md#screenshots)
 
+Galería histórica. La sección **Experimentales** se añadió después de estas capturas. Consulta la [guía de Lab06](../../GUIA.md#requisitos-del-motor-experimental) para usar las cuatro correcciones.
+
 Las capturas muestran la interfaz de la 2.9.9 en GTK4 bajo Xvfb. La compilación de laboratorio aún indicaba 2.9.8. Los datos y las operaciones son simulados. Pulsa una imagen para verla a tamaño completo.
+
+Historical gallery. **Experiments** was added later. See the [Lab06 guide](../../README.md#experimental-engine-requirements) for the four switches.
 
 These screenshots show the 2.9.9 interface in GTK4 under Xvfb. The test build still displayed 2.9.8. Data and operations are simulated. Select an image to view it at full size.
 

@@ -1,5 +1,7 @@
 # Changelog
 
+Each entry describes what was known at release time. See [validation](docs/VALIDATION.md#english) for later results and the [stable manifest](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/update.json) for the version offered by the updater.
+
 ## 2.9.18 · Lab06 across restarts
 
 Experiments keeps the selected switches while the manager stays open, including after a service stop or a failed check. You can enable **Remember selected fixes** for a running Lab06 session. If the service has stopped, enable the fixes again before starting macOS.

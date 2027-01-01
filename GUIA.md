@@ -2,13 +2,15 @@
 
 # Mantenimiento WSM para GNOME
 
-[English](README.md) · [Validación](docs/VALIDATION.md#español) · [Versiones](https://github.com/jesusgascon/wsm-gnome-manager/releases) · [Cambios](CHANGELOG.md) · [Seguridad](SECURITY.md) · [Colaborar](CONTRIBUTING.md)
+[English](README.md) · [Validación](docs/VALIDATION.md#español) · [Canal estable](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/update.json) · [Cambios](docs/cambios-es.md) · [Seguridad](SECURITY.md#español) · [Colaborar](CONTRIBUTING.md#español)
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
 **Versión 2.9.18, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
+
+[Instalar](#instalar-y-abrir) · [Uso diario](#uso-diario) · [Experimentales](#requisitos-del-motor-experimental) · [Archivos compartidos](#archivos-compartidos-en-ambas-direcciones) · [Copias y recuperación](#copias-y-recuperación) · [Capturas](#capturas)
 
 ## 2.9.18 · Mantener la selección de Lab06
 
@@ -56,19 +58,23 @@ El motor puede enviar **Comando + acento grave** a macOS para cambiar de ventana
 
 1. Guarda el trabajo, desconecta `~/Mac` y apaga macOS desde **Resumen**. Si sigue activo el motor experimental, pulsa **Desactivar y volver al original**. Espera a **Servicio detenido**. Evita la X del escritorio GPU.
 2. En **Experimentales**, pulsa **Preparar motor** una vez para Lab06 si aún no está preparado. Se conservan las compilaciones anteriores. Hace falta una copia completa para elegir las correcciones.
-3. Para repetir la prueba de Lab03, activa **Ventanas negras o recortadas** y **Ventanas duplicadas de Finder**. Deja **Imagen que no se actualiza** apagada. Mantén la resolución y la escala. Pulsa **Activar correcciones**. El gestor verifica la copia más reciente e inicia el servicio con tu perfil real. Espera la confirmación, abre **Resumen → Modo apps** y comprueba el indicador del motor.
+3. Para probar la geometría y Finder en Lab06 (`1010`), activa solo **Ventanas negras o recortadas** y **Ventanas duplicadas de Finder**. Con la cuarta opción apagada, WSM puede sustituir tu fondo. Mantén la resolución y la escala. Pulsa **Activar correcciones**. El gestor verifica la copia más reciente e inicia el servicio con tu perfil real. Espera la confirmación, abre **Resumen → Modo apps** y comprueba el indicador del motor.
 4. Abre Finder, pulsa Ctrl+N, separa las ventanas con Super y arrastre y suelta Super. Alterna en el orden **2 → 1 → 2**. En cada cambio haz un solo clic en un hueco de la ventana y espera hasta dos segundos. El primer clic puede servir solo para activarla.
 5. Con ambas ventanas abiertas, pulsa **Experimentales → Comprobar ventanas**. Compara los números de **Última selección de Finder en GNOME** y **Ventana al frente en macOS** en esa misma muestra. Si coinciden, vuelve a Finder y selecciona una carpeta con un clic nuevo. Comprueba qué ventana responde. Si todo va bien, repite con una tercera ventana.
 
-Si los números difieren, aparece **Sin confirmar** o responde otra ventana, detén la prueba. Registra **Con fallos** en **Último resultado por combinación de Lab06** y anota qué ocurrió. Para volver al motor original, repite el paso 1. Para usar de nuevo Lab03, revierte después el gestor a 2.9.13 si está disponible.
+Si los números difieren, aparece **Sin confirmar** o responde otra ventana, detén la prueba. Registra **Con fallos** en **Último resultado por combinación de Lab06** y anota qué ocurrió. Para volver al motor original, repite el paso 1.
 
 La coincidencia de los números es una pista. Solo la prueba manual confirma que el clic llega a su destino. Una zona tapada puede conservar la imagen anterior o un fondo uniforme. El diagnóstico también indica cuántas ventanas se solapan y advierte si alguna tiene posición horizontal negativa. El recorte al salir de pantalla completa se investiga por separado.
 
 ## Requisitos del motor experimental
 
-El gestor conserva el motor original. En un perfil nuevo sin servicio activo, las cuatro correcciones empiezan desactivadas. Con la cuarta apagada, WSM puede volver a sustituir tu fondo. En casa, el cambio de resolución funcionó con Lab05 y las opciones primera y tercera activadas. Falta probar la primera por separado.
+El gestor conserva el motor original. En un perfil nuevo sin servicio activo, las cuatro correcciones empiezan desactivadas. Con la cuarta apagada, WSM puede volver a sustituir tu fondo. En un equipo, el cambio de resolución funcionó con Lab05 y las opciones primera y tercera activadas. Falta probar la primera por separado.
 
-Desactiva el arranque automático y evita otros clientes. **Preparar motor** descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias. Cerrar el gestor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
+Guarda tu trabajo, desconecta `~/Mac`, desactiva el arranque automático de WSM y apaga macOS y WSM. Cierra los demás clientes. Todos comparten la máquina real y el perfil.
+
+1. **Preparar motor** descarga y verifica las [fuentes de WSM para Linux](https://github.com/kekurttel/WSM/tree/f809034e9d3e8ba63b997b84457502886d0101b6), aplica el parche en una carpeta temporal y compila un `wsmd` privado. Necesitas la misma revisión local (`f809034`), CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo de la adaptación para Linux.
+2. **Activar correcciones** verifica la última copia completa e inicia el servicio. Arranca macOS por separado desde **Resumen**. Lee la combinación de izquierda a derecha. Cada dígito corresponde a un interruptor, de arriba abajo (geometría, repintado RFB, Finder y fondo). El `1` indica una opción activada.
+3. Para cambiar la combinación, desconecta `~/Mac`, apaga macOS y pulsa **Desactivar y volver al original** si sigue activo el servicio experimental. Cerrar el gestor deja el servicio en marcha. **Retirar el motor experimental** mueve Lab06 a la papelera y conserva las compilaciones anteriores.
 
 ## Cambios en 2.9.10
 
@@ -93,7 +99,7 @@ Si aparece **Permisos USB**, identifica el dispositivo antes de cederlo. El cont
 
 Antes de arrancar, el gestor comprueba el kernel activo para Reims vGPU (Linux 7.2 o posterior) y compara MemAvailable con la RAM configurada. Si falta RAM, cierra aplicaciones y vuelve a intentarlo. En un reinicio se comprueba la memoria después de parar la máquina. Si falta memoria, quedará apagada.
 
-En **Configuración → iPhone, iPad y Bluetooth**, pulsa **Actualizar** con WSM activo. Usa Conectar con macOS en marcha o Desconectar para devolver el dispositivo a Linux. Confirma solo después de terminar las transferencias. WSM puede conectar automáticamente un iPhone o iPad. Para Bluetooth, ten a mano un teclado o ratón por cable. Que WSM detecte un adaptador no garantiza su compatibilidad con macOS. El gestor no cambia permisos USB ni instala controladores.
+En **Configuración → iPhone, iPad y Bluetooth**, pulsa **Actualizar** con WSM activo. Usa Conectar con macOS en marcha o Desconectar para devolver el dispositivo a Linux. Confirma solo después de terminar las transferencias. WSM puede conectar automáticamente un iPhone o iPad. Para Bluetooth, ten a mano un teclado o ratón por cable. Que WSM detecte un adaptador no garantiza su compatibilidad con macOS. El gestor no cambia permisos USB ni instala controladores. Si Linux usa el Bluetooth como controlador HCI, evita cederlo a la máquina.
 
 ## Antes de instalar
 
@@ -109,7 +115,7 @@ Este proyecto independiente utiliza la adaptación para Linux de [WSM para Windo
 
 Necesitas Python 3.12 o posterior, GTK 4 y Libadwaita 1.3 o posterior.
 
-Para una primera instalación sin el actualizador integrado, descarga el ZIP del commit exacto indicado en el [manifiesto del canal estable](update.json) (`https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). Si ya tienes la 2.5.0 o posterior, pulsa **Actualizar** en el gestor. No instales una copia arbitraria de `main` como versión estable. Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
+Para una primera instalación sin el actualizador integrado, descarga el ZIP del commit exacto indicado en el [manifiesto del canal estable de main](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/update.json). Sustituye `<commit>` en `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip` por el identificador completo. El manifiesto se publica por separado y la copia incluida en el ZIP puede apuntar a una versión anterior. Si ya tienes la 2.5.0 o posterior, pulsa **Actualizar** en el gestor. No instales una copia arbitraria de `main` como versión estable. Cierra el gestor anterior y desconecta su montaje `~/Mac` antes de instalar.
 
 Extrae el ZIP, abre una terminal en la carpeta que contiene `instalar.sh` y revisa el script. Instala las dependencias de Ubuntu si te faltan.
 
@@ -211,13 +217,13 @@ fusermount3 -u "$HOME/Mac"
 
 No ejecutes el segundo comando para un montaje distinto. Si el ayudante FUSE 3 indica que no encuentra la entrada en /etc/mtab, vuelve a comprobar el montaje. El gestor puede probar el ayudante FUSE 2 si está disponible y sigue siendo su mismo montaje. Para un montaje manual, puede ser necesario un desmontaje normal con privilegios después de verificar exactamente el origen. No edites /etc/mtab ni fuerces el desmontaje. El gestor no se apropia de conexiones existentes, no fuerza desmontajes y no modifica otros montajes como los de nube. La carpeta `~/Mac` debe estar vacía y no ser un enlace simbólico.
 
-Se ha demostrado manualmente la conexión SFTP y el acceso a las seis carpetas en un entorno WSM. También se comprobó la desconexión después de cerrar archivos. Queda por repetir el ciclo completo de conexión, escritura y desconexión específicamente con la versión 2.5.1.
+Se ha demostrado manualmente la conexión SFTP y el acceso a las seis carpetas en un entorno WSM. También se comprobó la desconexión después de cerrar archivos. Antes de dar por validada tu instalación, comprueba el ciclo de conexión, escritura y desconexión con un archivo de prueba y acceso de escritura confirmado.
 
 **Volumen ocupado (2.4.3):** si Linux indica que el dispositivo está en uso, el gestor realiza hasta tres intentos normales con pausas breves. Comprueba que sea el mismo montaje antes de reintentar y no fuerza el desmontaje ni cierra procesos. La ventana muestra hasta 24 nombres de procesos y sus PID visibles para tu usuario mediante `fuser` (paquete opcional `psmisc`), sin nombres de archivos ni líneas de comandos completas. Cierra los archivos o aplicaciones y pulsa **Reintentar**. El reintento se rechaza si el montaje ha cambiado. Si no se ven todos los procesos, puedes copiar un comando de diagnóstico con permisos de administrador; el gestor nunca ejecuta sudo. Las operaciones de la máquina virtual interrumpidas deben solicitarse de nuevo.
 
 ## Capturas
 
-Estas capturas muestran la interfaz GTK4 de la 2.9.9 en el laboratorio. La compilación de prueba aún mostraba 2.9.8. El estado de la máquina, las rutas y las respuestas del actualizador son simulados.
+Esta galería histórica muestra la interfaz GTK4 de la 2.9.9 en el laboratorio, antes de añadir la séptima sección, **Experimentales**. La compilación de prueba aún mostraba 2.9.8. El estado de la máquina, las rutas y las respuestas del actualizador son simulados.
 
 [![Resumen con macOS en marcha](docs/overview.webp)](docs/overview.webp)
 
@@ -256,7 +262,11 @@ Estas capturas muestran la interfaz GTK4 de la 2.9.9 en el laboratorio. La compi
 
 ## Copias y recuperación
 
+En Resumen y Copias puedes copiar las rutas completas. El botón de carpeta de la copia seleccionada abre solo esa copia. El de Directorio de copias abre la carpeta general.
+
 En Resumen, los puntos suspensivos indican una solicitud en curso. El gestor solo marca Modo apps con ✓ cuando coinciden el PID de QEMU, el estado listo y los indicadores de WSM. «Escritorio GPU» identifica el modo comunicado. La preferencia guardada de ventana o pantalla completa no permite saber qué se ve en ese momento.
+
+Los accesos externos y las órdenes directas de WSM evitan los bloqueos del gestor. No los uses durante el mantenimiento ni con una restauración pendiente.
 
 **Mover directorio de copias.** Apaga macOS y WSM y desconecta los archivos de macOS. Pulsa el lápiz en Resumen o Copias y selecciona una carpeta propia, sin escritura compartida, fuera de WSM en el mismo volumen. El gestor verifica la última copia y mueve todo `backups`, incluidos los archivos auxiliares, sin fusionar carpetas. Guarda la ruta por perfil. Para volver, elige la raíz de WSM antes de instalar una versión anterior. Si falta la carpeta, comprueba el montaje y reinicia el gestor. La VM y el disco mantienen su ubicación.
 
@@ -332,6 +342,8 @@ Rutas por defecto (las carpetas XDG pueden variar según el usuario):
 | `${XDG_DATA_HOME:-$HOME/.local/share}/applications/wsm-mantenimiento-local.desktop` | Lanzador activo de GNOME. |
 | `${XDG_CONFIG_HOME:-$HOME/.config}/wsm-mantenimiento/language` | Preferencia de idioma: auto, es o en. |
 | `${XDG_STATE_HOME:-$HOME/.local/state}/wsm-mantenimiento/mac-files/` | Preferencias, estado de montaje y registro SFTP; no modificar mientras el gestor esté abierto. |
+| `${XDG_CONFIG_HOME:-$HOME/.config}/wsm-mantenimiento/escritorio-<id>.json` | Preferencias de escritorio por perfil, incluida la selección opcional de Lab06. |
+| `~/.local/share/wsm-experiments/f809034-lab06/` | Motor privado en `motor/` y último resultado registrado por combinación en `result-*`. Los resultados son comunes a los perfiles de WSM del mismo usuario de Linux. |
 | `~/Mac` | Punto de montaje de macOS en Ubuntu, separado de `~/Linux` dentro del invitado. |
 
 Para consultar sin modificar el montaje: `findmnt --mountpoint "$HOME/Mac"`. No elimines carpetas de versiones anteriores mientras las necesites para revertir.
@@ -347,7 +359,7 @@ Para consultar sin modificar el montaje: `findmnt --mountpoint "$HOME/Mac"`. No 
 | Servicio desconectado | Abre **Herramientas → Biblioteca y ajustes**. Usa una única instancia local en `127.0.0.1:17421`. |
 | Diferencias en Git | Revisa el historial y la compatibilidad antes de recompilar. Un cambio de código no implica que haya una nueva versión estable. |
 | No aparece una nueva versión | Consulta el manifiesto estable y pulsa Comprobar de nuevo tras esperar brevemente. Distingue un fallo de red de una versión ya instalada. |
-| Falla una comprobación de actualización | Conserva la versión actual. No omitas SHA-256 ni la prueba gráfica. Revisa los detalles antes de reintentar; el lanzador no cambia si falla la preparación. |
+| Falla una comprobación de actualización | Conserva la versión actual. No omitas SHA-256 ni la prueba gráfica. Revisa los detalles antes de reintentar; si el error menciona el lanzador, verifica a qué carpeta apunta antes de abrirlo. |
 | `~/Mac` ocupado | Cierra los archivos, las ventanas de Nautilus y las terminales situadas dentro del montaje; usa Reintentar. No fuerces el desmontaje. |
 | Permisos de Escritorio, Documentos o Descargas | Usa Comprobar carpetas y Ayuda de permisos. No concedas acceso total al disco a usuarios remotos si no es necesario. |
 | El lanzador se ha modificado | Conserva tus cambios y revisa el lanzador; la actualización no lo sobrescribe si no coincide con la instalación esperada. |
@@ -401,6 +413,4 @@ En **Ayuda** y **Configuración** puedes usar **Comprobar ventanas** y la **Guí
 2. Anota el ajuste de WSM y la resolución efectiva en macOS. Si ya funciona a 1920×1080, conserva ese ajuste. Para probarlo, pulsa **Seleccionar 1080p** en Configuración. Revisa también CPU y memoria. Solo **Guardar cambios** envía los ajustes. Apaga por completo macOS y WSM de forma ordenada antes de volver al modo apps. Para revertir, guarda el ajuste anterior y repite el apagado.
 3. Tras arrancar con ese ajuste y verificar imagen, clics y arrastre en modo apps, pulsa **Confirmar imagen**. El gestor recuerda tu confirmación por instalación. La resolución leída de WSM puede estar pendiente. El recordatorio no controla WSM y puede perderse si vuelves a guardar preferencias con 2.9.9.
 
-El [recorte de WSM](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp) depende de la geometría comunicada por el invitado y del framebuffer. Falta aislar la causa del fallo físico. Los accesos externos y las órdenes directas de WSM evitan los bloqueos del gestor. No los uses durante el mantenimiento ni con una restauración pendiente. Si Linux usa el Bluetooth como controlador HCI, evita cederlo a la máquina.
-
-En Resumen y Copias puedes copiar las rutas completas. El botón de carpeta de la copia seleccionada abre solo esa copia. El de Directorio de copias abre la carpeta general.
+El [recorte de WSM](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp) depende de la geometría comunicada por el invitado y del framebuffer. La prueba de Lab05 con geometría y Finder no permite atribuir el resultado a una sola opción.

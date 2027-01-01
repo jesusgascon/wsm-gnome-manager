@@ -2,13 +2,15 @@
 
 # WSM GNOME Manager
 
-[Guía en español](GUIA.md) · [Validation](docs/VALIDATION.md) · [Releases](https://github.com/jesusgascon/wsm-gnome-manager/releases) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Guía en español](GUIA.md) · [Validation](docs/VALIDATION.md) · [Stable channel](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/update.json) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
 **Version 2.9.18 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
+
+[Install](#install) · [Features](#features) · [Experiments](#experimental-engine-requirements) · [File sharing](#bidirectional-file-sharing) · [Backup and recovery](#backup-integrity-and-recovery--297) · [Screenshots](#screenshots)
 
 ## 2.9.18 · Keep your Lab06 selection
 
@@ -56,19 +58,23 @@ The engine may send **Command + grave accent** to macOS to switch windows. With 
 
 1. Save your work, disconnect `~/Mac` and shut down macOS from **Overview**. If the experimental engine is still running, select **Disable and return to original**. Wait for **Service stopped**. Avoid the GPU desktop close button.
 2. In **Experiments**, select **Prepare engine** once for Lab06 if it is not ready yet. Earlier builds are kept. You need a complete backup before selecting fixes.
-3. To repeat the Lab03 test, enable **Black or cropped windows** and **Duplicate Finder windows**. Leave **Image does not refresh** off. Keep the resolution and scale unchanged. Select **Enable fixes**. The manager verifies the latest backup and starts the service with your real profile. Wait for confirmation, open **Overview → App mode** and check the engine indicator.
+3. For the Lab06 geometry and Finder test (`1010`), enable only **Black or cropped windows** and **Duplicate Finder windows**. With the fourth fix off, WSM may replace your wallpaper. Keep the resolution and scale unchanged. Select **Enable fixes**. The manager verifies the latest backup and starts the service with your real profile. Wait for confirmation, open **Overview → App mode** and check the engine indicator.
 4. Open Finder, press Ctrl+N, hold Super while dragging the windows apart and release Super. Switch in the order **2 → 1 → 2**. Each time, click a blank area in the window once and wait up to two seconds. The first click may only activate the window.
 5. With both windows open, select **Experiments → Check windows**. Compare the numbers for **Last Finder selection in GNOME** and **Front window in macOS** in the same sample. If they match, return to Finder and select a folder with a fresh click. Check which window responds. If this works, repeat with a third window.
 
-Stop if the numbers differ, a value is **Unconfirmed** or another window responds. Record **Issues** under **Last result per Lab06 combination** and note what happened. To restore the original engine, repeat step 1. To use Lab03 again, then roll back the manager to 2.9.13 if available.
+Stop if the numbers differ, a value is **Unconfirmed** or another window responds. Record **Issues** under **Last result per Lab06 combination** and note what happened. To restore the original engine, repeat step 1.
 
 Matching numbers are a clue. Only the manual test can confirm that the click reached its target. A covered area may retain older pixels or a flat background. The diagnostic also counts overlapping windows and flags negative horizontal positions. Clipping after leaving full screen is still under investigation.
 
 ## Experimental engine requirements
 
-All four fixes start off on a new profile with the service stopped. With the fourth switch off, WSM can replace the wallpaper. The original engine stays in place. The maintainer reported a successful display change at home on Lab05 with the first and third switches enabled. Testing the first switch alone is still pending.
+All four fixes start off on a new profile with the service stopped. With the fourth switch off, WSM can replace the wallpaper. The original engine stays in place. On one machine, the maintainer changed the display size successfully using Lab05 with the first and third switches enabled. Testing the first switch alone is still pending.
 
-Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
+Save your work, disconnect `~/Mac`, disable WSM auto-start and shut down macOS and WSM. Close other clients. All clients share the real guest and profile.
+
+1. **Prepare engine** downloads and verifies the [WSM Linux source](https://github.com/kekurttel/WSM/tree/f809034e9d3e8ba63b997b84457502886d0101b6), applies the experimental patch in a temporary directory and builds a private `wsmd`. You need the same local revision (`f809034`), CMake 3.25+, Ninja, Git, curl, g++, pkg-config and the Linux port development dependencies.
+2. **Enable fixes** verifies the latest complete backup and starts the service. Start macOS separately from **Overview**. Read the digits from left to right, following the switches from top to bottom (geometry, RFB repaint, Finder, wallpaper). A `1` means enabled.
+3. Before changing the combination, disconnect `~/Mac`, shut down macOS and use **Disable and return to original** if the experimental service is still active. Closing the manager leaves the service running. **Remove experimental engine** moves the Lab06 build to the trash and keeps earlier builds.
 
 ## Changes in 2.9.10
 
@@ -93,7 +99,7 @@ If **USB permissions** appears, identify the device before passing it through. L
 
 Cold starts check the running kernel for Reims vGPU (Linux 7.2 or newer) and compare MemAvailable with configured guest RAM. On restart, RAM is checked after shutdown. The VM stays off if insufficient memory is available.
 
-In **Settings → iPhone, iPad and Bluetooth**, refresh the device list while WSM is running. Connect to a running guest or disconnect to return the device to Linux. Finish transfers first. WSM may attach Apple mobile devices automatically. Keep wired input available before transferring Bluetooth. Detection does not guarantee macOS driver support. The manager does not change host permissions.
+In **Settings → iPhone, iPad and Bluetooth**, refresh the device list while WSM is running. Connect to a running guest or disconnect to return the device to Linux. Finish transfers first. WSM may attach Apple mobile devices automatically. Keep wired input available before transferring Bluetooth. Detection does not guarantee macOS driver support. The manager does not change host permissions. Keep host Bluetooth controllers used by Linux (HCI) attached to Linux.
 
 ## Before you install
 
@@ -111,10 +117,11 @@ This independent project uses the Linux port of [WSM for Windows](https://github
 | --- | --- |
 | Overview | Open favorite registered apps, check guest state, host memory, disk space and QEMU usage. Switch between a windowed desktop, full screen and individual apps. |
 | Applications | Browse a responsive cached catalog, star and filter favorites, search subfolders, optionally show system services and restore removed launchers. |
-| Settings | Choose the UI language, resource profiles and notifications; configure guest CPU, memory and resolution, and use the file sharing assistant in both directions. |
+| Settings | Choose the language, resources and notifications. Set up file sharing and manage USB devices. |
 | Backups | Copy an offline VM, check five hashes and two QCOW2 images, restore a trusted local copy, delete a selected backup after verifying another, or safely compact the primary QCOW2 image. |
 | Tools | Check and install manager updates, roll back, read diagnostics, open logs and compare upstream source revisions. |
 | Help | Open the installed guide, keyboard and permissions help, sharing assistant, changelog, diagnostics, GitHub Issues and About. |
+| Experiments | Prepare Lab06, choose optional fixes for windows and wallpaper, check the active engine and record test results. |
 
 ## Install
 
@@ -126,7 +133,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
     qemu-utils xdg-user-dirs util-linux procps psmisc curl unzip
 ```
 
-For a first installation without the integrated updater, use the exact approved commit in [the stable channel manifest](update.json) (ZIP: `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip`). If you already have 2.5.0 or later, use **Update**. Close the previous manager and disconnect its `~/Mac` mount before installing. Do not install an arbitrary ZIP of `main` as a stable release.
+For a first installation without the integrated updater, use the exact approved commit in [the stable channel manifest on main](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/update.json). Replace `<commit>` in `https://github.com/jesusgascon/wsm-gnome-manager/archive/<commit>.zip` with that full hash. The manifest is published separately, so a copy inside a source archive can point to an older version. If you already have 2.5.0 or later, use **Update**. Close the previous manager and disconnect its `~/Mac` mount before installing. Do not install an arbitrary ZIP of `main` as a stable release.
 
 Extract the ZIP and open a terminal in the folder containing `instalar.sh`. Review the script before running it. Mount the disk containing WSM first, if it is external.
 
@@ -184,7 +191,7 @@ In Overview, **Restart…** opens a boot-mode selector (window, fullscreen or ap
 
 **Help → Keyboard and shortcuts** explains GNOME's permission to send desktop shortcuts to macOS on Wayland. Super acts as Command in the full desktop and Ctrl acts as Command in app mode. Review the permission in **Settings → Apps** if Reims-vGPU appears there. The manager leaves it unchanged. GNOME may ask again if it cannot identify the launcher.
 
-The Help page links to installed local documents through the default document viewer and to GitHub when explicitly requested. About displays the manager version, licence and third-party credits.
+Help opens the installed guides in a built-in GTK reader, including when macOS is off. Choose **View on GitHub** to open the online document in your browser. About displays the manager version, licence and third-party credits.
 
 ## Bidirectional file sharing
 
@@ -218,7 +225,7 @@ The manager reserves `~/Mac` for this feature only if empty and not already moun
 
 ## Screenshots
 
-These GTK4 screenshots show the 2.9.9 interface in a test environment. The build still displayed 2.9.8. Machine status, paths and update responses are simulated.
+This gallery shows the 2.9.9 GTK4 interface in a test environment, before the seventh section, **Experiments**, was added. The build still displayed 2.9.8. Machine status, paths and update responses are simulated.
 
 [![Overview with macOS running](docs/overview.webp)](docs/overview.webp)
 
@@ -280,7 +287,7 @@ The final verification phase measures bytes read across all five files. Once the
 
 ## Local files
 
-The manager stores versioned installations in `~/.local/share/wsm-gtk-<version>/`. The GNOME launcher is `${XDG_DATA_HOME:-$HOME/.local/share}/applications/wsm-mantenimiento-local.desktop`. Language, desktop preferences and SFTP mount state use XDG configuration and state directories; see the [Spanish guide](GUIA.md#archivos-locales-y-configuración). Keep profiles, SSH identities and logs private.
+The manager stores versioned installations in `~/.local/share/wsm-gtk-<version>/`. The GNOME launcher is `${XDG_DATA_HOME:-$HOME/.local/share}/applications/wsm-mantenimiento-local.desktop`. Language, desktop preferences and SFTP mount state use XDG configuration and state directories; see the [Spanish guide](GUIA.md#archivos-locales-y-configuración). Keep profiles, SSH identities and logs private. Lab06 stores its build and the last result for each combination in `~/.local/share/wsm-experiments/f809034-lab06/`. Results are shared across WSM profiles for that Linux user. The optional switch selection is saved separately per profile.
 
 ## Manual recovery of the bootstrap installation
 
@@ -298,17 +305,17 @@ If another application edits the launcher during activation, the operation may s
 
 ```bash
 bash -n instalar.sh
-python3 -B -m unittest -v
+python3 -m compileall -q .
+for mask in 0000 0002 0022 0077; do
+    (umask "$mask"; python3 -B -m unittest -v) || exit 1
+done
+env -u LANGUAGE xvfb-run -a dbus-run-session -- bash check-gtk.sh
+git diff --check
 ```
 
-The offline tests use temporary directories and mocks. For a graphical smoke test on a configured host run `/usr/bin/python3 -B comprobar.py`. See [validation and limitations](docs/VALIDATION.md) for the recorded test results, and [the Spanish guide](GUIA.md#diagnóstico-y-reversión) for troubleshooting.
+Run these commands from a development checkout. The GTK check uses temporary profiles in Spanish and English. Install Xvfb, xauth and D-Bus for this check. The disk tests need qemu-utils and psmisc. Report any skips. See [Contributing](CONTRIBUTING.md) for additional Lab06 checks, [validation and limitations](docs/VALIDATION.md) for recorded results and [the Spanish guide](GUIA.md#diagnóstico-y-reversión) for troubleshooting.
 
-## License and scope
-
-[MIT](LICENSE) covers this manager, its documentation and original SVG icon. This project is independent and unaffiliated with Apple, GNOME, WSM or Reims. No guest images, firmware, standalone Apple icons, WSM or Reims binaries are distributed. Screenshots illustrate the interface. Third-party software and marks remain subject to their own terms. Use only software and environments you are authorized to use.
-
-
-### Disk maintenance (2.9.0)
+## Disk maintenance (2.9.0)
 
 **Backups → Disk maintenance → Analyze disk** reports the virtual capacity, actual
 allocated blocks and free host space. Shut down macOS and the original WSM
@@ -334,19 +341,23 @@ while offline, then safely extend the guest GPT/APFS container after boot
 and verify the result. Shrinking is more dangerous: APFS and the partition table
 must be safely reduced first, with a verified recovery copy. Not implemented.
 
-### Wallpaper when switching desktop modes
+## Wallpaper when switching desktop modes
 
 The [Linux window reporter](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp#L113-L129) can set the dark `~/Library/Application Support/WSM/backdrop.png` every time it starts, including during desktop sessions. Deleting the image only causes WSM to recreate it. Keep the [fourth Lab06 switch](#2917--keep-the-macos-wallpaper) on even in app mode to protect your choice when you return to the desktop. Check menus, window corners and translucent areas with a non-private test image. Dynamic wallpapers and multiple Spaces still need physical testing.
 
-### 2.9.2: backup feedback and app-mode resolution
+## 2.9.2: backup feedback and app-mode resolution
+
+Copy full paths in Overview and Backups. The selected backup folder button opens that backup. Backup directory opens the parent folder.
 
 An ellipsis in Overview indicates a pending request. A check mark appears on Apps Mode only when the QEMU PID, ready state and WSM mode flags agree. GPU desktop reports the mode returned by WSM. The saved window or full-screen preference cannot confirm the current presentation.
+
+External launchers and direct WSM commands bypass manager locks. Avoid them during maintenance or pending recovery.
 
 **Move backup directory.** Shut down macOS and WSM and disconnect macOS files. Click the pencil in Overview or Backups. Select a parent you own without shared write access outside WSM on the same volume. The manager verifies the latest backup and moves the entire `backups` directory, including auxiliary files, without merging. The path is saved per profile. To undo, select the WSM root before downgrading. If the directory is missing, check the mount and restart the manager. The VM and disk stay in place.
 
 Overview distinguishes the detected active machine (`runtime/reims-ctl/vms/wsm-default`), its `disk.qcow2` and the separate backup directory. Restore retains the selected backup and keeps the previous active VM in an `Anterior-date-time` recovery folder; verify it before relying on it. The progress card shows the operation, current phase, progress bar and separate time fields. Elapsed time covers the whole operation; only SHA-256, conversion and comparison expose measured phase progress/estimated remaining time. Sparse copy and checks remain indeterminate (No estimate); the observed destination QCOW2 allocation is shown during copying. A zero-saving compaction is valid and retains the original; the result also shows the temporary image allocation.
 
-### Black, blank or clipped app windows
+## Black, blank or clipped app windows
 
 Open **Check windows** or the **Recovery guide** in Help or Settings. The check is read-only. The guide never saves settings or restarts WSM. A connected reporter, a global frame count, a ready guest or a working SFTP mount cannot verify the picture. Finder sizes use macOS points. WSM window scaling and GNOME display scaling are separate settings.
 
@@ -354,6 +365,8 @@ Open **Check windows** or the **Recovery guide** in Help or Settings. The check 
 2. Record both the saved setting and the actual macOS display size. Keep 1920×1080 if it works. To try it, select 1080p in Settings, review CPU and memory too, then explicitly save. Shut down macOS and WSM fully and gracefully before testing apps mode again. To revert, save the previous setting and repeat the shutdown.
 3. After booting with the setting and testing the picture, clicks and dragging in apps mode, choose **Confirm picture**. The manager remembers your confirmation for this installation only. A setting read from WSM may still be pending. Saving preferences after reverting to 2.9.9 can erase this reminder.
 
-The [WSM crop](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp) depends on reported screen geometry and framebuffer dimensions. The physical cause is still under investigation. External launchers and direct WSM commands bypass manager locks. Avoid them during maintenance or pending recovery. Keep host Bluetooth controllers used by Linux (HCI) attached to Linux.
+The [WSM crop](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp) depends on reported screen geometry and framebuffer dimensions. The Lab05 test with geometry and Finder enabled cannot establish which fix accounted for the result.
 
-Copy full paths in Overview and Backups. The selected backup folder button opens that backup. Backup directory opens the parent folder.
+## License and scope
+
+[MIT](LICENSE) covers the original manager code, documentation and SVG icon. See the [WSM license](docs/WSM-LICENSE.md) and [third-party notices](THIRD_PARTY_NOTICES.md) for upstream material. This project is independent and unaffiliated with Apple, GNOME, WSM or Reims. No guest images, firmware, standalone Apple icons, WSM or Reims binaries are distributed. Screenshots illustrate the interface. Third-party software and marks remain subject to their own terms. Use only software and environments you are authorized to use.

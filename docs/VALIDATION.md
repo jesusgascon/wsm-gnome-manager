@@ -4,6 +4,12 @@
 
 ## English
 
+### 2.9.18 checks
+
+[CI passed for the approved code](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/53172492167). The workflow runs offline tests under four umasks and exercises GTK in Spanish and English under Xvfb. The [Lab06 fixture](#lab06) runs separately. The [2.9.18 restart checks](#2918--lab06) still need physical testing.
+
+The older entries below record the scope and open questions at each release. Running `tests/check-finder.sh` from 2.9.18 always tests the combined Lab06 patch. The [individual proposals](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/docs/continuidad/ESTADO-Y-HOJA-DE-RUTA.md#incidencias-comunicadas-a-wsm-linux) have separate offline tests. Hardware observations apply to the indicated Lab builds only.
+
 ### 2.9.9 laboratory checks
 
 On a clean 2.9.8 tree at cd52968, apply the full binary diff and compare every file with the review ZIP. Run the offline suite for each Python and effective umask from AGENTS.md. Require real disposable QCOW2 checks and zero skips. Run `LANGUAGE=es xvfb-run -a dbus-run-session -- bash check-gtk.sh` and repeat with `LANGUAGE=en`. Check long names, zoomed text, small windows, pending operations, stale selections, partial API schemas and failed SSH pin transfer. Exercise update, rollback and reactivation using an isolated home and a synthetic manifest in memory. Keep the stable channel untouched. Physical GNOME/Wayland validation remains pending.
@@ -13,7 +19,7 @@ On a clean 2.9.8 tree at cd52968, apply the full binary diff and compare every f
 
 **Backup and restore checks for 2.9.7.** In Codex Cloud, 194 tests passed under each of `0000`, `0002`, `0022` and `0077` with no skips. The 48 new cases include interprocess locking before the first backup and after a directory move, pending restore launch guards, final read progress, legacy layouts, open files, permissions, unexpected contents, stale PIDs, replacement during confirmation and transfer, insufficient space, failed writes, sync, exchange and recovery. The suite uses real open descriptors, disposable QCOW2 images, GNU cp and Linux `renameat2`. A separate local experiment restored a backup created by the original `d755b1c` code and verified both sets of five files. Xvfb and D-Bus exercised all six GTK tabs, selection changes and a temporary launcher in Spanish and English.
 
-Use the [offline commands](../AGENTS.md) with QEMU utilities and psmisc. The real restore test needs 5 GiB plus 64 MiB free. The local profile, volume type and WSM state are simulated. Ubuntu hardware, actual WSM and macOS startup and power loss remain unverified for this change.
+Use the [offline commands](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/AGENTS.md) with QEMU utilities and psmisc. The real restore test needs 5 GiB plus 64 MiB free. The local profile, volume type and WSM state are simulated. Ubuntu hardware, actual WSM and macOS startup and power loss remain unverified for this change.
 
 **2.9.0:** Offline regression fixtures exercise profile matching and persistence, compaction preflight, backup integrity, busy disks, snapshots, space checks, unchanged and failing conversions, atomic exchange and original retention on errors. A disposable real-QCOW2 test runs when QEMU utilities are present. GTK checks cover pending resource edits, profile reload and compaction dialog states. These tests do not operate on a real macOS VM. Actual host compaction, resource persistence and startup after compaction require validation on the user's hardware. Wallpaper preservation and virtual capacity resize are not implemented.
 
@@ -29,7 +35,7 @@ Use the [offline commands](../AGENTS.md) with QEMU utilities and psmisc. The rea
 
 **2.5.1 · 29 December 2026**
 
-Approved source: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132). [Stable-channel manifest](../update.json).
+Approved source: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132).
 
 | Check | Result and scope |
 | --- | --- |
@@ -53,6 +59,12 @@ This remains an experimental manager for an existing authorized WSM installation
 
 ## Español
 
+### Comprobaciones de 2.9.18
+
+[Pasó la CI del código aprobado](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/53172492167). Ejecuta pruebas sin conexión con cuatro umask y comprueba GTK en español e inglés bajo Xvfb. El [ensayo de Lab06](#lab06) se ejecuta por separado. Quedan pendientes las [pruebas físicas del reinicio en 2.9.18](#2918--lab06).
+
+Las entradas anteriores a esta versión recogen el alcance y las dudas de cada revisión en su fecha. En 2.9.18, `tests/check-finder.sh` siempre comprueba el parche conjunto de Lab06. Las [propuestas independientes](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/docs/continuidad/ESTADO-Y-HOJA-DE-RUTA.md#incidencias-comunicadas-a-wsm-linux) tienen sus propios ensayos sin conexión. Las observaciones en equipos reales corresponden solo a las compilaciones Lab indicadas.
+
 ### Pruebas de laboratorio de 2.9.9
 
 Aplica el parche binario completo sobre una extracción limpia de cd52968 y compara los archivos con el ZIP de revisión. Ejecuta las pruebas de AGENTS.md con cada Python y umask efectiva. Exige discos QCOW2 reales desechables y ninguna omisión. Prueba `LANGUAGE=es xvfb-run -a dbus-run-session -- bash check-gtk.sh` y repite con `LANGUAGE=en`. Revisa nombres largos, texto ampliado, ventanas pequeñas, operaciones pendientes, selecciones antiguas, API parcial y fallo al migrar la identidad SSH. Ensaya actualización, reversión y reactivación con un directorio personal temporal y un manifiesto sintético en memoria. Conserva el canal estable. Queda pendiente repetir en GNOME y Wayland físicos.
@@ -62,7 +74,7 @@ Aplica el parche binario completo sobre una extracción limpia de cd52968 y comp
 
 **Copias y restauración en 2.9.7.** En Codex Cloud pasaron 194 pruebas con cada máscara `0000`, `0002`, `0022` y `0077`, sin omisiones. Los 48 casos nuevos cubren la exclusión entre procesos antes de la primera copia, el bloqueo tras un traslado, arranques bloqueados por restauración pendiente, progreso final, formatos históricos, archivos abiertos, permisos, inventario, PID residual, sustituciones durante la confirmación y transferencia, espacio, errores de escritura, sincronización, intercambio y recuperación. Se usaron descriptores reales, imágenes QCOW2 desechables, GNU cp y `renameat2` de Linux. En un ensayo aparte se restauró una copia creada con el código original de `d755b1c` y se verificaron los dos conjuntos de cinco archivos. Xvfb y D-Bus ejercitaron las seis pestañas GTK, los cambios de selección y un lanzador temporal en español e inglés.
 
-Ejecutar la [secuencia sin conexión](../AGENTS.md) con las herramientas QEMU y psmisc. La restauración real de laboratorio requiere 5 GiB más 64 MiB libres. Se simulan el perfil, el tipo de volumen y el estado de WSM. Quedan pendientes las pruebas de este cambio en Ubuntu físico, el arranque real de WSM y macOS y el comportamiento ante un corte eléctrico.
+Ejecutar la [secuencia sin conexión](https://github.com/jesusgascon/wsm-gnome-manager/blob/main/AGENTS.md) con las herramientas QEMU y psmisc. La restauración real de laboratorio requiere 5 GiB más 64 MiB libres. Se simulan el perfil, el tipo de volumen y el estado de WSM. Quedan pendientes las pruebas de este cambio en Ubuntu físico, el arranque real de WSM y macOS y el comportamiento ante un corte eléctrico.
 
 **2.9.0:** Pruebas sin conexión de perfiles, preanálisis, copia, disco ocupado, instantáneas, espacio, fallos, intercambio atómico y conservación del original. Se prueba una imagen QCOW2 desechable si están disponibles las herramientas QEMU. Las comprobaciones GTK cubren cambios pendientes, recarga del perfil y ventanas de compactación. No se modifica una VM real durante las pruebas. Pendiente comprobar compactación y arranque en el equipo real. El fondo y la capacidad virtual se documentan; no se modifican.
 
@@ -78,7 +90,7 @@ Ejecutar la [secuencia sin conexión](../AGENTS.md) con las herramientas QEMU y 
 
 **2.5.1 · 29 de diciembre de 2026**
 
-Código aprobado: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132). [Manifiesto del canal estable](../update.json).
+Código aprobado: [`59bfad6`](https://github.com/jesusgascon/wsm-gnome-manager/commit/59bfad6bde5fb592a6a8fa3a16e8f77736f57132).
 
 | Comprobación | Resultado y alcance |
 | --- | --- |
@@ -126,7 +138,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` with the original archive. The test builds the patched streamer and checks the eight combinations of the first three switches, with and without wallpaper preservation. It controls guest stacking and inspects a simulated QMP trace. Check the return to a covered window, a third window, focus changes, stale replies and a different frontmost process. This cannot validate the macOS shortcut or real Wayland input.
 
-**Physical test pending.** Follow the [setup and rollback steps](../README.md#restoring-finder-window-focus). Keep the same resolution and scale. Start with geometry and the third switch on, RFB off. Record the guest keyboard layout, especially Spanish, and any custom window shortcut. Close menus and dialogs. Open a second Finder window with Ctrl+N, separate the windows in GNOME and release Super.
+**Physical check.** The maintainer reported three independently usable Finder windows with [Lab04 on one host](https://github.com/kekurttel/WSM/issues/2). To repeat the test, follow the [setup and rollback steps](../README.md#restoring-finder-window-focus). Keep the same resolution and scale. Start with geometry and the third switch on, RFB off. Record the guest keyboard layout, especially Spanish, and any custom window shortcut. Close menus and dialogs. Open a second Finder window with Ctrl+N, separate the windows in GNOME and release Super.
 
 1. Switch **2 → 1 → 2**. Click once on blank space each time and wait up to two seconds. Lab04 can use that click to request activation and never replays it.
 2. In **Experiments → Check windows**, compare the last GNOME selection with the front window in macOS within the same sample. Numbers can change when windows open or close. Only if both numbers match, use a fresh click to select a test folder and check which window responds.
@@ -134,7 +146,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Sin conexión.** El guion anterior compila el transmisor con el parche y prueba las ocho combinaciones de las tres primeras opciones con y sin la cuarta. Simula el orden de las ventanas y observa los eventos de entrada QMP. Comprueba el regreso a una ventana tapada, una tercera ventana, el cambio de foco, las respuestas tardías y otra aplicación en primer plano. La respuesta al atajo en macOS y la interacción con Wayland requieren una prueba física.
 
-**Prueba física pendiente.** Sigue la [preparación y reversión](../GUIA.md#recuperar-el-foco-de-finder). Mantén resolución y escala. Empieza con geometría y el tercer interruptor activos, sin RFB. Anota la distribución del teclado del invitado, en especial la española, y si hay un atajo personalizado. Cierra menús y diálogos. Abre otra ventana de Finder con Ctrl+N, sepáralas en GNOME y suelta Super.
+**Prueba física.** El mantenedor pudo usar tres ventanas independientes de Finder con [Lab04 en un equipo](https://github.com/kekurttel/WSM/issues/2). Para repetir la prueba, sigue la [preparación y reversión](../GUIA.md#recuperar-el-foco-de-finder). Mantén resolución y escala. Empieza con geometría y el tercer interruptor activos, sin RFB. Anota la distribución del teclado del invitado, en especial la española, y si hay un atajo personalizado. Cierra menús y diálogos. Abre otra ventana de Finder con Ctrl+N, sepáralas en GNOME y suelta Super.
 
 1. Alterna **2 → 1 → 2**. Haz un solo clic en un hueco de cada ventana y espera hasta dos segundos. Lab04 puede usarlo solo para intentar activarla. Ese clic se descarta y no se repite.
 2. En **Experimentales → Comprobar ventanas**, compara la última selección de GNOME con la ventana al frente de macOS en la misma muestra. Los números pueden cambiar al abrir o cerrar ventanas. Solo si coinciden, selecciona una carpeta de prueba con un clic nuevo y comprueba qué ventana responde.
@@ -144,7 +156,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` from the checkout. The C++ test checks the first request after a simulated RFB `DesktopSize` in all combinations. With geometry enabled it then keeps the same VNC connection and a static 2560 × 1440 image while the reported logical size changes. Check the crop and pointer coordinates on both transitions. If `node` is available the script also tests the JavaScript reporter with simulated macOS APIs. Record a skipped JavaScript test separately.
 
-**Geometry-only test pending.** Follow the [setup and recovery steps](../README.md#2915--changing-resolution-in-app-mode). Start with geometry only. Keep the saved WSM resolution and GNOME scale unchanged.
+**Geometry-only test pending.** The [successful Lab05 test](https://github.com/kekurttel/WSM/issues/3) had both geometry and Finder enabled, with RFB repaint off. Follow the [setup and recovery steps](../README.md#2915--changing-resolution-in-app-mode). Start with geometry only. Keep the saved WSM resolution and GNOME scale unchanged.
 
 1. In macOS Displays, test 3360 × 1890 → 3840 × 2160 → 3360 × 1890 if supported. Keep Finder and Displays open. At each step record the reported logical size, source, image size, visible edges and click alignment. Do not share screenshots containing account details.
 2. Stop if the controls are clipped or clicks miss. Restore the initial setting when safe. Record **Issues** under **Last result per Lab06 combination** before shutting down if possible.
@@ -152,7 +164,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Sin conexión.** Ejecuta el guion anterior desde el repositorio. La prueba C++ comprueba la primera petición tras un `DesktopSize` simulado en todas las combinaciones. Con geometría activa, conserva la conexión VNC y una imagen fija de 2560 × 1440 mientras varía el tamaño lógico. Comprueba el recorte y las coordenadas del puntero en ambos cambios. Si hay `node`, el guion también prueba el observador JavaScript con las API de macOS simuladas. Registra por separado si se omite esta última prueba.
 
-**Prueba con geometría sola pendiente.** Sigue la [preparación y recuperación](../GUIA.md#2915--cambiar-de-resolución-en-modo-apps). Empieza solo con geometría. Mantén la resolución guardada en WSM y la escala de GNOME.
+**Prueba con geometría sola pendiente.** La [prueba satisfactoria de Lab05](https://github.com/kekurttel/WSM/issues/3) se hizo con geometría y Finder activos, sin repintado RFB. Sigue la [preparación y recuperación](../GUIA.md#2915--cambiar-de-resolución-en-modo-apps). Empieza solo con geometría. Mantén la resolución guardada en WSM y la escala de GNOME.
 
 1. En Pantallas de macOS, prueba 3360 × 1890 → 3840 × 2160 → 3360 × 1890 si está disponible. Deja abiertos Finder y Pantallas. En cada paso anota el tamaño lógico comunicado, su origen, el tamaño de la imagen, los bordes visibles y la precisión de los clics. Evita compartir capturas con datos de cuentas.
 2. Detente si los controles quedan cortados o los clics se desvían. Recupera el ajuste inicial cuando sea seguro. Si puedes, registra **Con fallos** en **Último resultado por combinación de Lab06** antes de apagar.
@@ -168,7 +180,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip`. The C++ fixture covers all 16 switch combinations including the all-off control. With Node installed, the reporter runs against simulated macOS APIs. Check that the fourth switch prevents wallpaper writes without changing the geometry and focus results. This does not test native rendering.
 
-**Physical test pending.** Follow the [Lab06 setup](../README.md#2917--keep-the-macos-wallpaper) with all four fixes (`1111`). For a separate comparison, turn off only RFB (`1011`). Keep resolution and scale unchanged. Save work and close shared files before each restart.
+**Physical follow-up.** With [2.9.17 on one host](https://github.com/kekurttel/WSM/issues/4), the wallpaper was still visible after 21 minutes with all four fixes. The active engine during an earlier failed transition was unknown. Follow the [Lab06 setup](../README.md#2917--keep-the-macos-wallpaper) with all four fixes (`1111`). For a separate comparison, turn off only RFB (`1011`). Keep resolution and scale unchanged. Save work and close shared files before each restart.
 
 1. In **Windowed** mode, choose a local still image. Check it again after 15 minutes. A reporter handover normally takes at least ten minutes. Record the elapsed time and avoid assuming the handover occurred.
 2. Use **Overview → Restart…** to try **Full screen**, then **App mode** and back to **Windowed**. Check Lab06 and the active switches each time. In app mode, test Finder menus, corners, transparency, overlapping windows and clicks. Stop if input goes to the wrong window. Check that the same image returns.
@@ -176,7 +188,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Sin conexión.** Ejecuta `bash tests/check-finder.sh /ruta/WSM-f809034.zip`. El banco de C++ recorre las 16 combinaciones, incluido el control con todo apagado. Si hay Node, el observador usa las API de macOS simuladas. Comprueba que la cuarta opción evita las escrituras del fondo y mantiene los resultados de geometría y foco. La imagen real queda fuera de esta prueba.
 
-**Prueba física pendiente.** Sigue la [preparación de Lab06](../GUIA.md#2917--conservar-el-fondo-de-macos) con las cuatro opciones (`1111`). Para comparar en otra sesión desactiva solo RFB (`1011`). Mantén la resolución y la escala. Antes de cada reinicio guarda el trabajo y cierra los archivos compartidos.
+**Seguimiento en equipo real.** Con [2.9.17 en un equipo](https://github.com/kekurttel/WSM/issues/4) y las cuatro opciones activas, el fondo seguía visible a los 21 minutos. No se pudo confirmar el motor activo en una transición anterior fallida. Sigue la [preparación de Lab06](../GUIA.md#2917--conservar-el-fondo-de-macos) con las cuatro opciones (`1111`). Para comparar en otra sesión desactiva solo RFB (`1011`). Mantén la resolución y la escala. Antes de cada reinicio guarda el trabajo y cierra los archivos compartidos.
 
 1. Arranca **En ventana** y elige una imagen local estática. Comprueba el fondo al cabo de 15 minutos. El relevo del observador suele tardar al menos diez minutos. Anota el tiempo transcurrido sin dar por hecho el relevo.
 2. Usa **Resumen → Reiniciar…** para pasar a **Pantalla completa**, luego a **Modo apps** y volver a **En ventana**. Comprueba Lab06 y las opciones activas en cada paso. En modo apps revisa menús, esquinas, transparencias, solapamientos y clics de Finder. Detente si responde otra ventana. Al volver al escritorio comprueba que sigue la misma imagen.
