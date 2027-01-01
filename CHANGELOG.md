@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.18 · Lab06 across restarts
+
+Experiments keeps the selected switches while the manager stays open, including after a service stop or a failed check. You can enable **Remember selected fixes** for a running Lab06 session. If the service has stopped, enable the fixes again before starting macOS.
+
+Overview warns about pending fixes and verifies the experimental engine and its combination across startup and restart. Help explains how to return to GNOME while macOS stays on. Reuse your Lab06 build from 2.9.17.
+
 ## 2.9.17 · macOS wallpaper and remembered fixes
 
 Prepare Lab06 once under **Experiments**. **Keep the macOS wallpaper** prevents the window reporter from resetting the background in any mode. Choose a wallpaper in macOS after activation if WSM has already replaced it.

@@ -55,6 +55,8 @@ class Test(unittest.TestCase):
             hint=lab.tr('En Resumen pulsa En ventana o Pantalla completa.') if bits[3]=='1' else lab.tr('En Resumen pulsa Modo apps.')
             self.assertIn(hint,result)
             self.assertEqual(lab.identify(self.m,self.child.pid),bits)
+            with patch.object(self.m,'api',return_value=dict(status='ok',service='wsmd')):
+                lab.boot_guard(self.m,bits)()
             lab.stop(self.m)
             self.assertIsNone(lab.find(self.m))
     def test_legacy_recovery(self):
@@ -186,6 +188,36 @@ class Test(unittest.TestCase):
         self.assertIsNone(self.child)
 
 class GuidedSteps(unittest.TestCase):
+    def test_guard_pins_verified_lab_and_rechecks_after_health(self):
+        m=Mock()
+        m.api.return_value=dict(status='ok',service='wsmd')
+        verify=lab.boot_guard(m,'unknown')
+        with patch.object(lab,'active_engine',side_effect=['1111','1111','off']):
+            verify()
+            with self.assertRaises(RuntimeError):verify()
+        m.api.assert_called_once_with('health')
+        with patch.object(lab,'active_engine',side_effect=['1111','original']):
+            with self.assertRaises(RuntimeError):lab.boot_guard(m,'1111')()
+
+    def test_guard_requires_healthy_lab(self):
+        m=Mock()
+        with patch.object(lab,'active_engine',return_value='1111'):
+            for reply in ({},dict(status='ok',service='other'),dict(status='busy',service='wsmd')):
+                m.api.return_value=reply
+                with self.assertRaises(RuntimeError):lab.boot_guard(m,'1111')()
+            m.api.side_effect=TimeoutError()
+            with self.assertRaises(RuntimeError):lab.boot_guard(m,'1111')()
+
+    def test_guard_allows_normal_boot_only_without_switching_to_lab(self):
+        m=Mock()
+        verify=lab.boot_guard(m,'off')
+        with patch.object(lab,'active_engine',side_effect=['off','original','1111','unknown']):
+            verify()
+            verify()
+            with self.assertRaises(RuntimeError):verify()
+            with self.assertRaises(RuntimeError):verify()
+        m.api.assert_not_called()
+
     def setUp(self):
         self.info=dict(engine='off',guest='off',compatible=True,built=True,problem='',backup=True)
 

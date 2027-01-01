@@ -263,6 +263,33 @@ def active_engine(m):
     return 'unknown'
 
 
+def boot_guard(m, observed):
+    """Pin the experimental selection during one explicit boot or restart.
+
+    All probes run on the worker under the boot lock. A saved preference is
+    never proof of a running engine. mac.sh may start the original wsmd if
+    its health request fails, so check both sides of that command.
+    """
+    expected=observed if observed in ENGINES + ('off','original') else None
+    def verify():
+        nonlocal expected
+        try:
+            current=active_engine(m)
+            if expected is None:
+                expected=current
+            if expected in ('original','off') and current in ('original','off'):
+                return
+            if expected in ENGINES and current==expected:
+                reply=m.api('health')
+                if (m.valid_reply(reply) and reply.get('service')=='wsmd'
+                        and reply.get('status')=='ok' and active_engine(m)==expected):
+                    return
+        except (OSError,ValueError,RuntimeError,subprocess.TimeoutExpired):
+            pass
+        raise RuntimeError(tr('No se pudo confirmar el mismo motor y sus correcciones. Comprueba Resumen y Experimentales antes de repetir la operación.'))
+    return verify
+
+
 def inspect_session(m):
     engine=active_engine(m)
     result=dict(history=history(),engine=engine,guest='unknown',built=None,backup=None,problem='',compatible=None)

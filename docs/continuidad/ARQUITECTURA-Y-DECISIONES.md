@@ -97,3 +97,11 @@ En `GET /api/stream/latency` se añaden campos numéricos opcionales. `lab_sw`, 
 El cuarto interruptor (`WSM_LAB_WALLPAPER`) omite todo el bloque que crea y asigna el fondo cada vez que se inicia el observador. Se aplica también en modo apps para conservar la elección al volver al escritorio. Así evitamos depender de la marca de modo, que puede actualizarse después del inicio del observador, o guardar la ruta y restaurar una imagen obsoleta. El observador sigue midiendo la pantalla y el foco. La prueba física debe cubrir los menús que usan el contraste y los bordes de las ventanas.
 
 La selección de cuatro interruptores solo se recuerda si el usuario lo pide, por perfil de WSM. La preselección y el motor en ejecución son estados distintos. Volver a activar las correcciones requiere confirmación y verificación de la copia. Cada compilación mantiene su propio historial.
+
+## 2.9.18 · Selección y motor activo
+
+El gestor separa la selección temporal (`lab_draft`), la guardada por perfil (`lab_saved`) y el motor observado. Al abrir el gestor con Lab06 activo y sin selección previa, toma los cuatro interruptores de esa sesión como punto de partida. Una elección vacía explícita (`0000`) también se conserva. Los sondeos y los motores anteriores nunca escriben en las preferencias. Desactivar el recordatorio elimina la preferencia del perfil y mantiene la selección en memoria hasta cerrar el gestor.
+
+En los tres modos, Resumen comprueba el motor bajo el bloqueo de arranque. Con motor experimental exige la misma versión y combinación y comprueba el estado de wsmd entre dos lecturas del proceso que escucha. Si cambia durante la parada o el arranque, se interrumpe la secuencia en la primera comprobación fallida. Una orden ya enviada puede haber surtido efecto. Se consulta el estado antes de reintentar. Esto no bloquea cambios de otros clientes entre dos lecturas. El apagado independiente sigue disponible.
+
+Se reutiliza Lab06. El gestor no escribe la preferencia de fondo ni fuerza el tamaño lógico de macOS al cambiar de modo.

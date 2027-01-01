@@ -6,26 +6,32 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.17 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
+**Version 2.9.18 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
+## 2.9.18 · Keep your Lab06 selection
+
+If you prepared Lab06 in 2.9.17, you can reuse it without rebuilding. When the service stops, **Experiments** keeps your selection while the manager stays open. Turn on **Remember selected fixes** to restore it the next time you open the manager with the same WSM profile. You can do this even while Lab06 is running. This preference never starts the service or macOS.
+
+When you start or restart macOS from **Overview**, the manager checks the active combination of experimental fixes. If you see a warning about pending fixes, cancel and review **Experiments** first. If the service stopped, select **Enable fixes** and wait for confirmation. To [return to GNOME from full screen](#help-and-desktop-keyboard), release the keyboard with **Ctrl+Alt+G** and press **Alt+Tab**.
+
 ## 2.9.17 · Keep the macOS wallpaper
 
-Use the fourth switch in **Experiments** to let macOS manage its own wallpaper. With this switch on, the Lab06 window reporter skips wallpaper changes in all three modes. If WSM already replaced it, choose it again once the fix is active.
+With the fourth fix active, the Lab06 window reporter leaves your wallpaper alone in windowed, full-screen and app modes. macOS manages the image. If WSM already replaced it, choose it again.
 
 1. Save your work, disconnect `~/Mac` and shut down macOS from **Overview**. Avoid the GPU desktop close button. If an experimental service is still active, select **Disable and return to original**. Wait for **Service stopped**.
-2. Check the [requirements](#experimental-engine-requirements). In **Experiments**, select **Prepare engine** once for Lab06 even if you have Lab05. Earlier builds are kept.
-3. Select **Keep the macOS wallpaper**. To test it alongside geometry and Finder focus, enable **1, 3 and 4** and leave **2** off. Optionally select **Remember selected fixes** to preselect these switches next time for this WSM profile. The manager still asks before activation.
+2. Check the [requirements](#experimental-engine-requirements). In **Experiments**, select **Prepare engine** only if you do not have Lab06 yet. Earlier builds are kept.
+3. Select **Keep the macOS wallpaper**. To repeat the test with all four fixes (`1111`), select the first three as well. To compare without the RFB repaint fix (`1011`), turn off only the second switch in a separate session.
 4. Select **Enable fixes** and confirm. After the backup check, verify that Lab06 is active with the wallpaper fix. Open **Overview → Windowed** or **Full screen**, then choose a local still image in macOS **System Settings → Wallpaper**.
 
-**Shut down** can also stop the service. If it has stopped, enable the fixes again before starting macOS. A reminder in **Overview** shows which saved fixes still need activation. The original engine can replace your wallpaper again. See the [round-trip test](docs/VALIDATION.md#lab06) before relying on this setting.
+**Shut down** can also stop the service. Check **Overview** for Lab06 and Wallpaper before the next boot. The original engine can replace your wallpaper again. Use the [round-trip test](docs/VALIDATION.md#lab06) to check whether the same image returns.
 
 ## 2.9.16 · Startup resolution
 
 In **Settings → Startup resolution**, sizes are sorted by width and then height. Dimensions appear alongside names such as Full HD, QHD and 4K UHD. The manager keeps installation-specific sizes and shows their dimensions when no label is available. Opening the list leaves your settings unchanged. To apply a different startup resolution, save it, shut down macOS and start it again.
 
-To change scaling while macOS is running, open **System Settings → Displays** in macOS. An option such as 3360 × 1890 may appear there even when WSM starts at 3840 × 2160.
+The resolution saved in WSM sets the initial size. [Reims adjusts the available modes](https://github.com/steelbrain/reims-vgpu/blob/6f5b0c81a8ef8debab47c51e31020919720f5bc6/crates/reims-vgpu/src/graphics.rs#L11-L23) to the window size in pixels. They can change in full screen. Compare **System Settings → Displays** in macOS before and after the switch. For example, macOS may show 3360 × 1890 even when WSM starts at 3840 × 2160.
 
 ## 2.9.15 · Changing resolution in app mode
 
@@ -60,7 +66,7 @@ Matching numbers are a clue. Only the manual test can confirm that the click rea
 
 ## Experimental engine requirements
 
-All four fixes default to off. With the fourth switch off, WSM can replace the wallpaper. The original engine stays in place. The maintainer reported a successful display change at home on Lab05 with the first and third switches enabled. Testing the first switch alone is still pending.
+All four fixes start off on a new profile with the service stopped. With the fourth switch off, WSM can replace the wallpaper. The original engine stays in place. The maintainer reported a successful display change at home on Lab05 with the first and third switches enabled. Testing the first switch alone is still pending.
 
 Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
 
@@ -172,9 +178,11 @@ In Overview, **Restart…** opens a boot-mode selector (window, fullscreen or ap
 
 ### Help and desktop keyboard
 
-Open **Help → Keyboard and shortcuts** before launching the GPU desktop. GNOME on Wayland may ask whether Reims-vGPU can inhibit shortcuts. Allow only when you want the VM to receive host-reserved shortcuts while focused. **Super+Esc** restores GNOME shortcuts; the [WSM Linux port](https://github.com/kekurttel/WSM/tree/linux-port#everyday-use) documents **Ctrl+Alt+G** to release/recapture the keyboard. In the complete macOS desktop Super is Command; in individual app windows Ctrl acts as Command. If Reims appears in GNOME Settings → Apps, the per-app permission can be reviewed there. The manager does not change it. GNOME may ask again if the window is not recognized as a registered application.
+**Return to GNOME without shutting down macOS.** With the GPU desktop focused, press **Ctrl+Alt+G**, release the keys and press **Alt+Tab**. If GNOME still does not respond, press **Super+Esc** to restore desktop shortcuts and try **Alt+Tab** again. The [WSM Linux shortcut](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/docs/LINUX.md#L25) releases the keyboard and leaves the full-screen desktop open. Avoid the GPU desktop close button, which can abruptly power off the VM.
 
-**Important:** the Linux port warns that closing the GPU desktop window can abruptly power off the VM. Use the manager's Shut down or the macOS Apple menu instead.
+**Switching to a window without restarting** still needs testing with Reims. Open GNOME **Settings → Keyboard → View and Customize Shortcuts → Windows**. Find [Toggle fullscreen mode](https://github.com/GNOME/mutter/blob/main/data/50-mutter-windows.xml#L10) and assign an unused shortcut if disabled. Try it with Reims focused after releasing the keyboard. If that fails, save your work and use **Overview → Restart… → Windowed**. This last step restarts macOS.
+
+**Help → Keyboard and shortcuts** explains GNOME's permission to send desktop shortcuts to macOS on Wayland. Super acts as Command in the full desktop and Ctrl acts as Command in app mode. Review the permission in **Settings → Apps** if Reims-vGPU appears there. The manager leaves it unchanged. GNOME may ask again if it cannot identify the launcher.
 
 The Help page links to installed local documents through the default document viewer and to GitHub when explicitly requested. About displays the manager version, licence and third-party credits.
 
