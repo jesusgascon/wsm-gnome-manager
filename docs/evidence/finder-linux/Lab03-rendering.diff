@@ -1,0 +1,30 @@
+diff --git a/src/wsm-runtime/src/window_streamer.cpp b/src/wsm-runtime/src/window_streamer.cpp
+index 00504de..aecbf33 100644
+--- a/src/wsm-runtime/src/window_streamer.cpp
++++ b/src/wsm-runtime/src/window_streamer.cpp
+@@ -1905,6 +1905,12 @@ void WindowStreamer::vnc_loop() {
+ 
+ void WindowStreamer::capture_loop() {
+     raise_thread_priority();
++    const bool finder_overlap = experiment_enabled("WSM_LAB_OVERLAP");
++    auto finder_main = [](const GuestWin& w) {
++        return w.pid && w.bundle == "com.apple.finder" && w.layer == 0 &&
++               !w.menubar_child && !w.toolbar_popup && !w.popup_parent &&
++               !w.popup_stays && !w.lights_unchecked;
++    };
+     std::vector<uint8_t> shot, crop;                 // shot: screendump pixels (RGB)
+     uint64_t shot_seq = 0;                           // the dump_loop frame in `shot`
+     std::map<uint32_t, std::vector<uint8_t>> prev;   // last presented pixels per window
+@@ -2088,7 +2094,11 @@ void WindowStreamer::capture_loop() {
+                 // around them, e.g. Safari's address bar above its Favorites dropdown.
+                 // Except menus opened from WSM's menu bar: on Windows they hang from the bar, so
+                 // their pixels inside the app's window would show as a second copy of the menu.
+-                if (w2.pid == g.pid && !w2.menubar_child) {
++                // Two Finder document windows can be moved apart on the host while
++                // still overlapping in macOS. Mask the upper one (including its shadow)
++                // in the lower crop, like any other independent host window.
++                const bool independent = finder_overlap && finder_main(g) && finder_main(w2);
++                if (w2.pid == g.pid && !w2.menubar_child && !independent) {
+                     int ox0 = static_cast<int>(w2.x * sx) - px, oy0 = static_cast<int>(w2.y * sy) - py;
+                     int ox1 = static_cast<int>((w2.x + w2.w) * sx) - px, oy1 = static_cast<int>((w2.y + w2.h) * sy) - py;
+                     ox0 = std::max(ox0, 0); oy0 = std::max(oy0, 0); ox1 = std::min(ox1, pw); oy1 = std::min(oy1, ph);

@@ -1,0 +1,64 @@
+Geometry / RFB / overlap: 000
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Geometry / RFB / overlap: 001
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+Geometry / RFB / overlap: 010
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Geometry / RFB / overlap: 011
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+Geometry / RFB / overlap: 100
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Geometry / RFB / overlap: 101
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+Geometry / RFB / overlap: 110
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Geometry / RFB / overlap: 111
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
