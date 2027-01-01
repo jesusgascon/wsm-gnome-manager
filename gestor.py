@@ -20,7 +20,9 @@ import motor as m
 import experimentales as lab
 from archivos import MacFiles, FOLDERS, MountBusy
 from actualizaciones import ManagerUpdate, UpdateMonitor, REPO, VERSION, check_channel, version_key
-from escritorio import DesktopPreferences, PROFILES, resource_profiles, saved_resource_profile, host_capacity, notification_command, sharing_check, UPDATE_INTERVALS
+from escritorio import (DesktopPreferences, PROFILES, resource_profiles, saved_resource_profile,
+                        host_capacity, notification_command, sharing_check, UPDATE_INTERVALS,
+                        resolution_choices, resolution_label, valid_resolution)
 P = m.P
 
 def box(vertical=True, space=12):
@@ -302,13 +304,10 @@ class Window(Adw.ApplicationWindow):
         self.cpu = Gtk.SpinButton.new_with_range(2, 8, 1)
         self.ram = Gtk.SpinButton.new_with_range(4, 30, 0.25)
         self.ram.set_digits(2)  # 256 MiB is exactly 0.25 GiB.
-        # Standard linux-port choices within the pinned VNC server's 2160-line limit.
-        self.default_sizes = ('1920x1080', '2560x1440', '3200x1800', '3840x2160',
-                              '1280x720', '1280x800', '1440x900', '1600x900', '1680x1050',
-                              '1920x1200', '2560x1600', '2880x1800')
-        self.sizes = list(self.default_sizes)
-        self.res = Gtk.DropDown.new_from_strings(self.sizes)
-        for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución'), self.res)]:
+        # Until WSM replies, do not suggest that the first entry is the current mode.
+        self.sizes = []
+        self.res = Gtk.DropDown.new_from_strings([])
+        for name, w in [(tr('CPU virtuales'), self.cpu), (tr('Memoria en GiB'), self.ram), (tr('Resolución de arranque'), self.res)]:
             w.set_valign(Gtk.Align.CENTER)
             w.update_property([Gtk.AccessibleProperty.LABEL], [name])
             resource_row = row(g, name, '', w)
@@ -3020,14 +3019,10 @@ class Window(Adw.ApplicationWindow):
             self.profile_choice.set_selected(PROFILES.index(selected)+1 if selected in PROFILES else 0)
         finally:
             self.profile_sync = False
-        # Keep an upstream-specific resolution without offering it on unrelated hosts.
-        sizes = list(self.default_sizes)
-        for size in (d, self.desktop_settings.get('working_resolution')):
-            if m.valid_display({'resolution': size}) and size not in sizes:
-                sizes.append(size)
+        sizes = resolution_choices(d, self.desktop_settings.get('working_resolution')) if valid_resolution(d) else []
         if sizes != self.sizes:
             self.sizes = sizes
-            self.res.set_model(Gtk.StringList.new(sizes))
+            self.res.set_model(Gtk.StringList.new([resolution_label(size) for size in sizes]))
         self.profile_choice.set_sensitive(bool(self.profile_options) and d in self.sizes)
         for widget in (self.cpu, self.ram, self.res):
             widget.set_sensitive(d in self.sizes)

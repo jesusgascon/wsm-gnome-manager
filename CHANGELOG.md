@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.16 · Startup resolution
+
+Sort the 12 presets and any profile-specific sizes by width and height. Show names alongside dimensions while keeping the WSM value and 1080p shortcut intact. Lab05 retains its three independent switches and reuses the 2.9.15 build.
+
 ## 2.9.15 · Live display changes in app mode
 
 Lab05 updates **Black or cropped windows**. It reads the logical screen size from Core Graphics with an AppKit fallback and discards cached window crops when the logical or image size changes. **Check windows** shows the reported dimensions and source when available.
