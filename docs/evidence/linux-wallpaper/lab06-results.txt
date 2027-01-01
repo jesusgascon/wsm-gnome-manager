@@ -1,0 +1,280 @@
+Reporter OK {
+  geometry: true,
+  focus: false,
+  cg: 'live',
+  frozen: true,
+  noVisible: false,
+  keep: false
+}
+Reporter OK {
+  geometry: true,
+  focus: true,
+  cg: 'live',
+  frozen: true,
+  noVisible: false,
+  keep: false
+}
+Reporter OK {
+  geometry: true,
+  focus: true,
+  cg: 'interrupted',
+  frozen: true,
+  noVisible: false,
+  keep: false
+}
+Reporter OK {
+  geometry: true,
+  focus: false,
+  cg: 'missing',
+  frozen: false,
+  noVisible: false,
+  keep: false
+}
+Reporter OK {
+  geometry: true,
+  focus: false,
+  cg: 'live',
+  frozen: true,
+  noVisible: true,
+  keep: false
+}
+Reporter OK {
+  geometry: false,
+  focus: false,
+  cg: 'live',
+  frozen: false,
+  noVisible: false,
+  keep: false
+}
+Reporter OK {
+  geometry: false,
+  focus: true,
+  cg: 'live',
+  frozen: false,
+  noVisible: false,
+  keep: false
+}
+Reporter OK {
+  geometry: true,
+  focus: false,
+  cg: 'live',
+  frozen: true,
+  noVisible: false,
+  keep: true
+}
+Reporter OK {
+  geometry: true,
+  focus: true,
+  cg: 'live',
+  frozen: true,
+  noVisible: false,
+  keep: true
+}
+Reporter OK {
+  geometry: true,
+  focus: true,
+  cg: 'interrupted',
+  frozen: true,
+  noVisible: false,
+  keep: true
+}
+Reporter OK {
+  geometry: true,
+  focus: false,
+  cg: 'missing',
+  frozen: false,
+  noVisible: false,
+  keep: true
+}
+Reporter OK {
+  geometry: true,
+  focus: false,
+  cg: 'live',
+  frozen: true,
+  noVisible: true,
+  keep: true
+}
+Reporter OK {
+  geometry: false,
+  focus: false,
+  cg: 'live',
+  frozen: false,
+  noVisible: false,
+  keep: true
+}
+Reporter OK {
+  geometry: false,
+  focus: true,
+  cg: 'live',
+  frozen: false,
+  noVisible: false,
+  keep: true
+}
+Geometry / RFB / overlap / wallpaper: 0000
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=1
+Geometry / RFB / overlap / wallpaper: 0001
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=1
+Geometry / RFB / overlap / wallpaper: 0010
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=1
+Geometry / RFB / overlap / wallpaper: 0011
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=1
+Geometry / RFB / overlap / wallpaper: 0100
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=0
+Geometry / RFB / overlap / wallpaper: 0101
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=0
+Geometry / RFB / overlap / wallpaper: 0110
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=0
+Geometry / RFB / overlap / wallpaper: 0111
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=0
+Geometry / RFB / overlap / wallpaper: 1000
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=1
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1001
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=1
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1010
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=1
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1011
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=1
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1100
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1101
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+DesktopSize 2560x1440: incremental=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1110
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Geometry / RFB / overlap / wallpaper: 1111
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+DesktopSize 2560x1440: incremental=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Logical 3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+Logical 3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0

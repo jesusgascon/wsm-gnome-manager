@@ -1,0 +1,7 @@
+Original Linux port (flag ignored)
+default 7 reporter launches passed { dirs: 7, probes: 7, creations: 1, reads: 7, writes: 3 }
+Standalone variant (flag unset, 0 and 10 give identical scripts)
+default 7 reporter launches passed { dirs: 7, probes: 7, creations: 1, reads: 7, writes: 3 }
+Standalone variant (flag set to 1)
+keep 7 reporter launches passed { dirs: 0, probes: 0, creations: 0, reads: 0, writes: 0 }
+Original source restored byte for byte.

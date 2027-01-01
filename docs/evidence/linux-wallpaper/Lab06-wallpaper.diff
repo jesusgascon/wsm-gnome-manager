@@ -1,0 +1,51 @@
+diff --git a/src/wsm-runtime/src/window_streamer.cpp b/src/wsm-runtime/src/window_streamer.cpp
+index 4a36b12..18a1784 100644
+--- a/src/wsm-runtime/src/window_streamer.cpp
++++ b/src/wsm-runtime/src/window_streamer.cpp
+@@ -121,21 +121,23 @@ ObjC.bindFunction('CGWindowListCopyWindowInfo', ['id', ['unsigned int', 'unsigne
+ var so = $.NSFileHandle.fileHandleWithStandardOutput;
+ function out(s) { so.writeData($(s + "\n").dataUsingEncoding($.NSUTF8StringEncoding)); }
+-// The runtime's desktop is one flat colour. Nothing else is ever shown, and the host turns
+-// that colour transparent where it shows through a window's rounded corners.
+-try {
+-  var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
+-  var fm = $.NSFileManager.defaultManager;
+-  fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
+-  if (!fm.fileExistsAtPath(png)) {
+-    var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+-      null, 8, 8, 8, 3, false, false, "NSDeviceRGBColorSpace", 0, 0);
+-    var c = $.NSColor.colorWithDeviceRedGreenBlueAlpha(18/255, 20/255, 22/255, 1);
+-    for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) rep.setColorAtXY(c, x, y);
+-    rep.representationUsingTypeProperties(4 /* PNG */, $()).writeToFileAtomically(png, true);
+-  }
+-  var u = $.NSURL.fileURLWithPath(png), ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen;
+-  var cur = ws.desktopImageURLForScreen(sc);
+-  if (!cur || cur.isNil() || ObjC.unwrap(cur.path) != png) ws.setDesktopImageURLForScreenOptionsError(u, sc, $(), null);
+-} catch (e) {}
++// Lab06: leave wallpaper selection to macOS, including in apps mode.
++// Changing the image in apps mode would also replace it on the next desktop.
++if (typeof wsmKeepWallpaper === "undefined" || !wsmKeepWallpaper) {
++  try {
++    var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
++    var fm = $.NSFileManager.defaultManager;
++    fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
++    if (!fm.fileExistsAtPath(png)) {
++      var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
++        null, 8, 8, 8, 3, false, false, "NSDeviceRGBColorSpace", 0, 0);
++      var c = $.NSColor.colorWithDeviceRedGreenBlueAlpha(18/255, 20/255, 22/255, 1);
++      for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) rep.setColorAtXY(c, x, y);
++      rep.representationUsingTypeProperties(4 /* PNG */, $()).writeToFileAtomically(png, true);
++    }
++    var u = $.NSURL.fileURLWithPath(png), ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen;
++    var cur = ws.desktopImageURLForScreen(sc);
++    if (!cur || cur.isNil() || ObjC.unwrap(cur.path) != png) ws.setDesktopImageURLForScreenOptionsError(u, sc, $(), null);
++  } catch (e) {}
++}
+ // Lab05: use the same global coordinate space as CGWindowListCopyWindowInfo.
+ // A change of logical size need not change the VNC framebuffer at all.
+@@ -1206,4 +1208,5 @@ void WindowStreamer::watch_loop() {
+         if (experiment_enabled("WSM_LAB_GEOMETRY")) flags += "var wsmRefreshSize = true;\n";
+         if (experiment_enabled("WSM_LAB_OVERLAP")) flags += "var wsmFinderFocus = true;\n";
++        if (experiment_enabled("WSM_LAB_WALLPAPER")) flags += "var wsmKeepWallpaper = true;\n";
+         if (!flags.empty()) {
+             const std::string script = flags + kWindowScript;

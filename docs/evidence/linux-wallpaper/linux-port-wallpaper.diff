@@ -1,0 +1,57 @@
+diff --git a/src/wsm-runtime/src/window_streamer.cpp b/src/wsm-runtime/src/window_streamer.cpp
+index a8a9dea..5c1d8df 100644
+--- a/src/wsm-runtime/src/window_streamer.cpp
++++ b/src/wsm-runtime/src/window_streamer.cpp
+@@ -111,21 +111,23 @@ ObjC.bindFunction('CGWindowListCopyWindowInfo', ['id', ['unsigned int', 'unsigne
+ var so = $.NSFileHandle.fileHandleWithStandardOutput;
+ function out(s) { so.writeData($(s + "\n").dataUsingEncoding($.NSUTF8StringEncoding)); }
+-// The runtime's desktop is one flat colour. Nothing else is ever shown, and the host turns
+-// that colour transparent where it shows through a window's rounded corners.
+-try {
+-  var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
+-  var fm = $.NSFileManager.defaultManager;
+-  fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
+-  if (!fm.fileExistsAtPath(png)) {
+-    var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+-      null, 8, 8, 8, 3, false, false, "NSDeviceRGBColorSpace", 0, 0);
+-    var c = $.NSColor.colorWithDeviceRedGreenBlueAlpha(18/255, 20/255, 22/255, 1);
+-    for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) rep.setColorAtXY(c, x, y);
+-    rep.representationUsingTypeProperties(4 /* PNG */, $()).writeToFileAtomically(png, true);
+-  }
+-  var u = $.NSURL.fileURLWithPath(png), ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen;
+-  var cur = ws.desktopImageURLForScreen(sc);
+-  if (!cur || cur.isNil() || ObjC.unwrap(cur.path) != png) ws.setDesktopImageURLForScreenOptionsError(u, sc, $(), null);
+-} catch (e) {}
++// Lab06: leave wallpaper selection to macOS, including in apps mode.
++// Changing the image in apps mode would also replace it on the next desktop.
++if (typeof wsmKeepWallpaper === "undefined" || !wsmKeepWallpaper) {
++  try {
++    var dir = "/Users/wsm/Library/Application Support/WSM", png = dir + "/backdrop.png";
++    var fm = $.NSFileManager.defaultManager;
++    fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
++    if (!fm.fileExistsAtPath(png)) {
++      var rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
++        null, 8, 8, 8, 3, false, false, "NSDeviceRGBColorSpace", 0, 0);
++      var c = $.NSColor.colorWithDeviceRedGreenBlueAlpha(18/255, 20/255, 22/255, 1);
++      for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) rep.setColorAtXY(c, x, y);
++      rep.representationUsingTypeProperties(4 /* PNG */, $()).writeToFileAtomically(png, true);
++    }
++    var u = $.NSURL.fileURLWithPath(png), ws = $.NSWorkspace.sharedWorkspace, sc = $.NSScreen.mainScreen;
++    var cur = ws.desktopImageURLForScreen(sc);
++    if (!cur || cur.isNil() || ObjC.unwrap(cur.path) != png) ws.setDesktopImageURLForScreenOptionsError(u, sc, $(), null);
++  } catch (e) {}
++}
+ var f = $.NSScreen.mainScreen.frame, vf = $.NSScreen.mainScreen.visibleFrame;
+ var mh = Math.round(f.size.height - (vf.origin.y + vf.size.height));
+@@ -1120,5 +1122,10 @@ void WindowStreamer::watch_loop() {
+         const Child p = spawn_guest(reporter, watch_);
+         if (!p) { sleep_ms(running_.load() ? 2000 : 0); continue; }
+-        p->write(kWindowScript, std::strlen(kWindowScript));
++        if (platform::env("WSM_LAB_WALLPAPER") == "1") {
++            const std::string script = std::string("var wsmKeepWallpaper = true;\n") + kWindowScript;
++            p->write(script.data(), script.size());
++        } else {
++            p->write(kWindowScript, std::strlen(kWindowScript));
++        }
+         p->close_stdin();
+ #endif
