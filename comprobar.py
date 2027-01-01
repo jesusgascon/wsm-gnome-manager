@@ -414,14 +414,25 @@ def tool_action(title):
  page=w.stack.get_child_by_name(tr('Herramientas'))
  item=next(v for v in descendants(page) if isinstance(v,Adw.ActionRow) and v.get_title()==tr(title))
  next(v for v in descendants(item) if isinstance(v,Gtk.Button) and v.get_label()==tr('Abrir')).emit('clicked')
-with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.object(m,'back',Path(temp)/'backups'), \
-     patch.object(w,'lab_draft',None), patch('gestor.lab.active_engine',return_value='off'), \
-     patch.object(m,'vm',Path(temp)/'wsm-default'), patch.object(m,'check_location'), \
-     patch.object(m,'check'), patch.object(m.equipo,'mounts',return_value={}), \
-     patch.object(w.reverse,'disconnect') as disconnect, patch.object(m,'run') as command, \
-     patch('gestor.worker',immediate), patch.object(w,'report') as report, \
-     patch.object(w,'refresh'), patch.object(w,'notify_completion'), \
-     patch.object(Gio.AppInfo,'launch_default_for_uri') as web:
+# Keep the fixture below Ubuntu's Python 3.12 static block limit.
+from contextlib import ExitStack
+with TemporaryDirectory() as temp, ExitStack() as stack:
+ enter=stack.enter_context
+ enter(patch.object(m,'root',Path(temp)))
+ enter(patch.object(m,'back',Path(temp)/'backups'))
+ enter(patch.object(w,'lab_draft',None))
+ enter(patch('gestor.lab.active_engine',return_value='off'))
+ enter(patch.object(m,'vm',Path(temp)/'wsm-default'))
+ enter(patch.object(m,'check_location'))
+ enter(patch.object(m,'check'))
+ enter(patch.object(m.equipo,'mounts',return_value={}))
+ disconnect=enter(patch.object(w.reverse,'disconnect'))
+ command=enter(patch.object(m,'run'))
+ enter(patch('gestor.worker',immediate))
+ report=enter(patch.object(w,'report'))
+ enter(patch.object(w,'refresh'))
+ enter(patch.object(w,'notify_completion'))
+ web=enter(patch.object(Gio.AppInfo,'launch_default_for_uri'))
  m.vm.mkdir()
  (m.vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib=1')
  pending=m.back/'.restaurar-interrupted'
