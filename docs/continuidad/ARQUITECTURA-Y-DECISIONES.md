@@ -87,3 +87,7 @@ El primer interruptor (`WSM_LAB_GEOMETRY`) permite al observador procesar evento
 El segundo interruptor (`WSM_LAB_RFB`) pide una actualización completa tras `DesktopSize`. Un cambio lógico puede producirse con el mismo framebuffer. El tercer interruptor conserva el tratamiento de Finder de Lab04. El gestor separa el motor y los resultados de Lab05 en `~/.local/share/wsm-experiments/f809034-lab05`.
 
 En `GET /api/stream/latency` se añaden campos numéricos opcionales. `lab_sw`, `lab_sh`, `lab_source` (0 para NSScreen, 1 para CoreGraphics) y `lab_changes` describen la última referencia lógica aceptada y los cambios observados. `lab_fw`, `lab_fh` y `lab_resizes` describen el framebuffer VNC y los avisos DesktopSize. Se leen con bloqueos separados. Las medidas reflejan los valores que usa el motor, sin certificar la imagen que ve el usuario. Ante una lectura de CoreGraphics fallida tras una válida, se conserva la última medida y se vuelve a consultar. Si nunca fue válida se usa AppKit.
+
+## 2.9.16 · Selector de resolución
+
+`escritorio.resolution_choices` combina los modos predefinidos con los valores guardado y confirmado del perfil actual. Ordena el ancho y el alto como números y elimina duplicados. `gestor.py` conserva la lista de valores WSM y usa `resolution_label` solo para el modelo GTK. Para seleccionar un modo se busca su valor en la lista. El nombre comercial y la posición visual pueden cambiar sin alterar el valor que recibe la API.

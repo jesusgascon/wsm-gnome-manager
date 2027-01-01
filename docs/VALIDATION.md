@@ -144,7 +144,7 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` from the checkout. The C++ test checks the first request after a simulated RFB `DesktopSize` in all eight combinations. With geometry enabled it then keeps the same VNC connection and a static 2560 × 1440 image while the reported logical size changes. Check the crop and pointer coordinates on both transitions. If `node` is available the script also tests the JavaScript reporter with simulated macOS APIs. Record a skipped JavaScript test separately.
 
-**Physical test pending.** Follow the [Lab05 setup and recovery steps](../README.md#2915--changing-resolution-in-app-mode). Start with geometry only. Keep the saved WSM resolution and GNOME scale unchanged.
+**Geometry-only test pending.** Follow the [Lab05 setup and recovery steps](../README.md#2915--changing-resolution-in-app-mode). Start with geometry only. Keep the saved WSM resolution and GNOME scale unchanged.
 
 1. In macOS Displays, test 3360 × 1890 → 3840 × 2160 → 3360 × 1890 if supported. Keep Finder and Displays open. At each step record the reported logical size, source, image size, visible edges and click alignment. Do not share screenshots containing account details.
 2. Stop if the controls are clipped or clicks miss. Restore the initial setting when safe. Record **Issues** under **Last result per Lab05 combination** before shutting down if possible.
@@ -152,8 +152,14 @@ Test leaving full screen separately with a single window. Wait for the image to 
 
 **Sin conexión.** Ejecuta el guion anterior desde el repositorio. La prueba C++ comprueba la primera petición tras un `DesktopSize` simulado en las ocho combinaciones. Con geometría activa, conserva la conexión VNC y una imagen fija de 2560 × 1440 mientras varía el tamaño lógico. Comprueba el recorte y las coordenadas del puntero en ambos cambios. Si hay `node`, el guion también prueba el observador JavaScript con las API de macOS simuladas. Registra por separado si se omite esta última prueba.
 
-**Prueba física pendiente.** Sigue la [preparación y recuperación de Lab05](../GUIA.md#2915--cambiar-de-resolución-en-modo-apps). Empieza solo con geometría. Mantén la resolución guardada en WSM y la escala de GNOME.
+**Prueba con geometría sola pendiente.** Sigue la [preparación y recuperación de Lab05](../GUIA.md#2915--cambiar-de-resolución-en-modo-apps). Empieza solo con geometría. Mantén la resolución guardada en WSM y la escala de GNOME.
 
 1. En Pantallas de macOS, prueba 3360 × 1890 → 3840 × 2160 → 3360 × 1890 si está disponible. Deja abiertos Finder y Pantallas. En cada paso anota el tamaño lógico comunicado, su origen, el tamaño de la imagen, los bordes visibles y la precisión de los clics. Evita compartir capturas con datos de cuentas.
 2. Detente si los controles quedan cortados o los clics se desvían. Recupera el ajuste inicial cuando sea seguro. Si puedes, registra **Con fallos** en **Último resultado por combinación de Lab05** antes de apagar.
 3. Si funciona, añade el repintado RFB en otra sesión y repite. Que el tamaño de la imagen se mantenga no permite confirmar un aviso `DesktopSize`. Prueba el foco de Finder por separado a tamaño fijo.
+
+## 2.9.16 · Startup resolution / Resolución de arranque
+
+**English.** In Settings, check that 3840 × 2160 · 4K UHD stays selected after reading saved settings with a previously confirmed 3360 × 1890. Check the order, the 1080p shortcut and the absence of pending changes after discarding edits. Repeat in a narrow window in both languages. These checks do not require saving or starting macOS.
+
+**Español.** En Configuración, comprueba que al leer los ajustes se mantiene 3840 × 2160 · 4K UHD si WSM tiene ese valor guardado y se había confirmado 3360 × 1890. Revisa el orden, el acceso a 1080p y la ausencia de cambios pendientes tras descartar la edición. Repite en una ventana estrecha en ambos idiomas. No hace falta guardar ni arrancar macOS.

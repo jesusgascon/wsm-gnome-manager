@@ -2,6 +2,10 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.16 · Resolución de arranque
+
+El selector ordena las 12 resoluciones por ancho y alto, muestra sus nombres y coloca los tamaños adicionales del perfil en su posición. Conserva el valor de WSM y el acceso a 1080p. Lab05 mantiene los tres interruptores independientes y se puede reutilizar la compilación de la 2.9.15.
+
 ## 2.9.15 · Cambio de resolución en modo apps
 
 Lab05 actualiza **Ventanas negras o recortadas**. Consulta el tamaño lógico de la pantalla en Core Graphics, con AppKit como alternativa, y descarta los recortes guardados si cambian las dimensiones lógicas o las de la imagen. **Comprobar ventanas** muestra las medidas y su origen cuando están disponibles.

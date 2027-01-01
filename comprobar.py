@@ -668,7 +668,8 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  w.profile_choice.set_selected(2)
  assert (w.cpu.get_value_as_int(),w.ram.get_value_as_int())==(8,5)
  assert w.save.get_sensitive()
- assert w.res.get_selected()==0
+ assert w.current_resources()[2]=='1920x1080'
+ assert w.res.get_selected_item().get_string()=='1920 × 1080 · Full HD'
  configure.assert_not_called()
  w.cpu.set_value(4)
  assert w.profile_choice.get_selected()==0
@@ -694,7 +695,7 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
  assert w.save.get_sensitive()
  w.cpu.set_value(maximum[0])
  assert w.profile_choice.get_selected()==3 and not w.save.get_sensitive()
- w.res.set_selected(1)
+ w.res.set_selected(w.sizes.index('2560x1440'))
  assert w.save.get_sensitive()
  with patch.object(m,'configure') as configure:
   assert w.display_test.get_sensitive()
@@ -782,7 +783,21 @@ with patch('gestor.host_capacity',return_value=(16,14848)), patch.object(m,'conf
   w.cpu.set_value(4)
   assert w.current_resources()[2]==size and w.resources_dirty()
  assert '1280x800' in w.sizes and '1920x1200' in w.sizes
- w.load_resources(dict(max_cpus=16,max_mib=32768,cpus=6,memory_mib=30720,running=True),'3840x2160')
+ # Reloading a custom mode must not change the stored resolution or leak it to another profile.
+ resources=dict(max_cpus=16,max_mib=32768,cpus=6,memory_mib=30720,running=True)
+ with patch.dict(w.desktop_settings,working_resolution='3360x1890'):
+  w.load_resources(resources,'3840x2160')
+  assert w.sizes[-3:]==['3200x1800','3360x1890','3840x2160']
+  assert w.res.get_selected_item().get_string()=='3840 × 2160 · 4K UHD'
+  assert w.current_resources()[:3]==(6,30720,'3840x2160') and not w.save.get_sensitive()
+  w.load_resources(resources,'3360x1890')
+  assert w.res.get_selected_item().get_string()=='3360 × 1890' and not w.resources_dirty()
+  w.load_resources(resources,None)
+  assert not w.res.get_sensitive() and w.current_resources() is None
+ with patch.dict(w.desktop_settings,working_resolution=None):
+  w.load_resources(resources,'3840x2160')
+  assert '3360x1890' not in w.sizes and w.current_resources()[2]=='3840x2160'
+  assert not w.save.get_sensitive()
  with patch.object(w,'confirm') as ask, patch.object(w.desktop_prefs,'save',side_effect=lambda x,expected:dict(expected,**x)) as store, patch.object(m,'configure') as settings:
   w.remember_button.emit('clicked')
   store.assert_not_called()

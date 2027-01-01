@@ -21,6 +21,27 @@ MAX_PREFERENCES_BYTES = MAX_FAVORITES * MAX_FAVORITE_LENGTH * 4 + 2048
 UPDATE_INTERVALS = (0, 30, 60, 360, 1440)
 DEFAULT_UPDATE_INTERVAL = 60
 
+# WSM accepts raw WIDTHxHEIGHT strings. Names are for the dropdown only.
+RESOLUTION_NAMES = {
+    '1280x720': 'HD', '1280x800': 'WXGA', '1440x900': 'WXGA+',
+    '1600x900': 'HD+', '1680x1050': 'WSXGA+', '1920x1080': 'Full HD',
+    '1920x1200': 'WUXGA', '2560x1440': 'QHD', '2560x1600': 'WQXGA',
+    '2880x1800': '2.8K', '3200x1800': 'QHD+', '3840x2160': '4K UHD',
+}
+
+def valid_resolution(value):
+    return isinstance(value, str) and bool(re.fullmatch(r'[1-9][0-9]{2,4}x[1-9][0-9]{2,4}', value))
+
+def resolution_choices(current=None, confirmed=None):
+    sizes = set(RESOLUTION_NAMES)
+    sizes.update(size for size in (current, confirmed) if valid_resolution(size))
+    return sorted(sizes, key=lambda size: tuple(map(int, size.split('x'))))
+
+def resolution_label(size):
+    dimensions = size.replace('x', ' × ')
+    name = RESOLUTION_NAMES.get(size)
+    return f'{dimensions} · {name}' if name else dimensions
+
 def favorite_key(value):
     if (not isinstance(value, str) or not 1 <= len(value) <= MAX_FAVORITE_LENGTH
             or len(key := value.lower()) > MAX_FAVORITE_LENGTH
@@ -48,7 +69,7 @@ def normalize(data):
     if selected not in ('custom', *PROFILES):
         selected = None
     resolution = data.get('working_resolution')
-    if not isinstance(resolution, str) or not re.fullmatch(r'[1-9][0-9]{2,4}x[1-9][0-9]{2,4}', resolution):
+    if not valid_resolution(resolution):
         resolution = None
     return dict(working_resolution=resolution, favorites=favorites, notifications=data.get('notifications', True) is True,
                 update_interval=interval, performance_profile=selected)

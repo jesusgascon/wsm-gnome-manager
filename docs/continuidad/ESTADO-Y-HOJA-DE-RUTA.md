@@ -166,3 +166,11 @@ Pendiente en casa y oficina la [prueba de foco](../VALIDATION.md#lab04--finder-f
 En casa, el mantenedor comunicó que podía usar tres ventanas de Finder con Lab04. En una prueba posterior en modo apps, al pasar de 3360 × 1890 a 3840 × 2160 en Pantallas de macOS, Finder y Ajustes aparecieron recortados y con zonas oscuras. Volver a 3360 × 1890 recuperó la imagen. Faltan las mediciones del momento del fallo para distinguir entre geometría obsoleta y un cambio de tamaño de la imagen transmitida.
 
 Lab05 modifica la primera opción y añade medidas al diagnóstico. Queda pendiente la [prueba en casa y oficina](../VALIDATION.md#lab05--live-resolution-changes--cambio-de-resolución-en-modo-apps), con el ajuste funcional de cada equipo como referencia. Si hace falta recuperar Lab04, restablecer primero el ajuste de macOS, desconectar los montajes, apagar macOS, desactivar Lab05 y volver al gestor 2.9.14 si está disponible.
+
+## 2.9.16 · Candidata local del 1 de enero de 2027
+
+Base `dccc98d`, rama local `ui/resolution-list-2916`. El selector de arranque conserva los 12 tamaños y ordena también los específicos del perfil. Sin cambios en Lab05 ni en el canal estable.
+
+El mantenedor comunicó que en casa funcionó el cambio de resolución en modo apps con Lab05 de la 2.9.15, geometría y Finder activos y repintado RFB desactivado (`101`). Las dos capturas muestran Finder y Pantallas sin el recorte anterior. Sin mediciones de puntos y píxeles para atribuir el resultado a un interruptor concreto. Quedan pendientes la prueba con geometría sola, la de oficina y la validación del selector nuevo.
+
+En laboratorio pasaron 359 pruebas en 16 combinaciones de Python 3.12 y 3.13, idioma y umask (5.744 ejecuciones sin omisiones). Se comprobaron 1.318 selecciones por idioma con los modelos de GTK y controles simulados. El instalador recuperó el lanzador de la 2.9.15 en perfiles temporales en ambos idiomas con WSM simulado. Xvfb no pudo abrir los sockets de la pantalla. Quedan pendientes la prueba gráfica completa y la CI.

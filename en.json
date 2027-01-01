@@ -56,6 +56,7 @@
   "CPU virtuales": "Virtual CPUs",
   "Memoria en GiB": "Memory in GiB",
   "Resolución": "Resolution",
+  "Resolución de arranque": "Startup resolution",
   "Leer ajustes guardados": "Reload saved settings",
   "Si el servicio está apagado, abre Biblioteca y ajustes desde Herramientas y vuelve a leer los ajustes.": "If the service is off, open Library and settings in Tools, then reload your settings.",
   "Copias de seguridad": "Backups",

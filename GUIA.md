@@ -6,9 +6,15 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.15, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.16, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
+
+## 2.9.16 · Resolución de arranque
+
+En **Configuración → Resolución de arranque**, los tamaños se ordenan por ancho y después por alto. Junto a las dimensiones verás nombres como Full HD, QHD y 4K UHD. El gestor conserva los tamaños propios de tu instalación y muestra sus dimensiones si no conoce el nombre. Abrir la lista no cambia la resolución. Para aplicar otra, guarda y apaga macOS antes de volver a arrancarlo.
+
+Para cambiar el tamaño de la interfaz con macOS en marcha, abre **Ajustes del Sistema → Pantallas** dentro de macOS. Una opción como 3360 × 1890 puede aparecer ahí aunque WSM arranque a 3840 × 2160.
 
 ## 2.9.15 · Cambiar de resolución en modo apps
 
@@ -43,7 +49,7 @@ La coincidencia de los números es una pista. Solo la prueba manual confirma que
 
 ## Requisitos del motor experimental
 
-El gestor conserva el motor original. Los tres interruptores empiezan desactivados. La prueba de cambio de resolución con Lab05 está pendiente de validación física.
+El gestor conserva el motor original. Los tres interruptores empiezan desactivados. En casa, el cambio de resolución funcionó con la primera y la tercera opción activadas. Falta probar la primera por separado.
 
 Desactiva el arranque automático y evita otros clientes. **Preparar motor** descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias. Cerrar el gestor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
 

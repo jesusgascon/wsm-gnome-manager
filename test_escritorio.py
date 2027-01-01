@@ -5,7 +5,32 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 from escritorio import (DesktopPreferences, resource_profiles, saved_resource_profile, normalize,
-                        notification_command, sharing_check, MAX_FAVORITES)
+                        notification_command, sharing_check, MAX_FAVORITES, resolution_choices, resolution_label)
+
+class Resolutions(unittest.TestCase):
+    def test_numeric_order_and_names(self):
+        sizes = resolution_choices()
+        self.assertEqual(sizes, ['1280x720', '1280x800', '1440x900', '1600x900', '1680x1050',
+                                 '1920x1080', '1920x1200', '2560x1440', '2560x1600',
+                                 '2880x1800', '3200x1800', '3840x2160'])
+        self.assertEqual(resolution_label('1920x1080'), '1920 × 1080 · Full HD')
+        self.assertEqual(resolution_label('3840x2160'), '3840 × 2160 · 4K UHD')
+        for size in sizes:
+            self.assertTrue(resolution_label(size).startswith(size.replace('x', ' × ') + ' · '))
+
+    def test_profile_sizes_are_sorted_and_not_shared(self):
+        sizes = resolution_choices('3360x1890', '800x600')
+        self.assertEqual(sizes[0], '800x600')
+        self.assertEqual(sizes[-3:], ['3200x1800', '3360x1890', '3840x2160'])
+        self.assertEqual(resolution_label('3360x1890'), '3360 × 1890')
+        self.assertEqual(resolution_choices('1920x1080', '1920x1080'), resolution_choices())
+        self.assertEqual(resolution_choices('1366x768', '1366x768').count('1366x768'), 1)
+        self.assertNotIn('3360x1890', resolution_choices())
+
+    def test_invalid_sizes_are_ignored(self):
+        for size in (None, {}, False, '1920 × 1080 · Full HD', '1x2', '1280x720\n'):
+            self.assertEqual(resolution_choices(size, size), resolution_choices())
+
 
 class Desktop(unittest.TestCase):
     def setUp(self):

@@ -6,9 +6,15 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.15 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
+**Version 2.9.16 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
+
+## 2.9.16 · Startup resolution
+
+In **Settings → Startup resolution**, sizes are sorted by width and then height. Dimensions appear alongside names such as Full HD, QHD and 4K UHD. The manager keeps installation-specific sizes and shows their dimensions when no label is available. Opening the list leaves your settings unchanged. To apply a different startup resolution, save it, shut down macOS and start it again.
+
+To change scaling while macOS is running, open **System Settings → Displays** in macOS. An option such as 3360 × 1890 may appear there even when WSM starts at 3840 × 2160.
 
 ## 2.9.15 · Changing resolution in app mode
 
@@ -43,7 +49,7 @@ Matching numbers are a clue. Only the manual test can confirm that the click rea
 
 ## Experimental engine requirements
 
-All three switches default to off. The original engine stays in place. The Lab05 resolution change test still needs physical validation.
+All three switches default to off. The original engine stays in place. The maintainer reported a successful display change at home with the first and third switches enabled. Testing the first switch alone is still pending.
 
 Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
 
