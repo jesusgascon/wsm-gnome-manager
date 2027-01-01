@@ -1,5 +1,9 @@
 # Finder window overlap and focus on GNOME Wayland
 
+**For a clean Linux checkout at `f809034`**, use the [standalone Finder overlap and focus patch and tests](standalone/README.md). Apply that patch on its own.
+
+## Earlier Lab03 and Lab04 evidence
+
 These are incremental diffs for review. Both depend on my experimental build of [WSM Linux f809034](https://github.com/kekurttel/WSM/tree/f809034e9d3e8ba63b997b84457502886d0101b6). Applying either file directly to a clean upstream checkout will miss prerequisites.
 
 | Change | Baseline → result (manager versions) | Scope |

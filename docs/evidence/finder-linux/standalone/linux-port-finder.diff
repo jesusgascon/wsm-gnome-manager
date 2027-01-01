@@ -1,0 +1,441 @@
+diff --git a/src/wsm-runtime/include/wsm/window_streamer.hpp b/src/wsm-runtime/include/wsm/window_streamer.hpp
+index 862f3a5..862912a 100644
+--- a/src/wsm-runtime/include/wsm/window_streamer.hpp
++++ b/src/wsm-runtime/include/wsm/window_streamer.hpp
+@@ -191,11 +191,24 @@ private:
+     std::atomic<bool> setup_unhandled_{false};
+     void vnc_loop();
+     void input_loop();
+-    void apply_window_list(const std::string& line);
++    // Track Finder selection by window ID.
++    // These fields are guarded by mu_ and are never written to disk.
++    struct FinderRequest {
++        uint32_t target = 0, pid = 0;
++        int64_t deadline = 0;
++        std::set<uint32_t> members, visited;
++    } finder_request_;
++    uint32_t finder_selected_ = 0, finder_front_ = 0;
++    int64_t finder_sample_ms_ = 0, finder_sent_ms_ = 0;
++    static bool finder_main(const GuestWin& g);
++    bool finder_guard(const GuestWin& g, bool select = false, bool pointer = false, int x = 0, int y = 0);
++    bool finder_ready() const; // mu_ held
++    void finder_sample(uint32_t pid);   // mu_ held, one step per confirmed change
++    void apply_window_list(const std::string& line, uint32_t front_pid = 0);
+     void sync_host_window(GuestWin& g);
+     void restack_host_windows();   // (mu_ held)
+     bool lookup(uint64_t host_id, GuestWin& out) const;
+-    bool focus_guest_window(const GuestWin& window, bool pointer_click = false, int x = 0, int y = 0);
++    bool focus_guest_window(const GuestWin& window, bool pointer_click = false, int x = 0, int y = 0, bool select = false);
+     void queue_events(const std::string& events_json, bool urgent = true);
+ public:
+     // Files dropped from File Explorer onto a Mac app's window open in that app. Files on a
+@@ -356,6 +369,7 @@ private:
+     std::mutex in_mu_;
+     std::condition_variable in_cv_;
+     std::deque<std::string> in_q_;
++    bool finder_wakeup_ = false;  // in_mu_, a hint to recheck, never an input event
+ 
+ #ifdef _WIN32
+     void* watch_proc_ = nullptr;  // HANDLE of the ssh process
+diff --git a/src/wsm-runtime/src/window_streamer.cpp b/src/wsm-runtime/src/window_streamer.cpp
+index a8a9dea..a7071a6 100644
+--- a/src/wsm-runtime/src/window_streamer.cpp
++++ b/src/wsm-runtime/src/window_streamer.cpp
+@@ -100,6 +100,16 @@ int64_t now_ms() {
+         std::chrono::steady_clock::now().time_since_epoch()).count();
+ }
+ 
++// Linux opt-in, fixed for the lifetime of the service.
++bool finder_overlap_enabled() {
++#ifdef __linux__
++    static const bool enabled = platform::env("WSM_LAB_OVERLAP") == "1";
++    return enabled;
++#else
++    return false;
++#endif
++}
++
+ // Runtime-side window reporter. Prints "S <w> <h>" once, then "W <list>" whenever the set of
+ // windows or their geometry changes ("K" as a keepalive otherwise). Entries are
+ // wid|pid|layer|x|y|w|h|owner|bundle, separated by ';'. Runs until the SSH session closes.
+@@ -178,12 +188,26 @@ while (true) {
+             Math.round(b.Width), Math.round(b.Height), o.replace(/[|;]/g, " "), bundle].join("|"));
+   }
+   if (setup !== lastSetup) { out("A " + (setup ? "1" : "0")); lastSetup = setup; }
++  // Report the foreground Finder process for this list only.
++  if (typeof wsmFinderFocus !== "undefined" && wsmFinderFocus) {
++    var fp = 0;
++    try {
++      var front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
++      if (front && !front.isNil() && ObjC.unwrap(front.bundleIdentifier) === "com.apple.finder")
++        fp = Number(front.processIdentifier);
++    } catch (e) {}
++    out("F " + (fp > 0 && isFinite(fp) ? fp : 0));
++  }
+   var s = r.join(";");
+   if (s != last || ++n % 80 == 0) { out("W " + s); last = s; } else out("K");
+   // CGWindowListCopyWindowInfo's arrays are never freed in JXA (~3.5 MB a minute, #219): hand over to
+   // a fresh reporter every 10 minutes. WSM starts the next one without dropping any window.
+   if (++iter >= 12000) { out("R"); break; }
+-  delay(0.05);
++  if (typeof wsmFinderFocus !== "undefined" && wsmFinderFocus) {
++    // Let AppKit process changes of the active application between samples.
++    try { $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.05)); }
++    catch (e) { delay(0.05); }
++  } else delay(0.05);
+ }
+ )JXA";
+ 
+@@ -1014,7 +1038,11 @@ std::string WindowStreamer::debug_json() const {
+     o << "[";
+     bool first = true;
+     for (auto& [wid, g] : wins_) {
+-        o << (first ? "" : ",") << "{\"wid\":" << wid << ",\"pid\":" << g.pid << ",\"layer\":" << g.layer << ",\"z\":" << g.z
++        o << (first ? "" : ",") << "{\"wid\":" << wid << ",\"pid\":" << g.pid << ",\"layer\":" << g.layer << ",\"z\":" << g.z;
++        if (finder_overlap_enabled() && finder_main(g))
++            o << ",\"finder_focus\":" << ((finder_selected_ == wid ? 1 : 0) |
++                 (finder_front_ == wid && now_ms() - finder_sample_ms_ <= 500 ? 2 : 0));
++        o
+           << ",\"x\":" << g.x << ",\"y\":" << g.y << ",\"w\":" << g.w << ",\"h\":" << g.h << ",\"missing\":" << g.missing << ",\"covered\":" << g.covered_rects
+           << ",\"menu\":" << (g.menubar_child ? 1 : 0) << ",\"trim\":" << g.trim_l << ",\"bundle\":\"" << g.bundle << "\",\"identity_sent\":" << (g.created ? "true" : "false") << "}";
+         first = false;
+@@ -1119,10 +1147,16 @@ void WindowStreamer::watch_loop() {
+ #else
+         const Child p = spawn_guest(reporter, watch_);
+         if (!p) { sleep_ms(running_.load() ? 2000 : 0); continue; }
+-        p->write(kWindowScript, std::strlen(kWindowScript));
++        if (finder_overlap_enabled()) {
++            const std::string script = std::string("var wsmFinderFocus = true;\n") + kWindowScript;
++            p->write(script.data(), script.size());
++        } else {
++            p->write(kWindowScript, std::strlen(kWindowScript));
++        }
+         p->close_stdin();
+ #endif
+ 
++        uint32_t front_pid = 0;
+         std::string acc, last_list;
+         bool handover = false;   // the reporter asked to be replaced ("R"): keep the windows
+         char buf[8192];
+@@ -1221,12 +1255,19 @@ void WindowStreamer::watch_loop() {
+                 } else if (line == "A 0") {
+                     setup_detection_known_.store(true);
+                     if (setup_active_.exchange(false) && !last_list.empty()) apply_window_list(last_list);
++                } else if (line.rfind("F ", 0) == 0) {
++                    front_pid = 0;
++                    if (line.size() > 2 && line.size() <= 11 &&
++                        line.find_first_not_of("0123456789", 2) == std::string::npos)
++                        front_pid = static_cast<uint32_t>(std::stoul(line.substr(2)));
+                 } else if (line.rfind("W", 0) == 0) {
+                     last_list = line.size() > 2 ? line.substr(2) : std::string();
+-                    if (!setup_active_ || setup_unhandled_) apply_window_list(last_list);
++                    if (!setup_active_ || setup_unhandled_) apply_window_list(last_list, front_pid);
++                    front_pid = 0;
+                 } else if (line == "K") {
+                     // Unchanged: apply it again so windows missing from it finish closing.
+-                    if (!setup_active_ || setup_unhandled_) apply_window_list(last_list);
++                    if (!setup_active_ || setup_unhandled_) apply_window_list(last_list, front_pid);
++                    front_pid = 0;
+                 }
+             }
+         }
+@@ -1363,7 +1404,7 @@ void WindowStreamer::post_setup_cleanup() {
+     std::ofstream(cfg + "compact-pending") << "after setup\n";
+ }
+ 
+-void WindowStreamer::apply_window_list(const std::string& list) {
++void WindowStreamer::apply_window_list(const std::string& list, uint32_t front_pid) {
+ #ifndef _WIN32
+     // Every window goes: no release of what is held will reach WSM any more.
+     if (list == kDisconnected) release_held_input(true);
+@@ -1401,6 +1442,10 @@ void WindowStreamer::apply_window_list(const std::string& list) {
+ 
+     std::vector<uint32_t> gone;
+     std::lock_guard<std::mutex> lk(mu_);
++    if (whole_desktop() || list == kDisconnected) {
++        finder_request_ = {};
++        finder_front_ = finder_selected_ = 0;
++    }
+     if (whole_desktop()) {
+         desktop_apps_.clear();
+         for (const auto& [wid, g] : seen)
+@@ -1545,6 +1590,7 @@ void WindowStreamer::apply_window_list(const std::string& list) {
+ #ifndef _WIN32
+     release_after_focus_gone();
+ #endif
++    if (!disconnected && finder_overlap_enabled()) finder_sample(front_pid);
+     if (!disconnected) restack_host_windows();
+     if (!disconnected) leave_native_fullscreen();
+ }
+@@ -1671,8 +1717,96 @@ bool WindowStreamer::lookup(uint64_t host_id, GuestWin& out) const {
+     return true;
+ }
+ 
+-bool WindowStreamer::focus_guest_window(const GuestWin& g, bool pointer_click, int x, int y) {
++// Use the existing observer and QMP input path. Never replay a
++// withheld click, never send a window-changing shortcut on hover or focus alone.
++bool WindowStreamer::finder_main(const GuestWin& w) {
++    return w.pid && w.bundle == "com.apple.finder" && w.layer == 0 &&
++           !w.menubar_child && !w.toolbar_popup && !w.popup_parent &&
++           !w.popup_stays && !w.lights_unchecked;
++}
++
++bool WindowStreamer::finder_guard(const GuestWin& g, bool select, bool pointer, int x, int y) {
++    if (!finder_overlap_enabled() || !finder_main(g) || whole_desktop()) return false;
++    std::lock_guard<std::mutex> lk(mu_);
++    auto it = wins_.find(g.wid);
++    if (it == wins_.end() || it->second.pid != g.pid || it->second.missing) return true;
++    const auto& target = it->second;
++    if (select) finder_selected_ = target.wid;
++    const auto now = now_ms();
++    auto& req = finder_request_;
++    if (req.target && now > req.deadline) req = {};
++    if (req.target) {
++        if (select && req.target != target.wid) req = {};
++        return true;
++    }
++    bool behind = false, covered = false;
++    std::set<uint32_t> ids;
++    for (const auto& [id, w] : wins_) {
++        if (w.pid != target.pid || !finder_main(w) || w.missing) continue;
++        ids.insert(id);
++        if (w.z <= target.z) continue;
++        behind = true;
++        if (x >= w.x && y >= w.y && x < w.x + w.w && y < w.y + w.h) covered = true;
++    }
++    if (ids.size() < 2) return false;
++    if (now - finder_sample_ms_ > 500) return true;
++    if (!pointer) return finder_front_ != target.wid;
++    if (!behind) return false;
++    // A genuinely exposed point can be clicked normally. The standard
++    // title-bar helper must not raise by PID for a point behind a sibling.
++    if (!covered) return false;
++    if (select && finder_front_ && ids.count(finder_front_) && ids.size() <= 8 &&
++        now - finder_sent_ms_ >= 250 && !resize_window_ && !place_busy_) {
++        req = {target.wid, target.pid, now + 1600, std::move(ids), {}};
++    }
++    return true;
++}
++
++void WindowStreamer::finder_sample(uint32_t pid) {
++    const auto now = now_ms();
++    finder_sample_ms_ = now;
++    if (!wins_.count(finder_selected_)) finder_selected_ = 0;
++    const GuestWin* top = nullptr;
++    bool popup = false;
++    std::set<uint32_t> ids;
++    for (const auto& [id, w] : wins_) {
++        if (id == kMenuBarWid || w.missing) continue;
++        if (!top || w.z > top->z) top = &w;
++        if (w.pid == pid && finder_main(w)) ids.insert(id);
++        else if (w.pid == pid || w.menubar_child) popup = true;
++    }
++    finder_front_ = top && !popup && top->pid == pid && finder_main(*top) ? top->wid : 0;
++    auto& req = finder_request_;
++    if (!req.target) return;
++    if (now > req.deadline || !running_.load() || !watching_.load() || whole_desktop() ||
++        !finder_front_ || pid != req.pid || ids != req.members || resize_window_ || place_busy_ ||
++        focused_host_id_.load() != (kIdBase | req.target) || finder_front_ == req.target) {
++        req = {};
++        return;
++    }
++    if (!finder_ready()) return;
++    // Do not put an unconditional shortcut behind a slow QMP command.
++    std::lock_guard<std::mutex> input(in_mu_);
++    finder_wakeup_ = true;
++    in_cv_.notify_one();
++}
++
++bool WindowStreamer::finder_ready() const {
++    const auto now = now_ms();
++    const auto& req = finder_request_;
++    // Recheck the latest observation on the sending thread. A repeated list
++    // is not an acknowledgement and must never cause another shortcut.
++    return req.target && running_.load() && watching_.load() && !whole_desktop() &&
++           !resize_window_ && !place_busy_ && now <= req.deadline &&
++           now - finder_sample_ms_ <= 200 && now - stack_changed_ms_.load() >= 75 &&
++           focused_host_id_.load() == (kIdBase | req.target) && finder_front_ &&
++           finder_front_ != req.target && !req.visited.count(finder_front_) &&
++           now - finder_sent_ms_ >= 160;
++}
++
++bool WindowStreamer::focus_guest_window(const GuestWin& g, bool pointer_click, int x, int y, bool select) {
+     if (!app_layer(g.layer) || g.wid == kDesktopWid) return true;
++    if (finder_guard(g, select, pointer_click, x, y)) return false;
+     std::vector<FocusBounds> windows; int sw = 0, sh = 0;
+     {
+         std::lock_guard<std::mutex> lock(mu_);
+@@ -1682,7 +1816,8 @@ bool WindowStreamer::focus_guest_window(const GuestWin& g, bool pointer_click, i
+     if (pointer_click && !guest_point_covered(x, y, g.z, windows)) return true;
+     if (!pointer_click && std::none_of(windows.begin(), windows.end(), [&](const auto& w){return w.z > g.z;})) return true;
+     const auto now = now_ms();
+-    if (last_raise_pid_.load() == g.pid && now - last_raise_ms_.load() < 300) return true;
++    if (last_raise_pid_.load() == g.pid && now - last_raise_ms_.load() < 300)
++        return !(finder_overlap_enabled() && finder_main(g));
+     if (auto point = visible_title_point({g.x,g.y,g.w,g.h,g.z}, windows, sw, sh)) {
+         // This activates the real guest window in HID order before the actual
+         // click, rather than waiting behind a potentially slow SSH/open call.
+@@ -1871,6 +2006,7 @@ void WindowStreamer::vnc_loop() {
+ 
+ void WindowStreamer::capture_loop() {
+     raise_thread_priority();
++    const bool finder_overlap = finder_overlap_enabled();
+     std::vector<uint8_t> shot, crop;                 // shot: screendump pixels (RGB)
+     uint64_t shot_seq = 0;                           // the dump_loop frame in `shot`
+     std::map<uint32_t, std::vector<uint8_t>> prev;   // last presented pixels per window
+@@ -2054,7 +2190,11 @@ void WindowStreamer::capture_loop() {
+                 // around them, e.g. Safari's address bar above its Favorites dropdown.
+                 // Except menus opened from WSM's menu bar: on Windows they hang from the bar, so
+                 // their pixels inside the app's window would show as a second copy of the menu.
+-                if (w2.pid == g.pid && !w2.menubar_child) {
++                // Two Finder document windows can be moved apart on the host while
++                // still overlapping in macOS. Mask the upper one (including its shadow)
++                // in the lower crop, like any other independent host window.
++                const bool independent = finder_overlap && finder_main(g) && finder_main(w2);
++                if (w2.pid == g.pid && !w2.menubar_child && !independent) {
+                     int ox0 = static_cast<int>(w2.x * sx) - px, oy0 = static_cast<int>(w2.y * sy) - py;
+                     int ox1 = static_cast<int>((w2.x + w2.w) * sx) - px, oy1 = static_cast<int>((w2.y + w2.h) * sy) - py;
+                     ox0 = std::max(ox0, 0); oy0 = std::max(oy0, 0); ox1 = std::min(ox1, pw); oy1 = std::min(oy1, ph);
+@@ -2470,12 +2610,43 @@ void WindowStreamer::input_loop() {
+ #endif
+     while (running_.load()) {
+         std::deque<std::string> batch;
++        [[maybe_unused]] bool check_finder = false;
++        uint32_t cycle_from = 0;
+         {
+             std::unique_lock<std::mutex> lk(in_mu_);
+-            in_cv_.wait_for(lk, std::chrono::milliseconds(200), [&] { return !in_q_.empty() || !running_.load(); });
++            in_cv_.wait_for(lk, std::chrono::milliseconds(200), [&] { return finder_wakeup_ || !in_q_.empty() || !running_.load(); });
+             batch.swap(in_q_);
++            check_finder = finder_wakeup_;
++            finder_wakeup_ = false;
+         }
++#ifndef _WIN32
++        if (batch.empty() && check_finder && held_keys.empty() && !button_held) {
++            std::lock_guard<std::mutex> lock(mu_);
++            if (!finder_ready()) continue;
++            std::lock_guard<std::mutex> held(held_mu_);
++            if (!held_keys_.empty() || !host_keys_.empty() || held_buttons_ || (host_buttons_ & ~1u)) {
++                finder_request_ = {};
++                continue;
++            }
++            if (host_buttons_) continue;  // Wait for the suppressed left button to go up.
++            cycle_from = finder_front_;
++            finder_request_.visited.insert(cycle_from);
++            finder_sent_ms_ = now_ms();
++            last_raise_ms_.store(finder_sent_ms_);
++            last_raise_pid_.store(0);
++            last_activity_ms_ = finder_sent_ms_;
++            last_input_ms_ = finder_sent_ms_;
++            last_press_ms_ = finder_sent_ms_;
++            // One contiguous pair per key, no modifier held across observations.
++            batch = {
++                R"(E{"type":"key","data":{"down":true,"key":{"type":"qcode","data":"meta_l"}}})",
++                R"(E{"type":"key","data":{"down":true,"key":{"type":"qcode","data":"grave_accent"}}})",
++                R"(E{"type":"key","data":{"down":false,"key":{"type":"qcode","data":"grave_accent"}}})",
++                R"(E{"type":"key","data":{"down":false,"key":{"type":"qcode","data":"meta_l"}}})"};
++        }
++#endif
+         if (batch.empty()) continue;
++        bool cycle_ok = true;
+         for (const auto& events : synchronized_input_batches(batch)) {
+             const auto delay = cadence.wait_ms(events, now_ms());
+             if (delay > 0) {
+@@ -2497,8 +2668,22 @@ void WindowStreamer::input_loop() {
+             // dropped: it used to be (break), together with the key releases queued in it, so
+             // letters went missing and keys stayed down in macOS ("the keyboard is stuck").
+             const std::string cmd = "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[" + events + "]}}";
+-            bool delivered = qmp.execute(cmd, resp, 3000);
+-            for (int retry = 0; !delivered && retry < 2 && running_.load(); ++retry) {
++            const bool cycle_down = cycle_from && events.find("\"down\":true") != std::string::npos;
++            if (cycle_down) {
++                std::lock_guard<std::mutex> lock(mu_);
++                const auto& req = finder_request_;
++                const auto now = now_ms();
++                if (!cycle_ok || !req.target || now > req.deadline || now - finder_sample_ms_ > 200 ||
++                    !running_.load() || !watching_.load() || whole_desktop() || finder_front_ != cycle_from ||
++                    focused_host_id_.load() != (kIdBase | req.target)) {
++                    cycle_ok = false;
++                    held_keys.erase(key);
++                    continue;
++                }
++            } else if (cycle_from && !held_keys.count(key)) continue;
++            bool delivered = qmp.execute(cmd, resp, cycle_down ? 250 : 3000);
++            if (cycle_down && !delivered) cycle_ok = false;
++            for (int retry = 0; !cycle_down && !delivered && retry < 2 && running_.load(); ++retry) {
+                 sleep_ms(50);
+                 delivered = qmp.execute(cmd, resp, 3000);
+             }
+@@ -2567,7 +2752,7 @@ bool WindowStreamer::on_mouse_button(const proto::InputMouseButtonEvent& ev) {
+         if (menubar_x1_ > menubar_x0_) gx = std::min(gx, menubar_x1_);
+     }
+     if (ev.pressed) suppressed_buttons_.fetch_and(~bit);   // of a press whose release never came
+-    if (ev.pressed && !focus_guest_window(g, true, gx, g.y + ev.y)) {
++    if (ev.pressed && !focus_guest_window(g, true, gx, g.y + ev.y, ev.button == 0 && !ev.modifiers)) {
+         suppressed_buttons_.fetch_or(bit); return true;
+     }
+     if (ev.pressed && ev.button == 0 && app_layer(g.layer) && ev.x >= 0 && ev.x < 90 && ev.y >= 0 && ev.y < 44) {
+@@ -2670,6 +2855,13 @@ void WindowStreamer::on_focus_lost() {
+     // this): hide the hover bar immediately and dismiss any open macOS dropdown menu so it
+     // does not stay floating topmost over other Windows apps.
+     focused_host_id_.store(0);
++#ifndef _WIN32
++    if (finder_overlap_enabled()) {
++        pending_focus_.store(0);
++        std::lock_guard<std::mutex> lk(mu_);
++        finder_request_ = {};
++    }
++#endif
+     bool has_menu = false;
+     {
+         std::lock_guard<std::mutex> lk(mu_);
+@@ -2687,6 +2879,18 @@ bool WindowStreamer::on_key(const proto::InputKeyEvent& ev) {
+     if ((ev.window_id & kIdBase) == 0) return false;
+ #ifndef _WIN32
+     note_host_key(ev);
++    if (finder_overlap_enabled()) {
++        GuestWin dest;
++        const bool present = lookup(ev.window_id, dest);
++        if (!present && ev.pressed && !is_desktop(ev.window_id)) return true;
++        if (present && finder_main(dest)) {
++            if (ev.pressed && (ev.repeat || finder_guard(dest))) return true;
++            if (!ev.pressed) {
++                std::lock_guard<std::mutex> held(held_mu_);
++                if (!held_keys_.count(vk_to_qcode(ev.vk_code))) return true;
++            }
++        }
++    }
+     if (ev.pressed) run_pending_focus();   // the app must be in front before it gets the key
+ #endif
+     std::string q = vk_to_qcode(ev.vk_code);
+@@ -3021,6 +3225,7 @@ void WindowStreamer::on_resize_drag(uint64_t window_id, int phase, int side, int
+     // border.
+     GuestWin g;
+     if (is_desktop(window_id) || !lookup(window_id, g) || !app_layer(g.layer) || g.w <= 2 || g.h <= 2) return;
++    if (phase == 0 && finder_guard(g)) return;
+     std::pair<int, int> off{0, 0};
+     {
+         std::lock_guard<std::mutex> lk(mu_);
+@@ -3086,6 +3291,11 @@ bool WindowStreamer::on_window_action(const proto::WindowActionEvent& ev) {
+     if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Focus)) {
+         release_held_input(false);
+         if (app_layer(g.layer)) { focused_host_id_.store(ev.window_id); host_focus_ms_.store(now_ms()); }
++        if (finder_overlap_enabled()) {
++            std::lock_guard<std::mutex> lk(mu_);
++            if (finder_request_.target != g.wid) finder_request_ = {};
++            if (finder_main(g)) finder_selected_ = g.wid;
++        }
+     }
+     if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Focus) && app_layer(g.layer) && !g.bundle.empty()) {
+         // A real pointer press can focus naturally; injecting another click first
+@@ -3109,6 +3319,10 @@ bool WindowStreamer::on_window_action(const proto::WindowActionEvent& ev) {
+         }
+         return true;
+     }
++    if ((ev.action == static_cast<uint32_t>(proto::WindowActionKind::Close) ||
++         ev.action == static_cast<uint32_t>(proto::WindowActionKind::Maximize) ||
++         ev.action == static_cast<uint32_t>(proto::WindowActionKind::Restore) ||
++         ev.action == static_cast<uint32_t>(proto::WindowActionKind::Resize)) && finder_guard(g)) return true;
+     if (ev.action == static_cast<uint32_t>(proto::WindowActionKind::Maximize) ||
+         ev.action == static_cast<uint32_t>(proto::WindowActionKind::Restore)) {
+         // WSM's fullscreen (green button, F11) started or ended.

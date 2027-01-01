@@ -1,0 +1,48 @@
+Original Linux port (flag ignored)
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Reporter passed, Finder samples: 0
+Standalone (unset)
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Reporter passed, Finder samples: 0
+Standalone (0)
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Reporter passed, Finder samples: 0
+Standalone (10)
+open: under=224 over=224 edge=79 ok=1
+navigate: under=191 over=191 edge=79 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=148 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=0 failures=0
+Reporter passed, Finder samples: 0
+Standalone (1)
+open: under=155 over=224 edge=155 ok=1
+navigate: under=155 over=191 edge=155 ok=1
+toolbar-popup: under=121 over=121 edge=155 ok=1
+layer8: under=176 over=176 edge=79 ok=1
+foreign: under=155 over=220 edge=155 ok=1
+promoted: under=155 over=148 edge=155 ok=1
+Finder focus and QMP trace: mask=1 failures=0
+Reporter passed, Finder samples: 12000
+src/wsm-runtime/src/window_streamer.cpp: OK
+src/wsm-runtime/include/wsm/window_streamer.hpp: OK
+Original streamer sources restored byte for byte.
