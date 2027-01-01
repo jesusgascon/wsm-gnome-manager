@@ -1,6 +1,8 @@
 # Live display changes in WSM for Linux, app mode
 
-## What I observed
+**For a clean Linux checkout at `f809034`**, use the [standalone display geometry patch and tests](standalone/README.md). Apply that patch on its own.
+
+## What I observed with Lab04 and Lab05
 
 With Finder and System Settings open in app mode on Ubuntu GNOME Wayland, switching the macOS Displays setting from 3360 × 1890 to 3840 × 2160 cropped both windows. The host could still move them. Switching back restored the image. I saw this on Lab04. On the same computer, I could make the change with Lab05, Geometry and Finder enabled, and RFB repaint off (101).
 

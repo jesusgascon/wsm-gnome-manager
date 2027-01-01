@@ -1,0 +1,30 @@
+Original, WSM_LAB_GEOMETRY=1
+frozen OK, size reports: S 3360 1890 31
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3840x2160: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Standalone, WSM_LAB_GEOMETRY=unset
+frozen OK, size reports: S 3360 1890 31
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3840x2160: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Standalone, WSM_LAB_GEOMETRY=0
+frozen OK, size reports: S 3360 1890 31
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3840x2160: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Standalone, WSM_LAB_GEOMETRY=10
+frozen OK, size reports: S 3360 1890 31
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3840x2160: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Standalone, WSM_LAB_GEOMETRY=1
+frozen OK, size reports: S 3360 1890 31 / S 3840 2160 0 / S 3360 1890 31
+fallback OK, size reports: S 3360 1890 31 / S 3840 2160 31 / S 3360 1890 31
+interrupted OK, size reports: S 3360 1890 31 / S 3840 2160 0 / S 3360 1890 31
+no-visible OK, size reports: S 3360 1890 0 / S 3840 2160 0 / S 3360 1890 0
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+3840x2160: crop 672x420 at 896,504, abs 15773,16254, failures=0
+invalid reports ignored: crop 672x420 at 896,504, abs 15773,16254, failures=0
+3360x1890: crop 768x480 at 1024,576, abs 18027,18577, failures=0
+Both original streamer files restored byte for byte.
