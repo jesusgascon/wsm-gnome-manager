@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.17 · macOS wallpaper and remembered fixes
+
+Prepare Lab06 once under **Experiments**. **Keep the macOS wallpaper** prevents the window reporter from resetting the background in any mode. Choose a wallpaper in macOS after activation if WSM has already replaced it.
+
+**Remember selected fixes** optionally preselects the four switches for this WSM profile. You still need to enable the fixes each time the service stops. Lab05 remains available for rollback with 2.9.16.
+
 ## 2.9.16 · Startup resolution
 
 Sort the 12 presets and any profile-specific sizes by width and height. Show names alongside dimensions while keeping the WSM value and 1080p shortcut intact. Lab05 retains its three independent switches and reuses the 2.9.15 build.

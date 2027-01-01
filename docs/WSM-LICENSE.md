@@ -22,9 +22,9 @@ modified version of WSM 0.2.9: a Linux host was added in 2026 by kekurttel,
 with changes across src/, tests/, packaging/, scripts/ and the documentation.
 The repository's history lists every modified file.
 
-Lab05 changes to the Linux port for this test only
+Lab06 changes to the Linux port for this test only
 src/wsm-runtime/include/wsm/window_streamer.hpp — Display measurements, Finder focus tracking and input state.
-src/wsm-runtime/src/window_streamer.cpp — optional live display geometry, crop invalidation, RFB, Finder overlap and focus experiments.
+src/wsm-runtime/src/window_streamer.cpp — optional live display geometry, crop invalidation, RFB, Finder overlap and focus experiments, and an option to skip wallpaper changes.
 src/wsm-runtime/src/wsmd.cpp — disable auto-start and builder resume on service startup.
 
                                  Apache License

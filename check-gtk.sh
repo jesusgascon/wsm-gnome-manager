@@ -1,5 +1,12 @@
 #!/bin/bash
 set -eu
+# CI and standalone runs cover both translations, each with a fresh profile.
+if [[ ${LANGUAGE:-} != es && ${LANGUAGE:-} != en ]]; then
+    for locale in es en; do
+        LANGUAGE="$locale" bash "$0"
+    done
+    exit 0
+fi
 HOME=$(mktemp -d)
 export HOME XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" GTK_A11Y=none
 mkdir -p "$XDG_DATA_HOME/applications"

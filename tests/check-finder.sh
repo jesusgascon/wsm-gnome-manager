@@ -58,9 +58,10 @@ g++ -std=c++20 -O1 -ffunction-sections -fdata-sections -pthread -I. \
     src/wsm-core/src/{event_log,qmp_unix}.cpp src/wsm-platform/linux/{system,dirs,process}.cpp \
     "$suite/finder_overlap.cpp" -Wl,--gc-sections -o "$tmp/lab"
 
-for flags in 000 001 010 011 100 101 110 111; do
-    echo "Geometry / RFB / overlap: $flags"
+for flags in {0,1}{0,1}{0,1}{0,1}; do
+    echo "Geometry / RFB / overlap / wallpaper: $flags"
     env -i HOME="$tmp" TMPDIR="$tmp" PATH=/usr/bin:/bin \
         WSM_LAB_GEOMETRY="${flags:0:1}" WSM_LAB_RFB="${flags:1:1}" WSM_LAB_OVERLAP="${flags:2:1}" \
+        WSM_LAB_WALLPAPER="${flags:3:1}" \
         timeout 55 "$tmp/lab"
 done

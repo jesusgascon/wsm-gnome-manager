@@ -68,7 +68,7 @@ Contratos consultados en WSM Linux-port, revisión `f809034`, sin cambiar upstre
 Canal fijo https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/update.json. El actualizador descarga ZIP por SHA de código, comprueba los ficheros permitidos y hashes, tests y smoke GTK, después cambia el lanzador atómicamente. No usa sudo, no actualiza WSM/macOS, conserva versiones compatibles, no cambia con ~/Mac activo o launcher modificado. Checksums y código comparten origen de confianza: no equivalen a firma independiente. Comprobación automática solo mientras gestor abierto y con frecuencia elegida; aviso no instala.
 
 ## Upstream: fondo de escritorio
-Hallazgo de análisis: https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp crea y aplica ~/Library/Application Support/WSM/backdrop.png por NSWorkspace para facilitar el recorte de ventanas. El reporter puede reaplicarlo aun en escritorio. La estrategia duradera necesita aplicar solo en modo apps, conservar/restaurar fondo y respetar varios espacios/pantallas. No está corregido en 2.9.0.
+El [observador de WSM Linux f809034](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/src/wsm-runtime/src/window_streamer.cpp#L113-L129) crea y asigna `~/Library/Application Support/WSM/backdrop.png` al iniciarse incluso en escritorio. [WSM 0.3.0 para Windows](https://github.com/mxhm11cr/WSM/releases/tag/v0.3.0) incorporó el [PR #321 de bbisgoren](https://github.com/mxhm11cr/WSM/pull/321). Usa el fondo oscuro en modo apps y puede volver al fondo predeterminado de Apple al regresar al escritorio. El port de Linux de referencia sigue basado en 0.2.9.
 
 ## Lab04 · Foco de Finder en modo apps
 
@@ -91,3 +91,9 @@ En `GET /api/stream/latency` se añaden campos numéricos opcionales. `lab_sw`, 
 ## 2.9.16 · Selector de resolución
 
 `escritorio.resolution_choices` combina los modos predefinidos con los valores guardado y confirmado del perfil actual. Ordena el ancho y el alto como números y elimina duplicados. `gestor.py` conserva la lista de valores WSM y usa `resolution_label` solo para el modelo GTK. Para seleccionar un modo se busca su valor en la lista. El nombre comercial y la posición visual pueden cambiar sin alterar el valor que recibe la API.
+
+## 2.9.17 · Lab06
+
+El cuarto interruptor (`WSM_LAB_WALLPAPER`) omite todo el bloque que crea y asigna el fondo cada vez que se inicia el observador. Se aplica también en modo apps para conservar la elección al volver al escritorio. Así evitamos depender de la marca de modo, que puede actualizarse después del inicio del observador, o guardar la ruta y restaurar una imagen obsoleta. El observador sigue midiendo la pantalla y el foco. La prueba física debe cubrir los menús que usan el contraste y los bordes de las ventanas.
+
+La selección de cuatro interruptores solo se recuerda si el usuario lo pide, por perfil de WSM. La preselección y el motor en ejecución son estados distintos. Volver a activar las correcciones requiere confirmación y verificación de la copia. Cada compilación mantiene su propio historial.

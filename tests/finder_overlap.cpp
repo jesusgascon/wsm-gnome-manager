@@ -132,6 +132,13 @@ int main() {
     s.set_vnc_port(vnc.port());
     s.start();
     CHECK(until([&]{return s.watching() && s.vnc_live() && pixel(window(A),220,220)==155;}));
+    // Verify the exact reporter sent to the fake guest, independently of the
+    // Node tests that supply the JS option directly. No live SSH connection.
+    const auto reporter = read_file(g_dir / "reporter.js");
+    const auto body = reporter.find("ObjC.import('CoreGraphics')");
+    CHECK(body != std::string::npos);
+    CHECK((reporter.find("var wsmKeepWallpaper = true;") < body) ==
+          (platform::env("WSM_LAB_WALLPAPER") == "1"));
     reset();
     reset();
     list(base+";"+upper);
