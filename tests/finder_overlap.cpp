@@ -3,6 +3,12 @@
 // Copyright 2026 mxhm11cr and WSM contributors. See upstream LICENSE and NOTICE.
 // Adapted for synthetic Finder overlap with a recording compositor and fake SSH/VNC.
 // No VM, QMP or host desktop required.
+#include "wsm/platform/socket.hpp"
+#include <atomic>
+#include <cstdint>
+static std::atomic<bool> large_screen{false};
+static std::atomic<int> resize_request{-1};
+static bool serve_large_frame(wsm::platform::Socket, const uint8_t*);
 #define main unused_suite
 #include "tests/wsm_linux_streamer_tests.cpp"
 #undef main
@@ -16,6 +22,31 @@ std::string guest_path(const std::filesystem::path&, const Shares&) { return {};
 #include "wsm/qmp_unix.hpp"
 static FakeQmp in;
 static std::atomic<bool> stall{false}, blocked{false};
+
+// FakeVnc calls this on its server thread. Send exactly one DesktopSize, then
+// one coordinate-coded image. Logical changes after that have no new RFB data.
+static bool serve_large_frame(platform::Socket socket, const uint8_t* request) {
+    constexpr int width = 2560, height = 1440;
+    static bool announced = false;
+    if (resize_request.load() >= 0) return true;
+    std::vector<uint8_t> msg{0,0,0,1, 0,0,0,0, width >> 8,width & 255,height >> 8,height & 255};
+    if (!announced) {
+        announced = true;
+        msg.insert(msg.end(), {0xff,0xff,0xff,0x21});  // -223
+        return platform::send_all(socket, msg.data(), msg.size());
+    }
+    // FakeVnc already consumed the message type. Check origin, size and
+    // incremental bit of the very next FramebufferUpdateRequest.
+    const bool region = std::memcmp(request + 1, msg.data() + 4, 8) == 0;
+    msg.resize(16 + width * height * 4);  // Raw, BGRA
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            place_colour(x, y, msg.data() + 16 + (y * width + x) * 4);
+    if (!platform::send_all(socket, msg.data(), msg.size())) return false;
+    resize_request = region ? request[0] : 2;
+    return true;
+}
+
 bool wsm::core::QmpSession::execute(const std::string& cmd, std::string& response, uint32_t) {
     if (cmd.find("input-send-event") == std::string::npos) return false;
     if (stall.load()) {
@@ -79,8 +110,19 @@ int main() {
     auto reset = [&] {
         list(base);
         paint(0);
-        CHECK(until([&]{return !shown(B) && pixel(window(A),220,220) == 155;}));
-        platform::sleep_ms(450);
+        CHECK(until([&]{
+            const auto a = window(A);
+            return !shown(B) && pixel(a,220,220) == 155 && pixel(a,135,220) == 155;
+        }));
+        // A static VNC fixture may send no more pixels between two scenarios.
+        // Confirm two fresh paints on the settled stack so the clean backing
+        // image is promoted before the next test covers its shadow region.
+        platform::sleep_ms(400);
+        for (int mark : {152, 155}) {
+            screen.fill(100,300,4,4,mark);
+            CHECK(until([&]{return pixel(window(A),60,258) == mark;}));
+            if (mark == 152) platform::sleep_ms(200);
+        }
     };
     paint(0);
     list(base);
@@ -230,7 +272,55 @@ int main() {
         CHECK(quiet(in,350));
     }
     std::printf("Finder focus and QMP trace: mask=%d failures=%d\n", int(mask), int(g_failed));
+    reset();
+    const int clients = vnc.clients.load();
+    large_screen = true;
+    CHECK(until([] { return resize_request.load() >= 0; }));
+    CHECK(resize_request.load() == (platform::env("WSM_LAB_RFB") == "1" ? 0 : 1));
+    std::printf("DesktopSize 2560x1440: incremental=%d\n", resize_request.load());
+    if (platform::env("WSM_LAB_GEOMETRY") == "1") {
+        // Same window, static pixels, same VNC connection. Only the logical
+        // screen changes. Exercise the real reporter parser, crop and QMP path.
+        int changes = 0;
+        auto check_scale = [&](int sw, int sh, int x, int y, int w, int h) {
+            write_file(g_dir/"say", "S " + std::to_string(sw) + " " + std::to_string(sh) + " 31 1");
+            CHECK(until([] { return !fs::exists(g_dir/"say"); }));
+            list("10|100|0|1344|756|1008|630|Finder|com.apple.finder");
+            CHECK(until([&] {
+                const auto a = window(A);
+                if (a.w != w || a.h != h) return false;
+                auto matches = [&](int col, int row) {
+                    uint8_t want[3];
+                    place_colour(x + col, y + row, want);
+                    return std::memcmp(a.px.data() + (row * w + col) * 4, want, 3) == 0;
+                };
+                return matches(w/2, 0) && matches(w/2, h/2) && matches(w-1, h/2) && matches(w/2, h-1);
+            }));
+            const auto stats = s.latency_json();
+            CHECK(stats.find("\"lab_sw\":" + std::to_string(sw) + ",\"lab_sh\":" + std::to_string(sh) + ",") != std::string::npos);
+            ++changes;
+            CHECK(stats.find("\"lab_source\":1,\"lab_changes\":" + std::to_string(changes) + ",") != std::string::npos);
+            CHECK(stats.find("\"lab_fw\":2560,\"lab_fh\":1440,\"lab_resizes\":1}") != std::string::npos);
+            settle(in);
+            focus(s,A);
+            click(A,504,315);
+            const auto abs = "abs " + std::to_string(1848L * 32767 / (sw - 1)) + "," +
+                             std::to_string(1071L * 32767 / (sh - 1));
+            CHECK(expect(in,abs+" left+ "+abs+" left-"));
+            std::printf("Logical %dx%d: crop %dx%d at %d,%d, %s, failures=%d\n",
+                        sw, sh, w, h, x, y, abs.c_str(), g_failed);
+        };
+        check_scale(3360,1890,1024,576,768,480);
+        write_file(g_dir/"say", "S 1 1 31 1");
+        CHECK(until([] { return !fs::exists(g_dir/"say"); }));
+        platform::sleep_ms(150);
+        CHECK(s.latency_json().find("\"lab_sw\":3360,\"lab_sh\":1890,") != std::string::npos);
+        check_scale(3840,2160,896,504,672,420);
+        check_scale(3360,1890,1024,576,768,480);
+    }
+    CHECK(s.vnc_live() && vnc.clients.load() == clients);
     s.stop();
+    CHECK(s.latency_json().find("lab_") == std::string::npos);
     fs::remove_all(g_dir);
     return g_failed ? 1 : 0;
 }

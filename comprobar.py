@@ -932,7 +932,7 @@ assert w.lab_choices.get_visible() and not any(sw.get_sensitive() for sw in swit
 w.lab_info=dict(engine='off',guest='off',compatible=True,built=False,backup=None,problem='')
 w.paint_lab()
 assert w.lab_go.get_label()==tr('Preparar motor') and not w.lab_back.get_visible()
-assert 'Lab04' in w.lab_details.get_subtitle() and 'Lab04' in w.lab_next.get_text()
+assert 'Lab05' in w.lab_details.get_subtitle() and 'Lab05' in w.lab_next.get_text()
 w.lab_info.update(built=True,backup=False)
 w.paint_lab()
 assert w.lab_go.get_label()==tr('Ir a Copias') and not any(sw.get_sensitive() for sw in switches)
@@ -947,27 +947,32 @@ assert w.lab_bits()=='101'
 with patch.object(w,'confirm') as ask,patch.object(w,'task') as run:
  w.lab_click()
  ask.assert_called_once()
- assert 'Lab04' in ask.call_args.args[1] and 'macOS' in ask.call_args.args[1]
+ assert 'Lab05' in ask.call_args.args[1] and 'macOS' in ask.call_args.args[1]
  w.lab_switches[2].set_active(False)
  w.lab_click()
- assert ask.call_count==2 and 'Lab04' not in ask.call_args.args[1]
+ assert ask.call_count==2 and 'Lab05' in ask.call_args.args[1] and 'macOS' not in ask.call_args.args[1]
+ assert w.lab_remove.get_visible()
+ w.lab_do('trash')
+ assert all(build in ask.call_args.args[1] for build in ('Lab02','Lab03','Lab04','Lab05'))
  run.assert_not_called()
 w.lab_info.update(engine='10')
 w.paint_lab()
 assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='100'
 assert 'Lab02' in w.lab_details.get_subtitle()
-w.lab_info.update(engine='Lab03:101')
-w.paint_lab()
-assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='101'
-assert 'Lab03' in w.lab_summary.get_text() and 'Lab03' in w.lab_details.get_subtitle()
-w.lab_info.update(guest='ready')
-w.paint_lab()
-assert w.lab_go.get_label()==tr('Ir a Resumen') and not w.lab_back.get_visible()
-assert not any(item.get_visible() for item in w.lab_save)
-assert not any(sw.get_sensitive() for sw in switches)
+for build in ('Lab03','Lab04'):
+ w.lab_info.update(engine=build+':101',guest='off')
+ w.paint_lab()
+ assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='101'
+ assert build in w.lab_summary.get_text() and build in w.lab_details.get_subtitle()
+ assert 'Lab05' in w.lab_results.get_title() and not w.lab_remove.get_visible()
+ w.lab_info.update(guest='ready')
+ w.paint_lab()
+ assert w.lab_go.get_label()==tr('Ir a Resumen') and not w.lab_back.get_visible()
+ assert not any(item.get_visible() for item in w.lab_save)
+ assert not any(sw.get_sensitive() for sw in switches)
 w.lab_info.update(engine='011',guest='off')
 w.paint_lab()
-assert 'Lab04' in w.lab_details.get_subtitle()
+assert 'Lab05' in w.lab_details.get_subtitle() and 'Lab05' in w.lab_summary.get_text()
 assert w.lab_summary.get_visible() and 'RFB' in w.lab_summary.get_text()
 assert w.lab_back.get_visible() and w.lab_choices.get_visible()
 assert w.lab_bits()=='011' and not any(sw.get_sensitive() for sw in switches)

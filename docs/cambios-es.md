@@ -2,6 +2,12 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.15 · Cambio de resolución en modo apps
+
+Lab05 actualiza **Ventanas negras o recortadas**. Consulta el tamaño lógico de la pantalla en Core Graphics, con AppKit como alternativa, y descarta los recortes guardados si cambian las dimensiones lógicas o las de la imagen. **Comprobar ventanas** muestra las medidas y su origen cuando están disponibles.
+
+El repintado RFB y el foco de Finder conservan sus propios interruptores. Queda pendiente probar en un equipo real el cambio a 4K desde Pantallas de macOS con las aplicaciones abiertas.
+
 ## 2.9.14 · Foco de Finder en modo apps
 
 Lab04 amplía la opción **Ventanas duplicadas de Finder**. Al pulsar una zona tapada puede intentar cambiar de ventana en macOS con Comando + acento grave. El motor descarta el clic interceptado. El resultado depende de la distribución del teclado y de los atajos personalizados. Usa carpetas vacías para probarlo.

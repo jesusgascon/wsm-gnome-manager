@@ -6,29 +6,44 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.14 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
+**Version 2.9.15 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
-## 2.9.14 · Restoring Finder window focus
+## 2.9.15 · Changing resolution in app mode
+
+If Finder or Settings appear cropped after a resolution change inside macOS, try **Experiments → Black or cropped windows**. Lab05 uses this first switch to measure the screen again and recalculate which part of the image belongs to each window. This test uses your real VM.
+
+1. Save your work, disconnect `~/Mac` and shut down macOS from **Overview**. If an experimental engine is still active, select **Disable and return to original**. Wait for **Service stopped**. Avoid the GPU desktop close button.
+2. Review the [experimental engine requirements](#experimental-engine-requirements). In **Experiments**, select **Prepare engine** if Lab05 is not ready yet. Earlier builds are kept. Turn on only **Black or cropped windows** and select **Enable fixes**. The manager verifies the latest complete backup and starts the service. Wait for confirmation and select **Overview → App mode**.
+3. Check that Lab05 is active with geometry enabled. Open an empty folder in Finder and **System Settings → Displays** in macOS. Note the current setting and how to restore it. Keep the saved WSM resolution and GNOME scale unchanged.
+4. If both sizes are available and you can return to the initial setting, try **3360 × 1890 → 3840 × 2160 → 3360 × 1890** in Displays. At each step select **Experiments → Check windows**. Compare the logical size in points, its source and the image size in pixels. With scaling, these sizes may differ. Check the title bars and edges of both windows and confirm that clicks select the intended items.
+
+In **Check windows**, logical size changes are counted after the first measurement. A round trip without intermediate modes should add two changes. The RFB event count may stay the same. The two sizes are sampled separately, so wait for the image to settle before comparing them.
+
+If cropping occurs, restore the previous setting in Displays only if you can see the control and clicks land correctly. Otherwise avoid blind clicks and shut down gracefully from **Overview**. Restore the setting in the macOS desktop when visible. To return to the original engine, repeat step 1. Disabling the engine does not undo changes made in Displays.
+
+**Image does not refresh** requests a full frame only on an RFB resize notification. A macOS scaling change can leave the image size unchanged. **Duplicate Finder windows** retains the Lab04 focus experiment. Test these switches separately in another session.
+
+## Restoring Finder window focus
 
 If you can move a window in GNOME but Finder stops responding when you return to it, try **Experiments → Duplicate Finder windows**. This third switch keeps the Lab03 image fix. Lab04 also tries to activate the window you clicked when another Finder window covers that point in macOS.
 
 The engine may send **Command + grave accent** to macOS to switch windows. With a Spanish keyboard layout or a custom shortcut, this combination may do nothing or trigger another action. Use empty test folders and close menus and dialogs first. You do not need to press the shortcut yourself.
 
 1. Save your work, disconnect `~/Mac` and shut down macOS from **Overview**. If the experimental engine is still running, select **Disable and return to original**. Wait for **Service stopped**. Avoid the GPU desktop close button.
-2. In **Experiments**, select **Prepare engine** once for Lab04. Lab02 and Lab03 are kept. You need a complete backup before selecting fixes.
+2. In **Experiments**, select **Prepare engine** once for Lab05 if it is not ready yet. Lab02, Lab03 and Lab04 are kept. You need a complete backup before selecting fixes.
 3. To repeat the Lab03 test, enable **Black or cropped windows** and **Duplicate Finder windows**. Leave **Image does not refresh** off. Keep the resolution and scale unchanged. Select **Enable fixes**. The manager verifies the latest backup and starts the service with your real profile. Wait for confirmation, open **Overview → App mode** and check the engine indicator.
 4. Open Finder, press Ctrl+N, hold Super while dragging the windows apart and release Super. Switch in the order **2 → 1 → 2**. Each time, click a blank area in the window once and wait up to two seconds. The first click may only activate the window.
 5. With both windows open, select **Experiments → Check windows**. Compare the numbers for **Last Finder selection in GNOME** and **Front window in macOS** in the same sample. If they match, return to Finder and select a folder with a fresh click. Check which window responds. If this works, repeat with a third window.
 
-Stop if the numbers differ, a value is **Unconfirmed** or another window responds. Record **Issues** under **Last result per combination** and note what happened. To restore the original engine, repeat step 1. To use Lab03 again, then roll back the manager to 2.9.13 if available.
+Stop if the numbers differ, a value is **Unconfirmed** or another window responds. Record **Issues** under **Last result per Lab05 combination** and note what happened. To restore the original engine, repeat step 1. To use Lab03 again, then roll back the manager to 2.9.13 if available.
 
 Matching numbers are a clue. Only the manual test can confirm that the click reached its target. A covered area may retain older pixels or a flat background. The diagnostic also counts overlapping windows and flags negative horizontal positions. Clipping after leaving full screen is still under investigation.
 
 ## Experimental engine requirements
 
-All three switches default to off. Dynamic geometry queries macOS screen dimensions again. RFB repaint requests a full frame after a resize. Both need physical testing. The original engine stays in place.
+All three switches default to off. The original engine stays in place. The Lab05 resolution change test still needs physical validation.
 
 Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
 

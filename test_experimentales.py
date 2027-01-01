@@ -73,21 +73,32 @@ class Test(unittest.TestCase):
             lab.stop(self.m)
             self.assertIsNone(lab.find(self.m))
 
-    def test_lab03_service_does_not_count_as_lab04(self):
+    def test_lab03_service_does_not_count_as_lab05(self):
+        self.check_previous('Lab03')
+
+    def test_lab04_service_does_not_count_as_lab05(self):
+        self.check_previous('Lab04')
+
+    def check_previous(self,build):
         # A previous build can still be active when the manager is upgraded.
-        old=lab.BIN.with_name('lab03')
+        old=lab.BIN.with_name(build.lower())
         os.link(lab.BIN,old)
         env=dict(os.environ,WSM_ROOT=str(self.m.root),WSM_PORT=str(lab.PORT),
                  WSM_LAB_GEOMETRY='1',WSM_LAB_RFB='0',WSM_LAB_OVERLAP='1')
-        with patch.object(lab,'LAB03',old),patch.object(lab,'HERE',self.m.root):
+        with patch.object(lab,build.upper(),old),patch.object(lab,'HERE',self.m.root):
             p=subprocess.Popen([old],env=env)
             for _ in range(50):
                 if lab.owner(p.pid):
                     break
                 lab.time.sleep(.02)
-            self.assertEqual(lab.active_engine(self.m),'Lab03:101')
-            self.assertIn('Lab03',lab.status(self.m))
-            self.assertEqual(lab.flags('Lab03:101'),'101')
+            self.assertEqual(lab.active_engine(self.m),build+':101')
+            self.assertIn(build,lab.status(self.m))
+            self.assertEqual(lab.flags(build+':101'),'101')
+            info=lab.inspect_session(self.m)
+            self.assertIsNone(info['built'])
+            self.assertEqual(lab.next_action(info,'101'),'legacy')
+            with self.assertRaises(RuntimeError):lab.start(self.m,'101')
+            with self.assertRaises(RuntimeError):lab.prepare(self.m)
             with self.assertRaises(RuntimeError):lab.record(self.m,'101',True)
             self.assertFalse((self.m.root/'result-101').exists())
             self.m.api.return_value=dict(state='ready',pid=7)
@@ -189,7 +200,7 @@ class GuidedSteps(unittest.TestCase):
         self.assertEqual(lab.next_action(self.info,'100'),'overview')
 
     def test_legacy_modes_are_read_only(self):
-        self.assertEqual(len(lab.LEGACY),10)
+        self.assertEqual(len(lab.LEGACY),17)
         self.assertTrue(set(lab.MODES).isdisjoint(lab.LEGACY))
         for mode,build in lab.LEGACY.items():
             self.assertIn(build,lab.describe(mode))
@@ -215,6 +226,44 @@ class GuidedSteps(unittest.TestCase):
             self.assertEqual(len(set(lab.history().splitlines())),7)
             self.assertIn('Finder',lab.describe('001'))
             self.assertNotIn('RFB',lab.describe('001'))
+
+    def test_lab05_history_and_removal_are_isolated(self):
+        import sys
+        self.assertEqual(lab.HERE.name,'f809034-lab05')
+        self.assertEqual(lab.LAB04,lab.HERE.with_name('f809034-lab04')/'motor/wsmd')
+        with tempfile.TemporaryDirectory() as d:
+            old=Path(d)/'f809034-lab04'
+            new=Path(d)/lab.HERE.name
+            for engine in (old,new):
+                build=engine/'motor'
+                build.mkdir(mode=0o700,parents=True)
+                exe=build/'wsmd'
+                exe.write_bytes(b'fake')
+                exe.chmod(0o700)
+                sums=build/'SHA256SUMS'
+                sums.write_text(lab.sha(exe)+'  wsmd\n')
+                sums.chmod(0o600)
+            new.chmod(0o700)
+            (old/'result-100').write_bytes(b'100-')
+            gio=Mock()
+            m=Mock()
+            m.boot_lock.side_effect=contextlib.nullcontext
+            with (patch.object(lab,'HERE',new),patch.object(lab,'BIN',new/'motor/wsmd'),
+                  patch.object(lab,'LAB04',old/'motor/wsmd'),
+                  patch.object(lab,'active_engine',return_value='100') as active,
+                  patch.dict(sys.modules,{'gi.repository':Mock(Gio=gio)})):
+                self.assertEqual(lab.history(),lab.tr('Sin pruebas registradas'))
+                lab.record(m,'100',True)
+                self.assertIn(lab.tr('Funciona'),lab.history())
+                for active.return_value in ('Lab04:100','100','unknown','original'):
+                    with self.assertRaises(RuntimeError):lab.trash_engine(m)
+                gio.File.new_for_path.assert_not_called()
+                active.return_value='off'
+                lab.trash_engine(m)
+                gio.File.new_for_path.assert_called_once_with(str(new/'motor'))
+                gio.File.new_for_path.return_value.trash.assert_called_once_with(None)
+                self.assertEqual((new/'result-100').read_bytes(),b'100+')
+                self.assertEqual((old/'result-100').read_bytes(),b'100-')
 
     def test_results_local_only(self):
         with tempfile.TemporaryDirectory() as d,patch.object(lab,'HERE',Path(d)),patch.object(lab,'active_engine',return_value='010'):
