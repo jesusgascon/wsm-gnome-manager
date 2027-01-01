@@ -174,3 +174,11 @@ Base `dccc98d`, rama local `ui/resolution-list-2916`. El selector de arranque co
 El mantenedor comunicó que en casa funcionó el cambio de resolución en modo apps con Lab05 de la 2.9.15, geometría y Finder activos y repintado RFB desactivado (`101`). Las dos capturas muestran Finder y Pantallas sin el recorte anterior. Sin mediciones de puntos y píxeles para atribuir el resultado a un interruptor concreto. Quedan pendientes la prueba con geometría sola, la de oficina y la validación del selector nuevo.
 
 En laboratorio pasaron 359 pruebas en 16 combinaciones de Python 3.12 y 3.13, idioma y umask (5.744 ejecuciones sin omisiones). Se comprobaron 1.318 selecciones por idioma con los modelos de GTK y controles simulados. El instalador recuperó el lanzador de la 2.9.15 en perfiles temporales en ambos idiomas con WSM simulado. Xvfb no pudo abrir los sockets de la pantalla. Quedan pendientes la prueba gráfica completa y la CI.
+
+## 2.9.17 · Lab06, 1 de enero de 2027
+
+Base `e2400a8`, rama `feature/lab06-wallpaper-2917`. La cuarta opción evita que el observador sustituya el fondo. El gestor puede recordar la selección por perfil sin iniciar el servicio. Se conserva Lab05 para volver a la 2.9.16.
+
+Simulación previa sobre el observador de Lab05 en memoria, con las API de macOS simuladas y dos elecciones de fondo. Al omitir el bloque de fondo hubo cero llamadas de escritura frente a tres sin omitirlo. Pasaron las siete pruebas de geometría y foco en ambos casos. Pendiente la [prueba física de Lab06](../VALIDATION.md#lab06) en casa y oficina, incluida la vuelta desde modo apps con las opciones 1, 3 y 4.
+
+En el laboratorio se compiló el servicio Lab06 desde las fuentes verificadas de Linux. La prueba del observador completo con API simuladas pasó 14 casos, siete con el cuarto interruptor y siete sin él. La primera matriz local pasó 364 pruebas en 16 series de Python 3.12 y 3.13, español e inglés y cuatro umask. El ensayo temporal de instalación, actualización y reversión conservó el lanzador anterior y el perfil. Se añadió una comprobación para evitar otra escritura al restaurar un interruptor tras un error. La prueba gráfica del lanzador en ambos idiomas se ejecuta en GitHub Actions porque el entorno local no permite crear la sesión de D-Bus.

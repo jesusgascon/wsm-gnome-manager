@@ -2,6 +2,12 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.17 · Fondo de macOS y selección de correcciones
+
+Prepara Lab06 una vez desde **Experimentales**. **Conservar el fondo de macOS** evita que el observador de ventanas sustituya el fondo en cualquiera de los modos. Si WSM ya lo cambió, vuelve a elegirlo en macOS después de activar la corrección.
+
+**Recordar las correcciones seleccionadas** permite recuperar la posición de los cuatro interruptores para este perfil de WSM. Si se detiene el servicio, debes volver a activar las correcciones. Se conserva Lab05 para poder volver a la 2.9.16.
+
 ## 2.9.16 · Resolución de arranque
 
 El selector ordena las 12 resoluciones por ancho y alto, muestra sus nombres y coloca los tamaños adicionales del perfil en su posición. Conserva el valor de WSM y el acceso a 1080p. Lab05 mantiene los tres interruptores independientes y se puede reutilizar la compilación de la 2.9.15.

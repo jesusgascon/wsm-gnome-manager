@@ -71,8 +71,12 @@ def normalize(data):
     resolution = data.get('working_resolution')
     if not valid_resolution(resolution):
         resolution = None
+    # None means disabled. An empty selection keeps the opt-in, but cannot start a service.
+    selection = data.get('lab06_selection')
+    if not isinstance(selection, str) or not re.fullmatch(r'[01]{4}', selection):
+        selection = None
     return dict(working_resolution=resolution, favorites=favorites, notifications=data.get('notifications', True) is True,
-                update_interval=interval, performance_profile=selected)
+                update_interval=interval, performance_profile=selected, lab06_selection=selection)
 
 class DesktopPreferences:
     """Profile-specific, version-independent preferences; no executable commands."""

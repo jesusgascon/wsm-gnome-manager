@@ -937,76 +937,118 @@ for key in list(w.cards)[:1]:
  w.launches.clear()
  w.paint_launch(key)
  assert not w.cards[key][1].get_spinning()
-panel=w.stack.get_child_by_name(tr("Experimentales"))
-assert panel is not None
-switches=[v for v in descendants(w.lab_choices) if isinstance(v,Gtk.Switch)]
-assert set(switches)==set(w.lab_switches) and all(v.is_ancestor(panel) for v in switches)
-assert len(switches)==3 and not any(v.get_active() for v in switches)
-assert not any(sw.get_sensitive() and sw.get_active() for sw in switches)
-assert w.lab_choices.get_visible() and not any(sw.get_sensitive() for sw in switches)
-w.lab_info=dict(engine='off',guest='off',compatible=True,built=False,backup=None,problem='')
-w.paint_lab()
-assert w.lab_go.get_label()==tr('Preparar motor') and not w.lab_back.get_visible()
-assert 'Lab05' in w.lab_details.get_subtitle() and 'Lab05' in w.lab_next.get_text()
-w.lab_info.update(built=True,backup=False)
-w.paint_lab()
-assert w.lab_go.get_label()==tr('Ir a Copias') and not any(sw.get_sensitive() for sw in switches)
-w.lab_info.update(backup=True)
-w.paint_lab()
-assert w.lab_choices.get_visible() and not w.lab_go.get_sensitive()
-assert all(sw.get_sensitive() for sw in switches)
-w.lab_switches[2].set_active(True)
-assert w.lab_go.get_sensitive() and w.lab_bits()=='001'
-w.lab_switches[0].set_active(True)
-assert w.lab_bits()=='101'
-with patch.object(w,'confirm') as ask,patch.object(w,'task') as run:
- w.lab_click()
- ask.assert_called_once()
- assert 'Lab05' in ask.call_args.args[1] and 'macOS' in ask.call_args.args[1]
- w.lab_switches[2].set_active(False)
- w.lab_click()
- assert ask.call_count==2 and 'Lab05' in ask.call_args.args[1] and 'macOS' not in ask.call_args.args[1]
- assert w.lab_remove.get_visible()
- w.lab_do('trash')
- assert all(build in ask.call_args.args[1] for build in ('Lab02','Lab03','Lab04','Lab05'))
- run.assert_not_called()
-w.lab_info.update(engine='10')
-w.paint_lab()
-assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='100'
-assert 'Lab02' in w.lab_details.get_subtitle()
-for build in ('Lab03','Lab04'):
- w.lab_info.update(engine=build+':101',guest='off')
+# Never write or load the real profile's Lab06 choices during the installer smoke test.
+with TemporaryDirectory() as temp, patch.object(w,'desktop_prefs',DesktopPreferences(dict(root='test'),Path(temp))), \
+     patch.object(w,'desktop_settings',{}), patch.object(w,'lab_saved',None):
+ panel=w.stack.get_child_by_name(tr("Experimentales"))
+ assert panel is not None
+ switches=[v for v in descendants(w.lab_choices) if isinstance(v,Gtk.Switch)]
+ assert set(switches)==set(w.lab_switches) and all(v.is_ancestor(panel) for v in switches)
+ assert len(switches)==4 and not any(v.get_active() for v in switches)
+ assert not any(sw.get_sensitive() and sw.get_active() for sw in switches)
+ assert w.lab_choices.get_visible() and not any(sw.get_sensitive() for sw in switches)
+ w.lab_info=dict(engine='off',guest='off',compatible=True,built=False,backup=None,problem='')
  w.paint_lab()
- assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='101'
- assert build in w.lab_summary.get_text() and build in w.lab_details.get_subtitle()
- assert 'Lab05' in w.lab_results.get_title() and not w.lab_remove.get_visible()
+ assert w.lab_go.get_label()==tr('Preparar motor') and not w.lab_back.get_visible()
+ assert 'Lab06' in w.lab_details.get_subtitle() and 'Lab06' in w.lab_next.get_text()
+ w.lab_info.update(built=True,backup=False)
+ w.paint_lab()
+ assert w.lab_go.get_label()==tr('Ir a Copias') and not any(sw.get_sensitive() for sw in switches)
+ w.lab_info.update(backup=True)
+ w.paint_lab()
+ assert w.lab_choices.get_visible() and not w.lab_go.get_sensitive()
+ assert all(sw.get_sensitive() for sw in switches)
+ w.lab_switches[2].set_active(True)
+ assert w.lab_go.get_sensitive() and w.lab_bits()=='0010'
+ w.lab_switches[0].set_active(True)
+ assert w.lab_bits()=='1010'
+ with patch.object(w,'confirm') as ask,patch.object(w,'task') as run:
+  w.lab_click()
+  ask.assert_called_once()
+  assert 'Lab06' in ask.call_args.args[1] and 'macOS' in ask.call_args.args[1]
+  w.lab_switches[2].set_active(False)
+  w.lab_click()
+  assert ask.call_count==2 and 'Lab06' in ask.call_args.args[1] and 'macOS' not in ask.call_args.args[1]
+  assert w.lab_remove.get_visible()
+  w.lab_do('trash')
+  assert all(build in ask.call_args.args[1] for build in ('Lab02','Lab03','Lab04','Lab05','Lab06'))
+  run.assert_not_called()
+ assert not w.lab_remember.get_active() and w.lab_remember.get_sensitive()
+ assert w.desktop_prefs.revision() is None
+ w.lab_switches[2].set_active(True)
+ w.lab_switches[3].set_active(True)
+ assert w.lab_bits()=='1011'
+ with patch.object(w,'task') as run,patch.object(w,'confirm') as ask:
+  w.lab_remember.set_active(True)
+  assert w.desktop_prefs.load()['lab06_selection']=='1011'
+  assert w.lab_reminder.get_visible()
+  w.lab_switches[1].set_active(True)
+  assert w.desktop_prefs.load()['lab06_selection']=='1111'
+  w.lab_switches[1].set_active(False)
+  w.lab_click()
+  assert tr('Fondo') in ask.call_args.args[1] and 'Lab06' in ask.call_args.args[1]
+  run.assert_not_called()
+ w.lab_info.update(engine='1011',guest='off')
+ w.paint_lab()
+ assert not w.lab_reminder.get_visible()
+ assert tr('Pantalla completa') in w.lab_next.get_text()
+ assert tr('Fondo') in w.lab_summary.get_label()
  w.lab_info.update(guest='ready')
  w.paint_lab()
- assert w.lab_go.get_label()==tr('Ir a Resumen') and not w.lab_back.get_visible()
- assert not any(item.get_visible() for item in w.lab_save)
+ assert w.lab_go.get_label()==tr('Comprobar ventanas')
+ assert 'Finder' in w.lab_next.get_text()
+ w.lab_info.update(engine='10',guest='off')
+ w.paint_lab()
+ assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='1000'
+ assert 'Lab02' in w.lab_details.get_subtitle()
+ for build in ('Lab03','Lab04','Lab05'):
+  w.lab_info.update(engine=build+':101',guest='off')
+  w.paint_lab()
+  assert w.lab_back.get_visible() and not w.lab_go.get_visible() and w.lab_bits()=='1010'
+  assert build in w.lab_summary.get_text() and build in w.lab_details.get_subtitle()
+  assert 'Lab06' in w.lab_results.get_title() and not w.lab_remove.get_visible()
+  w.lab_info.update(guest='ready')
+  w.paint_lab()
+  assert w.lab_go.get_label()==tr('Ir a Resumen') and not w.lab_back.get_visible()
+  assert not any(item.get_visible() for item in w.lab_save)
+  assert not any(sw.get_sensitive() for sw in switches)
+ w.lab_info.update(engine='0110',guest='off')
+ w.paint_lab()
+ assert 'Lab06' in w.lab_details.get_subtitle() and 'Lab06' in w.lab_summary.get_text()
+ assert w.lab_summary.get_visible() and 'RFB' in w.lab_summary.get_text()
+ assert w.lab_back.get_visible() and w.lab_choices.get_visible()
+ assert w.lab_bits()=='0110' and not any(sw.get_sensitive() for sw in switches)
+ assert 'Finder' in w.lab_summary.get_text()
+ w.lab_info.update(guest='ready')
+ w.paint_lab()
+ assert w.lab_go.get_label()==tr('Comprobar ventanas') and not w.lab_back.get_visible()
+ assert all(item.get_visible() for item in w.lab_save)
+ w.lab_info.update(engine='off',guest='off')
+ w.paint_lab()
+ assert w.lab_bits()=='1011' and w.lab_go.get_sensitive() and w.lab_reminder.get_visible()
+ assert w.desktop_prefs.load()['lab06_selection']=='1011'
+ with patch.object(w,'report') as warn,patch.object(w.desktop_prefs,'save',side_effect=RuntimeError('test')):
+  w.lab_switches[0].set_active(False)
+  warn.assert_called_once()
+  assert w.lab_bits()=='1011'
+ w.lab_remember.set_active(False)
+ assert w.desktop_prefs.load()['lab06_selection'] is None
+ assert not w.lab_reminder.get_visible()
+ assert w.lab_bits()=='1011'
+ w.lab_info.update(engine='original')
+ w.paint_lab()
  assert not any(sw.get_sensitive() for sw in switches)
-w.lab_info.update(engine='011',guest='off')
-w.paint_lab()
-assert 'Lab05' in w.lab_details.get_subtitle() and 'Lab05' in w.lab_summary.get_text()
-assert w.lab_summary.get_visible() and 'RFB' in w.lab_summary.get_text()
-assert w.lab_back.get_visible() and w.lab_choices.get_visible()
-assert w.lab_bits()=='011' and not any(sw.get_sensitive() for sw in switches)
-assert 'Finder' in w.lab_summary.get_text()
-w.lab_info.update(guest='ready')
-w.paint_lab()
-assert w.lab_go.get_label()==tr('Comprobar ventanas') and not w.lab_back.get_visible()
-assert all(item.get_visible() for item in w.lab_save)
-w.lab_info.update(engine='off',guest='off')
-w.paint_lab()
-assert w.lab_bits()=='000' and not w.lab_go.get_sensitive()
-w.lab_info.update(engine='unknown',problem='/home/private/example')
-w.paint_lab()
-with patch.object(w,'get_clipboard') as clip:
- w.copy_lab()
- assert 'private' not in clip.return_value.set.call_args.args[0]
-w.lab_switches[0].set_active(False)
-w.lab_info=None
-w.paint_lab()
+ w.lab_info.update(engine='off')
+ w.paint_lab()
+ assert w.lab_bits()=='0000' and not w.lab_go.get_sensitive()
+ w.lab_info.update(engine='unknown',problem='/home/private/example')
+ w.paint_lab()
+ with patch.object(w,'get_clipboard') as clip:
+  w.copy_lab()
+  assert 'private' not in clip.return_value.set.call_args.args[0]
+ w.lab_switches[0].set_active(False)
+ w.lab_info=None
+ w.paint_lab()
 if w.stack.get_pages().get_n_items()!=7:raise RuntimeError('No se pudieron crear las siete páginas')
 for i in range(7):w.stack.set_visible_child(w.stack.get_pages().get_item(i).get_child())
 w.result("Configuración","Ajustes guardados",None)

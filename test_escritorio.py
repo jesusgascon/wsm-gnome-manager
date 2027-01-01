@@ -63,6 +63,33 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.prefs.toggle('two')['notifications'])
         self.assertEqual(self.prefs.load()['favorites'],['one','two'])
 
+    def test_lab06_selection_is_opt_in_and_profile_local(self):
+        self.assertIsNone(self.prefs.load()['lab06_selection'])
+        self.prefs.save(dict(lab06_selection='1011'))
+        self.prefs.toggle('finder')
+        self.prefs.save(dict(working_resolution='3840x2160'))
+        again = DesktopPreferences(self.profile, self.directory)
+        self.assertEqual(again.load()['lab06_selection'], '1011')
+        other = DesktopPreferences(dict(self.profile, vm_uuid='other'), self.directory)
+        self.assertIsNone(other.load()['lab06_selection'])
+        again.save(dict(lab06_selection=None))
+        data = self.prefs.load()
+        self.assertIsNone(data['lab06_selection'])
+        self.assertEqual(data['working_resolution'], '3840x2160')
+        self.assertEqual(data['favorites'], ['finder'])
+
+    def test_lab06_selection_validation_and_concurrent_edit(self):
+        for value in (True, 1011, '101', '1011\n', 'Lab05:101', '11111', 'abcd', [], {}):
+            self.assertIsNone(normalize(dict(lab06_selection=value))['lab06_selection'])
+        for n in range(16):
+            bits = format(n, '04b')
+            self.assertEqual(normalize(dict(lab06_selection=bits))['lab06_selection'], bits)
+        initial = self.prefs.load()
+        self.prefs.save(dict(lab06_selection='1011'))
+        with self.assertRaises(RuntimeError):
+            self.prefs.save(dict(lab06_selection='0011'), expected=initial)
+        self.assertEqual(self.prefs.load()['lab06_selection'], '1011')
+
     def test_merge_unrelated_preferences_and_refuse_same_field_conflict(self):
         other = DesktopPreferences(self.profile, self.directory)
         original = self.prefs.load()

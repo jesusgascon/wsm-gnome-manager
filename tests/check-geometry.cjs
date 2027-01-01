@@ -9,7 +9,7 @@ const match = source.match(/kWindowScript = R"JXA\(([\s\S]*?)\)JXA"/);
 assert.ok(match, 'Missing window reporter');
 const reporter = new vm.Script(match[1], {filename: 'reporter.js'});
 
-function run({geometry = true, focus = false, cg = 'live', frozen = true, noVisible = false} = {}) {
+function run(desktop, {geometry = true, focus = false, cg = 'live', frozen = true, noVisible = false} = {}) {
     let tick = 0, dispatches = 0, cgReads = 0, failures = 0;
     const output = [];
     const original = {width: 3360, height: 1890};
@@ -31,6 +31,14 @@ function run({geometry = true, focus = false, cg = 'live', frozen = true, noVisi
         bundleIdentifier: {v: bundle, isNil: () => false}
     });
     const workspace = {
+        desktopImageURLForScreen() {
+            desktop.reads++;
+            return desktop.image && {isNil: () => false, path: {v: desktop.image}};
+        },
+        setDesktopImageURLForScreenOptionsError(url) {
+            desktop.writes++;
+            desktop.image = url;
+        },
         get frontmostApplication() {
             if (tick === 2) return null;
             if (tick === 3) throw new Error('frontmostApplication unavailable');
@@ -39,6 +47,20 @@ function run({geometry = true, focus = false, cg = 'live', frozen = true, noVisi
     };
     const $ = text => ({dataUsingEncoding: () => text});
     Object.assign($, {
+        NSFileManager: {defaultManager: {
+            createDirectoryAtPathWithIntermediateDirectoriesAttributesError() { desktop.dirs++; },
+            fileExistsAtPath(path) { desktop.probes++; return desktop.file === path; }
+        }},
+        NSBitmapImageRep: {alloc: {
+            initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel: () => ({
+                setColorAtXY() {},
+                representationUsingTypeProperties: () => ({
+                    writeToFileAtomically(path) { desktop.creations++; desktop.file = path; }
+                })
+            })
+        }},
+        NSColor: {colorWithDeviceRedGreenBlueAlpha() {}},
+        NSURL: {fileURLWithPath: path => path},
         NSFileHandle: {fileHandleWithStandardOutput: {writeData: line => output.push({tick, line: line.trim()})}},
         NSWorkspace: {sharedWorkspace: workspace},
         NSRunningApplication: {runningApplicationWithProcessIdentifier: () => app(finder)},
@@ -71,6 +93,7 @@ function run({geometry = true, focus = false, cg = 'live', frozen = true, noVisi
     };
     if (geometry) globals.wsmRefreshSize = true;
     if (focus) globals.wsmFinderFocus = true;
+    if (desktop.keep) globals.wsmKeepWallpaper = true;
     reporter.runInNewContext(globals, {timeout: 10000});
 
     const sizes = output.filter(e => e.line.startsWith('S '));
@@ -105,13 +128,29 @@ function run({geometry = true, focus = false, cg = 'live', frozen = true, noVisi
         if (line === 'K' || line.startsWith('W ')) assert.equal(output[i-1].line.startsWith('F '), focus);
     }
     assert.equal(output.at(-1).line, 'R');
-    console.log('Reporter OK', {geometry, focus, cg, frozen, noVisible});
+    console.log('Reporter OK', {geometry, focus, cg, frozen, noVisible, keep: desktop.keep});
 }
 
-run();  // Lab04 with stale NSScreen must fail on the missing size change.
-run({focus: true});
-run({cg: 'interrupted', focus: true});
-run({cg: 'missing', frozen: false});
-run({noVisible: true});
-run({geometry: false, frozen: false});
-run({geometry: false, focus: true, frozen: false});
+// Each run starts a new reporter, as on a handover or reconnection. Keep the
+// simulated desktop across runs and change the user's choice between them.
+for (const keep of [false, true]) {
+    const flat = '/Users/wsm/Library/Application Support/WSM/backdrop.png';
+    const desktop = {keep, image: 'A', dirs: 0, probes: 0, creations: 0, reads: 0, writes: 0};
+    run(desktop);
+    assert.equal(desktop.image, keep ? 'A' : flat);
+    run(desktop, {focus: true});
+    assert.equal(desktop.image, keep ? 'A' : flat);
+    desktop.image = 'B';
+    run(desktop, {cg: 'interrupted', focus: true});
+    run(desktop, {cg: 'missing', frozen: false});
+    assert.equal(desktop.image, keep ? 'B' : flat);
+    desktop.image = null;
+    run(desktop, {noVisible: true});
+    assert.equal(desktop.image, keep ? null : flat);
+    desktop.image = flat;
+    run(desktop, {geometry: false, frozen: false});
+    run(desktop, {geometry: false, focus: true, frozen: false});
+    assert.equal(desktop.image, flat);  // An earlier selection cannot be recovered.
+    assert.deepEqual([desktop.dirs, desktop.probes, desktop.creations, desktop.reads, desktop.writes],
+                     keep ? [0, 0, 0, 0, 0] : [7, 7, 1, 7, 3]);
+}
