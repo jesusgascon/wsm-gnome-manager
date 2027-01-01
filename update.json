@@ -1,24 +1,24 @@
 {
   "schema": 1,
-  "version": "2.9.17",
-  "commit": "d1d7e1f99de54932c1f8a75acc97a57bfaec137e",
+  "version": "2.9.18",
+  "commit": "44cc708c4883881185245180a39f5b7c47958322",
   "files": {
-    "CHANGELOG.md": "09018c1909629b36cb593c8108f3b0357fae968b3826ad8e276ebd163d6c3b81",
+    "CHANGELOG.md": "719960682d49f207d07ce361cd34509f70ca0dd6ca168aa912d20da027c4bc37",
     "CONTRIBUTING.md": "910a2fea45ab65f00209b1cf262fd933b5b3053e9eb652b1c4ebbc99b4a9825c",
-    "GUIA.md": "b78ea24be3d9a254cabdb6233aee6c42b8f9de93174390dd308932af8d974d00",
+    "GUIA.md": "268a2a56eb6c0c73fe513dcd2189f4b625179d5c83222260a8cfaa01c161593b",
     "LICENSE": "2c89ddcfc1624dd7b140ab32d322bef49822d106565512d3255bb897ecc25265",
-    "README.md": "cf39dda8109d0f1e06b3edd3e2acf61076fa3a5ef973345dd0a53aaed309fc5a",
+    "README.md": "6e2e43a22e3fef7fd1ccfa11a1e3b67a6e71aed6fb7599ec7676efe6ddf0b55c",
     "SECURITY.md": "4fb98b3b06db25ca2562e2e4e57d1350ac3ec057e75dadc1fbcb4bc1bb8d8d82",
     "THIRD_PARTY_NOTICES.md": "c77921354a58d0a5593f62510cd34f92afc9bd988e8a150dc1acd6d29856db3b",
-    "actualizaciones.py": "4f3a3829c0084b0b2996da724db8a80dfd2d76b581caeab371fe94a32f72925c",
+    "actualizaciones.py": "34f5df08d2b78ad467adf810726859b55db038d5733076d6fdda99eee6b861ef",
     "archivos.py": "a8436627fc4c0e4503b8db55f3b8fc602af92022f6e2830f66054232fe9601fa",
     "check-gtk.sh": "3b7f1ec217d8398a23d4594b11dbc4617eb9d8476456fcfb6ec0501e29b22108",
-    "comprobar.py": "0f764292ef4eb9b5a2fe7458c900cb9af3d38e2a3c72ac1f3636ba4f1a55ed7e",
-    "docs/VALIDATION.md": "8c861fe2beeb499150e771df2abdb467678fb8c94f21fc8a87b58b379298e715",
+    "comprobar.py": "6ff4618680b90bb3ed520b816001e8559ee4c8f055d33ab27bc91c7b0f18e929",
+    "docs/VALIDATION.md": "0c12f16d1e9e86036c384fd4f00f663ee38c1eca685c4c21d49e9d34b13ac21d",
     "docs/WSM-LICENSE.md": "9792bd1654f74343a80f24b5926d34b531afead5863c1febd1c99dd94bef07e9",
     "docs/apps.webp": "126b2ddd905242cca31230d7e70900976c30ff71733756946769eb7c87d77b34",
     "docs/backups.webp": "cadcdd2c108b4f43a35eb3de6f41691fec65db9b99a267e7572db443a69655a4",
-    "docs/cambios-es.md": "a396344960ea5042f7328f1a3dc7d8adde5fba8608634cc87cfa01ca85a19a20",
+    "docs/cambios-es.md": "cdebe923ed3234b4f6f398f785872bc74a20334bcfcc15c9aa3b5e0df31bf247",
     "docs/finder.webp": "49b0a362ff44d21025161af7332b0114f91891adf4903e5df209c169e1c2e073",
     "docs/gestor.png": "05f03aa8cc5a3bdb8625d57e93a0955f050a68c00a463b8f96758349d85b8dc1",
     "docs/overview.webp": "4c739102af7cb7b02b61d20480541ba13db1f5a2c6aad746b7bb19e5897c2cf6",
@@ -26,22 +26,22 @@
     "docs/tools.webp": "0308606a0a98f24edc64c39a6fb46b9de6151f7b1afb670f4f91e71a7ab032cc",
     "docs/updates-available.webp": "57c66ea1747080d6a5a3017fad629f02d26a096b91312d05845eb6fe8e1a99ee",
     "docs/updates-current.webp": "5efe96913a0adea2f8f48e385531f5373e6102e54ab5374e6561d7e3b43b8cf1",
-    "en.json": "d5ecd4d8f8e11509b4c5f82a6644713c6dfb0b3469972bcc66ea672c4823a9d5",
+    "en.json": "86158264853d0802e23b72b063a6fad4394e77073cbae1510a51404766576e28",
     "equipo.py": "0e3da54d851e085aa074b1bd764295040fc7f8b5f41297582f156bc4cfc6b782",
     "escritorio.py": "ae87b9b77bdae25982fac6577b8e2447e151092e4bd8215c6951995c7a6e1b44",
-    "experimentales.py": "49071cc26badb9bafe5ba6dcfe2809da796955d447584269ecff10711261a479",
-    "gestor.py": "d166abb9f692dbb0582a11a8d6da0c82bbb274bad43b642dfd2665ed5a12dd61",
+    "experimentales.py": "3a55107e3c8e9e0f3c86ce25ed576de56759b66fbf81d9967f3392f8c593a6e7",
+    "gestor.py": "cf945bcc00fe1b111be4b7aae28270b47877e75642492181454febbd054e88d6",
     "gestor.svg": "4dea2293d6f2d99001ad96cb5e921cab74acf8ab119d16420af0a3861e1ac81e",
     "idioma.py": "f8cb66241787318e8174a0aa31eefb2041bba55079bc4e2dd5f2198f3bc7f492",
-    "instalar.sh": "c3331b2b7b22ae223d4ba36ac759843b45ea246018430c3e0193f9cd36e25674",
+    "instalar.sh": "fd4c46380b57f3961c0f5c8a52543e971dce32f6ce854fddd8c00b67286e881e",
     "make_channel.py": "6f7b163c8516635affd58e023cd25926b1b74d4933d0e6ac5532dad3f4690c98",
-    "motor.py": "79dbc820f41a37d152099c831ded13d654a211924f23de503fb96fe3123a8f62",
+    "motor.py": "0dee1896223821b6f366097dec106ae41b02d47b09b83ee68363b08b9fbc7b63",
     "test_actualizaciones.py": "27b0ed8be65e88cae10b2c3b410f63c4b1cf8b86747e682c440e2e37131d8f03",
     "test_archivos.py": "5d9fbee8a9d1884930a1b8de9c6bdaa3c040a1ea748df64ba42d7bc21fcba408",
     "test_equipo.py": "32e6b4e295a53e13e96b9644c79a2dca7a98a3c7c09cc9bce506b0fb6a68deda",
     "test_escritorio.py": "bf058582f39da606d3da24e278bd6ada9639e113bf1c4b5936d5e6bc0bed62aa",
-    "test_experimentales.py": "d4671975a6ee0b1c52bb347b3bd98a1a57ee52542fac84500fc919c350de11b3",
-    "test_manager.py": "8976cd6df6988e85168530bb139c8bee8dd883c79f2e57f8da9a1f9ed71b71bf"
+    "test_experimentales.py": "fae55291c80d221a41307c554ba97e0e4579dc93ad87bb3b73fff90d78b61368",
+    "test_manager.py": "29f6afbedf8d2c0e18d2659d3c8fd821ea7a28db1b9ac004f9f531ea84d68adb"
   },
   "install": [
     "CHANGELOG.md",
@@ -73,7 +73,7 @@
     "motor.py"
   ],
   "notes": {
-    "es": "Lab06 añade la opción de conservar el fondo elegido en macOS. El gestor puede recordar las correcciones de cada equipo y avisa si faltan por activar. Prepara Lab06 una vez, aunque ya tengas Lab05. Si tu fondo ya está oscuro, vuelve a elegirlo en macOS con la cuarta opción activa.",
-    "en": "Lab06 adds an option to keep the wallpaper chosen in macOS. The manager can remember your fixes on each computer and show a reminder when they are inactive. Prepare Lab06 once even if you have Lab05. If the wallpaper is already dark, choose it again in macOS with the fourth option active."
+    "es": "Experimentales conserva la selección al detener el servicio y permite recordarla con Lab06 activo. Resumen avisa si faltan correcciones y comprueba el motor al reiniciar. En Ayuda puedes consultar cómo volver a GNOME sin apagar macOS. Puedes reutilizar Lab06 de la 2.9.17.",
+    "en": "Experiments keeps your selection when the service stops and lets you save it while Lab06 is running. Overview warns about inactive fixes and checks the engine on restart. Help explains how to return to GNOME while macOS stays on. Reuse Lab06 from 2.9.17."
   }
 }
