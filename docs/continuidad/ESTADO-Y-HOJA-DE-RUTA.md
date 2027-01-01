@@ -142,3 +142,11 @@ Ejecutar WSM_LAB_TESTS=1 python3 -B -m unittest test_experimentales para las pru
 La página consulta el estado en segundo plano y separa selección y servicio efectivo. Solo consulta el motor en Resumen. La preparación y la activación repiten sus comprobaciones con bloqueo. La existencia de una copia seleccionable no acredita su integridad. El gestor la verifica al activar. Los resultados voluntarios conservan tres bytes por combinación en la carpeta privada del laboratorio. El botón Retirar mueve solo la carpeta motor verificada a la papelera. El servicio detenido permite volver al original sin eliminarla.
 
 En casa y oficina comprobar el flujo a 1080p o la resolución funcional previa, indicadores, interrupciones de compilación y recuperación. Pendientes las pruebas con macOS real. Sin cambios en los dos parches de 2.9.11.
+
+## 2.9.13 · Dos ventanas de Finder
+
+En casa con la 2.9.12, Wayland, geometría activa, 1080p guardado y escala WSM del 125 %, el usuario observó que la segunda ventana se veía también dentro de la primera. Cambiar de carpeta actualizaba ambas imágenes. Tras salir de pantalla completa también observó un recorte izquierdo intermitente.
+
+Lab03 conserva el código de geometría y RFB y añade WSM_LAB_OVERLAP como tercer bit. Se prepara aparte en ~/.local/share/wsm-experiments/f809034-lab03. El gestor puede identificar y detener Lab02 con macOS apagado, pero solo inicia Lab03. Para comparar Lab02, detener Lab03 y volver al gestor 2.9.12. Historial separado por compilación. No se modifican la instalación original de WSM ni Reims.
+
+En el laboratorio el transmisor C++ de f809034 mostró la segunda ventana también en el recorte de la primera. La máscara opcional evitó la duplicación en la muestra sintética. Se mantienen los menús y emergentes reconocidos. Si faltan píxeles limpios se usa un fondo aproximado. Pendientes las pruebas con macOS físico, ventanas pequeñas, sombras, menús, foco y clics, y el análisis de la restauración de tamaño tras pantalla completa. El parche no modifica la gestión del ratón ni la restauración de geometría.

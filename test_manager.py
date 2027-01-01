@@ -789,6 +789,44 @@ class Graphics(unittest.TestCase):
         for data in ([None],{'ok':False},[dict(w,covered=-2)]):
             self.assertNotIn('902',self.m.finder_summary(data))
 
+    def test_finder_overlap_is_distinct_from_wsm_coverage_and_private(self):
+        w = dict(self.info['stream/windows'][0], wid=1234567, pid=45678, y=-7890, menu=0, covered=0)
+        self.info['stream/windows'] = [
+            w, dict(w, wid=1234568, x=12400), dict(w, wid=1234569, x=15000),
+            dict(w, wid=1234570, menu=1), dict(w, wid=1234571, missing=1),
+            dict(w, wid=1234572, layer=2), dict(w, wid=1234573, bundle='PRIVATE')]
+        text = self.m.graphics_report()
+        self.assertIn('(3)', text)
+        self.assertIn(idioma.tr('Ventanas de Finder que se solapan entre sí en macOS') + ' · 2', text)
+        for value in ('PRIVATE', '12345', '45678', '7890', '12400', '15000'):
+            self.assertNotIn(value, text)
+        self.assertEqual([x.args[0] for x in self.api.call_args_list], list(self.info))
+
+    def test_finder_overlap_distinct_windows_and_touching_edges(self):
+        w = dict(self.info['stream/windows'][0], wid=1, x=-902, y=0)
+        edge = dict(w, wid=2, x=0)
+        self.assertEqual(self.m.finder_overlap([w, edge, dict(w, wid=3, y=501)]), '0')
+        self.assertEqual(self.m.finder_overlap([w, edge, dict(w, wid=3, x=-1)]), '3')
+        self.assertEqual(self.m.finder_overlap([w, dict(w, wid=2, h=100, w=100)]), '2')
+
+    def test_finder_overlap_optional_data_and_work_limit(self):
+        w = dict(self.info['stream/windows'][0], wid=1, y=0)
+        for values in (dict(wid=1), dict(wid=True), dict(y='PRIVATE'), dict(x=None), dict(x=10**30)):
+            text = self.m.finder_summary([w, dict(w, wid=2) | values])
+            self.assertIn('902×501', text)
+            self.assertIn(' · ?', text)
+            self.assertNotIn('PRIVATE', text)
+        self.assertEqual(self.m.finder_overlap([dict(w, wid=i+1) for i in range(65)]), '?')
+
+    def test_possible_left_crop_without_coordinates(self):
+        w = dict(self.info['stream/windows'][0], x=-12345)
+        label = idioma.tr('Posible recorte izquierdo · Ventanas de Finder con posición horizontal negativa')
+        text = self.m.finder_summary([w])
+        self.assertIn(label + ' · 1', text)
+        self.assertNotIn('12345', text)
+        for x in (0, None, False, -100000):
+            self.assertNotIn(label, self.m.finder_summary([dict(w, x=x)]))
+
     def test_conflicting_guest_signal_does_not_confirm_ready(self):
         ready = self.info['vm/status']
         self.assertEqual(self.m.guest_phase(ready,15),'ready')

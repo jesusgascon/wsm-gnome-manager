@@ -2,6 +2,12 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.13 · Ventanas duplicadas de Finder
+
+El tercer interruptor de **Experimentales** intenta que la segunda ventana de Finder deje de verse también dentro de la primera. Solo actúa en ventanas principales de Finder. Puede quedar una zona con la última imagen disponible o con un fondo uniforme mientras macOS la mantiene tapada. La salida de pantalla completa se investiga por separado.
+
+Los tres interruptores están siempre visibles. Durante la sesión muestran qué correcciones están activas. **Comprobar ventanas** cuenta las ventanas que se solapan en macOS y avisa si alguna empieza a la izquierda de la pantalla. Son pistas para el diagnóstico.
+
 ## 2.9.12 · Pruebas guiadas de ventanas
 
 En **Experimentales**, consulta el motor activo y despliega los requisitos. Sigue el paso indicado. Si el motor ya está preparado, no se recompila. Selecciona primero **Ventanas negras o recortadas** para probar la geometría. **Imagen que no se actualiza** prueba el repintado RFB. Los interruptores solo seleccionan la próxima sesión.

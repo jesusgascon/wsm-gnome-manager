@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.13 · Duplicate Finder windows
+
+The third switch in **Experiments** tries to hide a second copy of a Finder window inside another. It targets main Finder windows only. An area hidden in macOS may temporarily show the last available image or a flat background. Clipping after leaving full screen is still under investigation.
+
+All three switches remain visible. During a session they show which fixes are active. **Check windows** counts overlapping Finder windows in macOS and flags negative horizontal positions. These are diagnostic clues.
+
 ## 2.9.12 · Guided window tests
 
 Open **Experiments** and review the current engine and requirements. Follow the suggested step. A prepared engine is reused. Try **Black or cropped windows** first for geometry, then **Image does not refresh** for RFB. Switches apply to the next service session.

@@ -474,11 +474,34 @@ def graphics_report():
     return '\n'.join(lines)
 
 
+def finder_overlap(windows):
+    """Count distinct Finder windows that intersect in guest coordinates.
+
+    WSM's covered counter can omit other windows of the same process. Bound
+    pairwise work and never report positions or identifiers to the user.
+    """
+    if len(windows) > 64:
+        return '?'
+    rects = {}
+    for item in windows:
+        wid, x, y = item.get('wid'), item.get('x'), item.get('y')
+        if (type(wid) is not int or not 0 < wid < 2**32 or wid in rects
+                or any(type(v) is not int or abs(v) >= 100000 for v in (x, y))):
+            return '?'
+        rects[wid] = (x, y, x + item['w'], y + item['h'])
+    overlapping = set()
+    for wid, (left, top, right, bottom) in rects.items():
+        for other, (x0, y0, x1, y1) in rects.items():
+            if wid < other and left < x1 and right > x0 and top < y1 and bottom > y0:
+                overlapping.update((wid, other))
+    return str(len(overlapping))
+
+
 def finder_summary(windows):
     unknown = tr('Geometría de Finder sin confirmar')
     if not isinstance(windows, list):
         return unknown
-    sizes = []
+    main = []
     for item in windows:
         if not valid_reply(item) or not isinstance(item.get('bundle'), str):
             return unknown
@@ -486,15 +509,31 @@ def finder_summary(windows):
             continue
         if any(type(item.get(k)) is not int for k in ('layer','missing','w','h','covered')):
             return unknown
-        if item['layer'] != 0 or item['missing'] != 0:
+        menu = item.get('menu', 0)
+        if type(menu) is not int or menu not in (0, 1):
+            return unknown
+        if item['layer'] != 0 or item['missing'] != 0 or menu:
             continue
         w, h, count = item['w'], item['h'], item['covered']
         if not (0 < w < 100000 and 0 < h < 100000 and -1 <= count < 100000):
             return unknown
-        sizes.append(f"{w}×{h} · " + tr('Regiones tapadas') + f" {count if count >= 0 else '?'}")
-    if not sizes:
+        main.append(item)
+    if not main:
         return tr('WSM no indica ventanas principales de Finder en esta muestra.')
-    return tr('Finder en puntos de macOS') + f" ({len(sizes)})\n" + '\n'.join(sizes[:6]) + ('\n…' if len(sizes)>6 else '')
+    lines = [tr('Finder en puntos de macOS') + f" ({len(main)})"]
+    for item in main[:6]:
+        count = item['covered']
+        lines.append(f"{item['w']}×{item['h']} · " + tr('Regiones tapadas') + f" {count if count >= 0 else '?'}")
+    if len(main) > 6:
+        lines.append('…')
+    if all(type(item.get('x')) is int and abs(item['x']) < 100000 for item in main):
+        left = sum(item['x'] < 0 for item in main)
+        if left:
+            lines.append(tr('Posible recorte izquierdo · Ventanas de Finder con posición horizontal negativa') + f' · {left}')
+    if len(main) > 1:
+        lines.append(tr('Ventanas de Finder que se solapan entre sí en macOS') + ' · ' + finder_overlap(main))
+        lines.append(tr('El solapamiento por sí solo no confirma una imagen duplicada en GNOME.'))
+    return '\n'.join(lines)
 
 
 def window_reported(rows, name):

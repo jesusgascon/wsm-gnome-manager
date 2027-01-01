@@ -50,56 +50,82 @@ class Test(unittest.TestCase):
             return self.child
         stack.enter_context(patch.object(lab.subprocess,'Popen',spawn))
     def test_modes(self):
-        for bits in ['01','10','11']:
+        for bits in lab.MODES:
             lab.start(self.m,bits)
             self.assertEqual(lab.identify(self.m,self.child.pid),bits)
             lab.stop(self.m)
             self.assertIsNone(lab.find(self.m))
+    def test_legacy_recovery(self):
+        old=lab.BIN.with_name('previous')
+        lab.BIN.rename(old)
+        env=dict(os.environ,WSM_ROOT=str(self.m.root),WSM_PORT=str(lab.PORT),
+                 WSM_LAB_GEOMETRY='1',WSM_LAB_RFB='0')
+        with patch.object(lab,'PREVIOUS',old):
+            p=subprocess.Popen([old],env=env)
+            import time
+            for _ in range(50):
+                if lab.owner(p.pid):
+                    break
+                time.sleep(.02)
+            self.assertEqual(lab.active_engine(self.m),'10')
+            self.assertEqual(lab.next_action(dict(engine='10',guest='off'),'001'),'legacy')
+            self.assertEqual(lab.next_action(dict(engine='10',guest='ready'),'001'),'overview')
+            lab.stop(self.m)
+            self.assertIsNone(lab.find(self.m))
+
+    def test_incomplete_flags(self):
+        lab.start(self.m,'001')
+        with patch.object(lab.P,'read_bytes',return_value=b'WSM_ROOT='+os.fsencode(self.m.root)+b'\0WSM_LAB_OVERLAP=1\0'):
+            with self.assertRaises(RuntimeError):
+                lab.identify(self.m,self.child.pid)
+
     def test_running(self):
-        lab.start(self.m,'10')
+        lab.start(self.m,'100')
         self.m.api.return_value=dict(state='ready',pid=7)
         with self.assertRaises(RuntimeError): lab.stop(self.m)
         self.assertIsNone(self.child.poll())
     def test_disabled(self):
-        with self.assertRaises(RuntimeError):lab.start(self.m,'00')
+        for bits in ('000','00','01','10','11','002','1111',None):
+            with self.assertRaises(RuntimeError):lab.start(self.m,bits)
+        self.assertIsNone(self.child)
     def test_port(self):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',lab.PORT))
             sock.listen()
-            with self.assertRaises(RuntimeError):lab.start(self.m,'11')
+            with self.assertRaises(RuntimeError):lab.start(self.m,'110')
             with self.assertRaises(RuntimeError):lab.stop(self.m)
     def test_backup(self):
         self.m.list_backups.return_value=([],False)
-        with self.assertRaises(RuntimeError):lab.start(self.m,'01')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'010')
         self.assertIsNone(self.child)
     def test_changed(self):
         self.m.verify.side_effect=lambda *_:lab.BIN.write_bytes(b'changed')
-        with self.assertRaises(RuntimeError):lab.start(self.m,'10')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'100')
         self.assertIsNone(self.child)
     def test_failure(self):
         lab.BIN.write_text('#!/bin/sh\nexit 1\n')
         (self.m.root/'SHA256SUMS').write_text(lab.sha(lab.BIN)+'  wsmd\n')
-        with self.assertRaises(RuntimeError):lab.start(self.m,'10')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'100')
         self.assertIsNone(lab.find(self.m))
     def test_auto(self):
         p=self.m.root/'runtime/config/auto-start'
         p.parent.mkdir(parents=True)
         p.touch()
-        with self.assertRaises(RuntimeError):lab.start(self.m,'01')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'010')
     def test_foreign(self):
         self.m.run.side_effect=None
         self.m.run.return_value=str(os.getpid())
         with self.assertRaises(RuntimeError):lab.stop(self.m)
         self.m.api.assert_not_called()
     def test_incomplete(self):
-        lab.start(self.m,'01')
+        lab.start(self.m,'010')
         self.m.api.return_value=dict(pid=False,state='stopped')
         with self.assertRaises(RuntimeError):lab.stop(self.m)
         self.assertIsNone(self.child.poll())
     def test_revision(self):
         self.m.run.side_effect=None
         self.m.run.return_value='other'
-        with self.assertRaises(RuntimeError):lab.start(self.m,'11')
+        with self.assertRaises(RuntimeError):lab.start(self.m,'110')
         self.assertIsNone(self.child)
 
 class GuidedSteps(unittest.TestCase):
@@ -108,28 +134,28 @@ class GuidedSteps(unittest.TestCase):
 
     def test_prepare_once(self):
         self.info['built']=False
-        self.assertEqual(lab.next_action(self.info,'10'),'prepare')
+        self.assertEqual(lab.next_action(self.info,'100'),'prepare')
         self.info['built']=True
-        self.assertEqual(lab.next_action(self.info,'00'),'choose')
+        self.assertEqual(lab.next_action(self.info,'000'),'choose')
         for bits in lab.MODES:
             self.assertEqual(lab.next_action(self.info,bits),'start')
 
     def test_missing_backup(self):
         self.info['backup']=False
-        self.assertEqual(lab.next_action(self.info,'10'),'copies')
+        self.assertEqual(lab.next_action(self.info,'100'),'copies')
 
     def test_blockers(self):
         for change in (dict(engine='unknown'),dict(guest='unknown'),dict(compatible=False),dict(problem='busy')):
-            self.assertEqual(lab.next_action({**self.info,**change},'11'),'refresh')
+            self.assertEqual(lab.next_action({**self.info,**change},'110'),'refresh')
 
     def test_live_session(self):
         for mode in lab.MODES:
             self.info.update(engine=mode,guest='off')
-            self.assertEqual(lab.next_action(self.info,'00'),'apps')
+            self.assertEqual(lab.next_action(self.info,'000'),'apps')
             self.info.update(guest='ready')
-            self.assertEqual(lab.next_action(self.info,'00'),'test')
+            self.assertEqual(lab.next_action(self.info,'000'),'test')
         self.info['engine']='original'
-        self.assertEqual(lab.next_action(self.info,'10'),'overview')
+        self.assertEqual(lab.next_action(self.info,'100'),'overview')
 
     def test_unknown_service_no_requests(self):
         m=Mock()
@@ -137,18 +163,28 @@ class GuidedSteps(unittest.TestCase):
             self.assertEqual(lab.inspect_session(m)['engine'],'unknown')
         self.assertFalse(m.mock_calls)
 
+    def test_seven_private_results(self):
+        self.assertEqual(set(lab.MODES),{format(i,'03b') for i in range(1,8)})
+        with tempfile.TemporaryDirectory() as d,patch.object(lab,'HERE',Path(d)):
+            for mode in lab.MODES:
+                with patch.object(lab,'active_engine',return_value=mode):
+                    lab.record(None,mode,True)
+            self.assertEqual(len(set(lab.history().splitlines())),7)
+            self.assertIn('Finder',lab.describe('001'))
+            self.assertNotIn('RFB',lab.describe('001'))
+
     def test_results_local_only(self):
-        with tempfile.TemporaryDirectory() as d,patch.object(lab,'HERE',Path(d)),patch.object(lab,'active_engine',return_value='01'):
-            with self.assertRaises(RuntimeError):lab.record(None,'11',True)
-            lab.record(None,'01',False)
-            lab.record(None,'01',True)
-            self.assertEqual([p.read_bytes() for p in Path(d).iterdir()],[b'01+'])
+        with tempfile.TemporaryDirectory() as d,patch.object(lab,'HERE',Path(d)),patch.object(lab,'active_engine',return_value='010'):
+            with self.assertRaises(RuntimeError):lab.record(None,'110',True)
+            lab.record(None,'010',False)
+            lab.record(None,'010',True)
+            self.assertEqual([p.read_bytes() for p in Path(d).iterdir()],[b'010+'])
             self.assertIn('RFB',lab.history())
 
     def test_incomplete_preflight(self):
         with patch.object(lab,'active_engine',return_value='off'),patch.object(lab,'history',return_value=''),patch.object(lab,'compatible',side_effect=RuntimeError('blocked')),patch.object(lab.os.path,'lexists',return_value=False):
             info=lab.inspect_session(Mock())
-            self.assertEqual(lab.next_action(info,'10'),'refresh')
+            self.assertEqual(lab.next_action(info,'100'),'refresh')
 
     def test_listener_confirmation(self):
         with patch.object(lab,'owns_listener',side_effect=[False,True]):

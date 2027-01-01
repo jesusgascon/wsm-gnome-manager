@@ -6,23 +6,26 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.12 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
+**Version 2.9.13 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
-## 2.9.12 · Guided window tests
+## 2.9.13 · Duplicate Finder windows
 
-Open **Experiments** and review the current engine and requirements. Follow the suggested step. A prepared engine is reused. Try **Black or cropped windows** first for geometry, then **Image does not refresh** for RFB. Switches apply to the next service session.
+The third switch in **Experiments** tries to hide a second copy of a Finder window inside another. It targets main Finder windows only. An area hidden in macOS may temporarily show the last available image or a flat background. Clipping after leaving full screen is still under investigation.
 
-After activation, select **Overview → App mode** and check the indicator. Test Finder at the same resolution. Open **Check windows** and optionally record the latest result per combination on this computer. The copyable summary omits paths and guest details. Avoid retrying a launch if the state is uncertain.
+All three switches remain visible. During a session they show which fixes are active. **Check windows** counts overlapping Finder windows in macOS and flags negative horizontal positions. These are diagnostic clues.
 
-Disconnect mounts and shut down from Overview. If the experimental service remains active with macOS off, disable it to return to the original. With the service stopped, you can optionally move the local build to the trash.
+1. Save work, disconnect ~/Mac and shut down macOS from Overview. If the experimental service is still active, disable it and wait for the service to stop. Avoid the GPU desktop close button and other launchers.
+2. Select **Prepare engine** once for Lab03. The previous manager can still use Lab02. A complete backup is required before selecting fixes. **Enable fixes** verifies the latest backup and starts the service with your real profile. Wait for confirmation.
+3. To compare against a geometry test, keep **Black or cropped windows** enabled and add **Duplicate Finder windows**. Leave **Image does not refresh** off. Open **Overview → App mode** and check the indicator.
+4. Open Finder, press Ctrl+N and hold Super while dragging the windows apart. Navigate between test folders. Check the menus and clicks in each window, close the second and check the first window again. Record the result in **Experiments**. Keep the resolution and scale unchanged. Repeat step 1 to restore the original engine.
 
-## 2.9.11 · Experiments
+## Experimental engine requirements
 
-Both switches default to off. Dynamic geometry queries macOS screen dimensions again. RFB repaint requests a full frame after a resize. Both need physical testing. The original engine stays in place.
+All three switches default to off. Dynamic geometry queries macOS screen dimensions again. RFB repaint requests a full frame after a resize. Both need physical testing. The original engine stays in place.
 
-Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. Select one switch and enable the service. This verifies the latest complete backup. Check the engine before and after starting App mode. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
+Save your work, disconnect ~/Mac, shut down macOS and WSM, disable auto-start and avoid other clients. **Prepare engine** downloads and verifies WSM f809034, then builds a private wsmd. Requires that same local checkout, CMake 3.25+, Ninja, Git, curl, g++, pkg-config and Linux port development dependencies. All clients share the real guest and profile. Shut down the guest and disconnect mounts before disabling. Closing the manager does not stop the service. Confirm shutdown before restarting or updating.
 
 ## Changes in 2.9.10
 

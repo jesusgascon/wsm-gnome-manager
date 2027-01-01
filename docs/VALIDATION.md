@@ -113,3 +113,11 @@ El gestor sigue siendo experimental y requiere una instalación WSM existente cu
 Maintainer-reported home validation of 2.9.0: backup restoration followed by successful macOS startup; compact operation reported no savings (128 GiB virtual, 28.31 GiB allocated before and after), with the original retained. No independent host logs or checksums reviewed. Offline candidate checks: 136 tests per umask (135 passed, real-QCOW2 test skipped because qemu-utils is unavailable). GTK smoke and real app-mode resolution reproduction are pending. Initial PR CI subsequently passed all four suites including QCOW2 and GTK smoke.
 
 Validación comunicada por el mantenedor en casa de 2.9.0: restauración seguida de arranque correcto de macOS; compactación sin ahorro (128 GiB virtuales, 28,31 GiB ocupados antes y después), conservando el original. No se han revisado logs ni hashes independientes del anfitrión. Candidato local: 136 pruebas por umask (135 correctas, prueba QCOW2 real omitida por falta de qemu-utils), smoke GTK y reproducción real de resolución en modo apps pendientes. La CI inicial del PR superó después las cuatro series, QCOW2 y GTK.
+
+## Lab03 · Finder
+
+Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` from the source checkout with the unmodified GitHub source archive for the pinned commit. The offline test verifies the archive, applies the manager patch and builds a synthetic C++ test with fake VNC, guest and compositor. It does not start macOS.
+
+En el equipo de prueba, mantén la resolución y la escala. Compara geometría sola y geometría con **Ventanas duplicadas de Finder** sin RFB. Entre sesiones, guarda el trabajo, desconecta ~/Mac, apaga macOS y detén el servicio. En cada sesión abre dos ventanas con Ctrl+N, sepáralas con Super y arrastre y navega en la segunda. Comprueba ventanas grandes y pequeñas, desplegables, clics, cambio de foco, fondo y cierre. Anota por separado la cantidad comunicada por WSM y las imágenes visibles. Detén la prueba si los clics llegan a otra ventana. No compartas rutas ni capturas privadas.
+
+Test leaving full screen separately with a single window. Wait for the image to settle before toggling back. Compare the left edge, title-bar buttons and the diagnostic before and after. A negative x position is only a clue. Record unconfirmed results as such.

@@ -6,26 +6,26 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.12, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.13, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
-## 2.9.12 · Pruebas guiadas de ventanas
+## 2.9.13 · Ventanas duplicadas de Finder
 
-En **Experimentales**, consulta el motor activo y despliega los requisitos. Sigue el paso indicado. Si el motor ya está preparado, no se recompila. Selecciona primero **Ventanas negras o recortadas** para probar la geometría. **Imagen que no se actualiza** prueba el repintado RFB. Los interruptores solo seleccionan la próxima sesión.
+El tercer interruptor de **Experimentales** intenta que la segunda ventana de Finder deje de verse también dentro de la primera. Solo actúa en ventanas principales de Finder. Puede quedar una zona con la última imagen disponible o con un fondo uniforme mientras macOS la mantiene tapada. La salida de pantalla completa se investiga por separado.
 
-Tras activar el servicio, abre **Resumen → Modo apps** y comprueba el indicador. Prueba Finder con la misma resolución y abre **Comprobar ventanas**. Puedes registrar el último resultado por combinación en este equipo. El resumen para copiar excluye rutas y datos del invitado. Si el estado no está confirmado, no repitas el arranque.
+Los tres interruptores están siempre visibles. Durante la sesión muestran qué correcciones están activas. **Comprobar ventanas** cuenta las ventanas que se solapan en macOS y avisa si alguna empieza a la izquierda de la pantalla. Son pistas para el diagnóstico.
 
-Para volver, desconecta los montajes y apaga desde Resumen. Si sigue activo el servicio experimental con macOS apagado, pulsa **Desactivar y volver al original**. Con el servicio detenido puedes enviar la compilación local a la papelera. No hace falta retirarla entre pruebas.
+1. Guarda el trabajo, desconecta ~/Mac y apaga macOS desde Resumen. Si el servicio experimental sigue activo, pulsa **Desactivar y volver al original**. Espera a que indique **Servicio detenido**. Evita la X del escritorio GPU y otros lanzadores.
+2. Pulsa **Preparar motor** una vez para Lab03. Se conserva Lab02 para volver a usarlo con el gestor anterior. Hace falta una copia completa para seleccionar las correcciones. **Activar correcciones** verifica la copia más reciente e inicia el servicio con tu perfil real. Espera la confirmación.
+3. Para comparar con una prueba de geometría, deja activada **Ventanas negras o recortadas** y añade **Ventanas duplicadas de Finder**. Deja apagada **Imagen que no se actualiza**. Abre **Resumen → Modo apps** y comprueba el indicador.
+4. Abre Finder, pulsa Ctrl+N y separa las ventanas con Super y arrastre. Navega entre carpetas de prueba. Comprueba los menús y los clics en ambas, cierra la segunda y revisa el fondo de la primera. Registra el resultado en **Experimentales**. Mantén la resolución y la escala. Para volver al original, repite el paso 1.
 
-## 2.9.11 · Experimentales
+## Requisitos del motor experimental
 
-El gestor conserva el motor original. Los dos interruptores empiezan desactivados. La geometría dinámica vuelve a consultar las dimensiones de macOS. El repintado RFB pide una imagen completa al cambiar el tamaño. Falta validar ambos en equipos reales.
+El gestor conserva el motor original. Los tres interruptores empiezan desactivados. La geometría dinámica vuelve a consultar las dimensiones de macOS. El repintado RFB pide una imagen completa al cambiar el tamaño. Falta validar ambos en equipos reales.
 
-1. Guarda el trabajo, desconecta ~/Mac y apaga macOS y WSM. Mantén una copia verificada y desactiva el arranque automático de WSM. Evita otros clientes durante el cambio.
-2. En **Experimentales**, pulsa **Preparar motor**. Descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias.
-3. Activa un solo interruptor y pulsa **Activar servicio experimental**. Se verifica la copia completa más reciente. Comprueba el motor antes y después de abrir **Resumen → Modo apps**. El servicio comparte tu máquina real, dispositivos y perfil con todas las aplicaciones. Comprueba Finder a la resolución que ya funciona.
-4. Para volver, apaga macOS, desconecta los montajes y pulsa **Desactivar y volver al original**. Comprueba el estado antes de arrancar normalmente o actualizar. Cerrar el gestor o mover un interruptor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
+Desactiva el arranque automático y evita otros clientes. **Preparar motor** descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias. Cerrar el gestor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
 
 ## Cambios en 2.9.10
 

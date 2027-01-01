@@ -22,8 +22,8 @@ modified version of WSM 0.2.9: a Linux host was added in 2026 by kekurttel,
 with changes across src/, tests/, packaging/, scripts/ and the documentation.
 The repository's history lists every modified file.
 
-Lab02 changes to the Linux port for this test only
-src/wsm-runtime/src/window_streamer.cpp — optional geometry and RFB experiments.
+Lab03 changes to the Linux port for this test only
+src/wsm-runtime/src/window_streamer.cpp — optional geometry, RFB and Finder overlap experiments.
 src/wsm-runtime/src/wsmd.cpp — disable auto-start and builder resume on service startup.
 
                                  Apache License

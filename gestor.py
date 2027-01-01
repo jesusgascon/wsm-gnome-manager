@@ -527,9 +527,12 @@ class Window(Adw.ApplicationWindow):
             self.lab_checks.append(check)
         self.lab_choices=group(page,tr('Correcciones para la próxima sesión'))
         self.lab_switches=[]
+        self.lab_syncing=False
+        self.lab_showing_active=False
         for title,sub in (
             (tr('Ventanas negras o recortadas'),tr('Geometría dinámica. Vuelve a consultar las dimensiones de macOS para ajustar la imagen y los clics.')),
-            (tr('Imagen que no se actualiza'),tr('Repintado RFB. Pide la imagen completa cuando cambia el tamaño de pantalla por RFB.'))):
+            (tr('Imagen que no se actualiza'),tr('Repintado RFB. Pide la imagen completa cuando cambia el tamaño de pantalla por RFB.')),
+            (tr('Ventanas duplicadas de Finder'),tr('Intenta ocultar la copia de una ventana que aparece dentro de otra al separarlas en GNOME.'))):
             sw=Gtk.Switch(valign=Gtk.Align.CENTER)
             row(self.lab_choices,title,sub,sw)
             self.lab_switches.append(sw)
@@ -543,13 +546,14 @@ class Window(Adw.ApplicationWindow):
         self.lab_back.set_halign(Gtk.Align.START)
         page.append(self.lab_back)
         help_group=group(page,tr('Ayuda y resultados'))
-        guide=Adw.ExpanderRow(title=tr('Cómo probar con Finder'),subtitle=tr('Prueba primero la geometría y mantén la resolución habitual.'))
+        guide=Adw.ExpanderRow(title=tr('Cómo probar con Finder'),subtitle=tr('Mantén la resolución habitual y cambia una sola opción por prueba.'))
         help_group.add(guide)
         for title,sub in (
             (tr('1. Compara con el original'),tr('Abre Finder y Calculadora. Guarda el trabajo, desconecta ~/Mac y apaga desde Resumen. Desactiva el arranque automático de WSM.')),
             (tr('2. Prepara una vez'),tr('Prepara el motor, selecciona una corrección y activa el servicio. Se verifica la copia más reciente. Espera la confirmación antes de abrir aplicaciones.')),
             (tr('3. Comprueba la imagen'),tr('Abre Modo apps desde Resumen. Vuelve aquí para confirmar el motor. Prueba la barra superior, los clics en los extremos, el arrastre y el redimensionado.')),
-            (tr('4. Cambia de prueba'),tr('Apaga macOS y cierra el servicio antes de probar solo RFB o ambos. Cerrar el gestor no detiene el servicio. No uses la X del escritorio GPU.'))):
+            (tr('4. Busca imágenes duplicadas'),tr('Pulsa Ctrl+N en Finder. Separa las ventanas con Super y arrastre. Cambia de carpeta en la segunda y comprueba si también aparece dentro de la primera. Revisa los menús y los clics.')),
+            (tr('5. Cambia de prueba'),tr('Guarda el trabajo, desconecta ~/Mac y apaga macOS desde Resumen. Desactiva el servicio experimental antes de elegir otra combinación. Cerrar el gestor no detiene el servicio.'))):
             guide.add_row(Adw.ActionRow(title=title,subtitle=sub))
         self.lab_results=Adw.ExpanderRow(title=tr('Último resultado por combinación'))
         help_group.add(self.lab_results)
@@ -561,10 +565,10 @@ class Window(Adw.ApplicationWindow):
             self.lab_save.append(item)
         row(help_group,tr('Diagnóstico sin datos personales'),tr('Solo versión, motor y estado de las comprobaciones.'),
             button(tr('Copiar'),self.copy_lab))
-        self.lab_remove=row(help_group,tr('Retirar el motor experimental'),tr('Mueve la compilación local a la papelera.'),
+        self.lab_remove=row(help_group,tr('Retirar el motor experimental'),tr('Mueve solo el motor Lab03 a la papelera.'),
                             button(tr('Retirar…'),lambda:self.lab_do('trash')))
         for sw in self.lab_switches:
-            sw.connect('notify::active',lambda *_:self.paint_lab())
+            sw.connect('notify::active',lambda *_:None if self.lab_syncing else self.paint_lab())
         self.paint_lab()
         if not getattr(self,'testing',False):
             self.stack.connect('notify::visible-child-name',lambda *_:self.lab_tick())
@@ -595,7 +599,7 @@ class Window(Adw.ApplicationWindow):
                     self.lab_tick()
                 return
             if summary:
-                engine=info if info in lab.MODES else ''
+                engine=info if info in lab.ENGINES else ''
                 self.lab_summary.set_label(tr('Motor experimental activo')+' · '+lab.describe(engine))
                 self.lab_summary.set_visible(bool(engine))
                 if self.stack.get_visible_child_name()==tr('Experimentales'):
@@ -617,7 +621,7 @@ class Window(Adw.ApplicationWindow):
     def paint_lab(self):
         info=self.lab_info or {}
         engine=info.get('engine','unknown')
-        active=engine in lab.MODES
+        active=engine in lab.ENGINES
         name=lab.describe(engine) if active else {'off':tr('Servicio detenido'),'original':tr('Motor original')}.get(engine,tr('Sin confirmar'))
         if active:
             name=tr('Motor experimental activo')+' · '+name
@@ -633,24 +637,43 @@ class Window(Adw.ApplicationWindow):
             msg={True:yes,False:no}.get(info.get(key),tr('Sin comprobar'))
             widget.set_subtitle(msg)
             self.lab_values.append(widget.get_title()+' · '+msg)
-        self.lab_details.set_subtitle((tr('Motor experimental')+' · '+self.lab_values[3].split(' · ',1)[1]) if engine=='off' else tr('Consulta los detalles antes de activar.'))
+        if active:
+            detail=tr('Motor anterior · Lab02') if engine in lab.LEGACY else tr('Motor experimental · Lab03')
+        elif engine=='off':
+            detail='Lab03 · '+self.lab_checks[1].get_subtitle()
+        else:
+            detail=tr('Consulta los detalles antes de activar.')
+        self.lab_details.set_subtitle(detail)
+        # When a service is active these are read-only indicators. Never
+        # carry those bits into the next selection after a stop or a lost probe.
+        can_select=lab.next_action(info,'000')=='choose'
+        self.lab_choices.set_title(tr('Correcciones activas') if active else tr('Correcciones para la próxima sesión'))
+        self.lab_syncing=True
+        try:
+            for index,sw in enumerate(self.lab_switches):
+                if not can_select or self.lab_showing_active:
+                    sw.set_active(active and index<len(engine) and engine[index]=='1')
+                sw.set_sensitive(can_select)
+            self.lab_showing_active=active
+        finally:
+            self.lab_syncing=False
         action=lab.next_action(info,self.lab_bits())
         buttons={
             'refresh':(tr('Volver a comprobar'),tr('Comprueba el estado de WSM antes de continuar.')),
             'overview':(tr('Ir a Resumen'),tr('Guarda el trabajo y apaga macOS desde Resumen antes de cambiar de motor.')),
-            'prepare':(tr('Preparar motor'),tr('Paso 1 de 3 · Descarga y compila el motor una sola vez.')),
+            'legacy':(tr('Volver al motor original'),tr('El motor anterior sigue activo. Desactívalo antes de preparar el nuevo.')),
+            'prepare':(tr('Preparar motor'),tr('Paso 1 de 3 · Prepara Lab03 para elegir correcciones. Se conserva la compilación anterior.')),
             'copies':(tr('Ir a Copias'),tr('Crea una copia completa antes de activar el servicio.')),
-            'choose':(tr('Activar correcciones'),tr('Paso 2 de 3 · Selecciona una corrección. Recomendamos empezar por la primera.')),
+            'choose':(tr('Activar correcciones'),tr('Paso 2 de 3 · Elige qué probar. Puedes combinar las correcciones.')),
             'start':(tr('Activar correcciones'),tr('Paso 2 de 3 · Verifica la copia e inicia el servicio sin arrancar macOS.')),
             'apps':(tr('Ir a Resumen'),tr('Paso 3 de 3 · Pulsa Modo apps en Resumen y vuelve para comprobar el motor.')),
             'test':(tr('Comprobar ventanas'),tr('Prueba Finder y registra el resultado. Para cambiar de motor, apaga macOS.'))}
         caption,message=buttons[action]
         self.lab_next.set_label(info.get('problem') or message)
         self.lab_go.set_label(caption)
-        self.lab_go.set_visible(action!='refresh')
+        self.lab_go.set_visible(action not in ('refresh','legacy'))
         self.lab_go.set_sensitive(action!='choose')
-        self.lab_choices.set_visible(action in ('choose','start'))
-        self.lab_back.set_visible(action=='apps')
+        self.lab_back.set_visible(action in ('apps','legacy'))
         self.lab_remove.set_visible(engine=='off' and info.get('built') is True)
         for item in self.lab_save:
             item.set_visible(action=='test')
@@ -681,7 +704,7 @@ class Window(Adw.ApplicationWindow):
             'prepare':(tr('Preparar motor'),tr('Se descargará WSM desde GitHub y se compilará una copia local. Necesita herramientas de desarrollo y puede tardar varios minutos. No arranca macOS.'),lab.prepare),
             'start':(tr('Activar correcciones'),lab.describe(bits)+'\n'+tr('Se verificará la última copia y se iniciará el servicio con tu perfil real. Espera al resultado antes de abrir apps.'),lambda manager,progress:lab.start(manager,bits,progress)),
             'stop':(tr('Volver al motor original'),tr('Con macOS apagado se cerrará el servicio experimental. El arranque siguiente será normal.'),lab.stop),
-            'trash':(tr('Retirar el motor experimental'),tr('Se moverá a la papelera solo el motor experimental. Para volver a usarlo tendrás que prepararlo de nuevo.'),lab.trash_engine),
+            'trash':(tr('Retirar el motor experimental'),tr('Se moverá Lab03 a la papelera. Lab02 y el motor original se conservan. Para volver a usar Lab03 tendrás que prepararlo de nuevo.'),lab.trash_engine),
             'record':(tr('Registrar resultado'),'',lambda manager:lab.record(manager,engine,ok))}
         title,body,fn=tasks[action]
         def execute():
