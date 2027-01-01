@@ -2,6 +2,12 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.18 · Lab06 al reiniciar
+
+Experimentales conserva la selección mientras el gestor siga abierto, incluso si se detiene el servicio o falla una consulta. Puedes marcar **Recordar las correcciones seleccionadas** con Lab06 en marcha. Si se ha detenido el servicio, vuelve a activar las correcciones antes de arrancar macOS.
+
+Resumen avisa si hay correcciones pendientes y comprueba el motor experimental y su combinación al arrancar y reiniciar. Ayuda explica cómo volver a GNOME sin apagar macOS. Puedes reutilizar la compilación de Lab06 de la 2.9.17.
+
 ## 2.9.17 · Fondo de macOS y selección de correcciones
 
 Prepara Lab06 una vez desde **Experimentales**. **Conservar el fondo de macOS** evita que el observador de ventanas sustituya el fondo en cualquiera de los modos. Si WSM ya lo cambió, vuelve a elegirlo en macOS después de activar la corrección.

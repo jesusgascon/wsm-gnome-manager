@@ -260,7 +260,8 @@ about.destroy()
 keyboard=w.keyboard_help()
 assert isinstance(keyboard,Adw.Window)
 keys=[v.get_label() for v in descendants(keyboard.get_content()) if isinstance(v,Gtk.Label)]
-assert 'Super + Esc' in keys and 'Ctrl + Alt + G' in keys
+assert 'Super + Esc' in keys and 'Ctrl + Alt + G' in keys and 'Alt + Tab' in keys
+assert w.fullscreen_hint() in w.mode_buttons['start'][0].get_tooltip_text()
 keyboard.destroy()
 
 # Exercise the backup delete UI with synthetic selection and no real deletion.
@@ -413,13 +414,25 @@ def tool_action(title):
  page=w.stack.get_child_by_name(tr('Herramientas'))
  item=next(v for v in descendants(page) if isinstance(v,Adw.ActionRow) and v.get_title()==tr(title))
  next(v for v in descendants(item) if isinstance(v,Gtk.Button) and v.get_label()==tr('Abrir')).emit('clicked')
-with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.object(m,'back',Path(temp)/'backups'), \
-     patch.object(m,'vm',Path(temp)/'wsm-default'), patch.object(m,'check_location'), \
-     patch.object(m,'check'), patch.object(m.equipo,'mounts',return_value={}), \
-     patch.object(w.reverse,'disconnect') as disconnect, patch.object(m,'run') as command, \
-     patch('gestor.worker',immediate), patch.object(w,'report') as report, \
-     patch.object(w,'refresh'), patch.object(w,'notify_completion'), \
-     patch.object(Gio.AppInfo,'launch_default_for_uri') as web:
+# Keep the fixture below Ubuntu's Python 3.12 static block limit.
+from contextlib import ExitStack
+with TemporaryDirectory() as temp, ExitStack() as stack:
+ enter=stack.enter_context
+ enter(patch.object(m,'root',Path(temp)))
+ enter(patch.object(m,'back',Path(temp)/'backups'))
+ enter(patch.object(w,'lab_draft',None))
+ enter(patch('gestor.lab.active_engine',return_value='off'))
+ enter(patch.object(m,'vm',Path(temp)/'wsm-default'))
+ enter(patch.object(m,'check_location'))
+ enter(patch.object(m,'check'))
+ enter(patch.object(m.equipo,'mounts',return_value={}))
+ disconnect=enter(patch.object(w.reverse,'disconnect'))
+ command=enter(patch.object(m,'run'))
+ enter(patch('gestor.worker',immediate))
+ report=enter(patch.object(w,'report'))
+ enter(patch.object(w,'refresh'))
+ enter(patch.object(w,'notify_completion'))
+ web=enter(patch.object(Gio.AppInfo,'launch_default_for_uri'))
  m.vm.mkdir()
  (m.vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib=1')
  pending=m.back/'.restaurar-interrupted'
@@ -475,6 +488,8 @@ with TemporaryDirectory() as temp, patch.object(m,'root',Path(temp)), patch.obje
     Window.poll(w)
     assert w.restart_button.get_sensitive() and w.stop_button.get_sensitive()
     assert w.gpu_warning.get_visible() == (mode.get('gpu_desktop') is True)
+    if w.gpu_warning.get_visible():
+     assert w.fullscreen_hint() in w.gpu_warning.get_text()
     assert tr('macOS en marcha') in w.state.get_text()
     assert tr('Resolución sin confirmar') in w.gpu.get_subtitle()
     assert [k for k,(b,_) in w.mode_buttons.items() if b.has_css_class('suggested-action')]==([expected] if expected else [])
@@ -850,6 +865,15 @@ dialog=w.compact_dialog(dict(virtual=64*2**30,before=20*2**30,after=15*2**30,rec
 assert any(isinstance(v,Adw.ActionRow) and v.get_title()==tr('Espacio recuperado') for v in descendants(dialog.get_content()))
 dialog.destroy()
 # Restart dialog confirms a chosen mode; no real VM shutdown or launch.
+with patch.object(w,'lab_draft','1111'), patch.object(w,'lab_observed_engine','off'), \
+     patch.object(w,'confirm') as ask, patch.object(w,'task') as run:
+ for key in ('window','start','apps'):
+  w.action(key)
+  w.restart_in_mode(key)
+ assert ask.call_count==6 and all(tr('Experimentales') in args.args[1] for args in ask.call_args_list)
+ run.assert_not_called()
+ w.lab_observed_engine='1111'
+ assert not w.inactive_fixes_warning()
 with patch.object(w,'restart_in_mode') as restart:
  w.last_mode='apps'
  dialog=w.restart_dialog()
@@ -862,9 +886,17 @@ with patch.object(w,'restart_in_mode') as restart:
   dialog=w.restart_dialog()
   mode=next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.DropDown))
   mode.set_selected(index)
+  hint=next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.Label) and v.get_text()==w.fullscreen_hint())
+  assert hint.get_visible()==(index==1)
   next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Reiniciar')).emit('clicked')
   restart.assert_called_with(key)
  assert restart.call_count==3
+ with patch.object(w,'lab_observed_engine','1111'), patch.object(w,'toast') as warn:
+  dialog=w.restart_dialog()
+  w.lab_observed_engine='original'
+  next(v for v in descendants(dialog.get_content()) if isinstance(v,Gtk.Button) and v.get_label()==tr('Reiniciar')).emit('clicked')
+  warn.assert_called_once()
+  assert restart.call_count==3
 # Backup entry is separate from the Adw row list, with an explicit label.
 assert isinstance(w.copyname.get_parent(),Gtk.Box)
 assert w.copyname.get_parent().get_first_child() is not w.copyname
@@ -939,7 +971,9 @@ for key in list(w.cards)[:1]:
  assert not w.cards[key][1].get_spinning()
 # Never write or load the real profile's Lab06 choices during the installer smoke test.
 with TemporaryDirectory() as temp, patch.object(w,'desktop_prefs',DesktopPreferences(dict(root='test'),Path(temp))), \
-     patch.object(w,'desktop_settings',{}), patch.object(w,'lab_saved',None):
+     patch.object(w,'desktop_settings',{}), patch.object(w,'lab_saved',None), patch.object(w,'lab_draft',None):
+ w.lab_info=None
+ w.paint_lab()
  panel=w.stack.get_child_by_name(tr("Experimentales"))
  assert panel is not None
  switches=[v for v in descendants(w.lab_choices) if isinstance(v,Gtk.Switch)]
@@ -958,6 +992,23 @@ with TemporaryDirectory() as temp, patch.object(w,'desktop_prefs',DesktopPrefere
  w.paint_lab()
  assert w.lab_choices.get_visible() and not w.lab_go.get_sensitive()
  assert all(sw.get_sensitive() for sw in switches)
+ # A manager opened during an existing session may first see it in Overview.
+ # Only Lab06 can seed a fresh draft, and no probe can write preferences.
+ with patch.object(w.desktop_prefs,'save') as save,patch.object(w,'task') as run:
+  w.paint_lab_summary('Lab05:111')
+  assert w.lab_draft is None
+  w.paint_lab_summary('1111')
+  assert w.lab_observed_engine=='1111' and w.lab_draft=='1111'
+  w.paint_lab_summary(None)
+  assert w.lab_observed_engine=='unknown'
+  w.paint_lab()
+  assert w.lab_bits()=='1111' and not w.lab_remember.get_active()
+  for sw in switches:sw.set_active(False)
+  w.paint_lab_summary('1111')
+  w.paint_lab()
+  assert w.lab_bits()=='0000' and not w.lab_go.get_sensitive()
+  save.assert_not_called()
+  run.assert_not_called()
  w.lab_switches[2].set_active(True)
  assert w.lab_go.get_sensitive() and w.lab_bits()=='0010'
  w.lab_switches[0].set_active(True)
@@ -1019,6 +1070,7 @@ with TemporaryDirectory() as temp, patch.object(w,'desktop_prefs',DesktopPrefere
  assert w.lab_back.get_visible() and w.lab_choices.get_visible()
  assert w.lab_bits()=='0110' and not any(sw.get_sensitive() for sw in switches)
  assert 'Finder' in w.lab_summary.get_text()
+ assert tr('Fondo') in w.lab_remember_row.get_subtitle() and w.lab_draft=='1011'
  w.lab_info.update(guest='ready')
  w.paint_lab()
  assert w.lab_go.get_label()==tr('Comprobar ventanas') and not w.lab_back.get_visible()
@@ -1033,14 +1085,40 @@ with TemporaryDirectory() as temp, patch.object(w,'desktop_prefs',DesktopPrefere
   assert w.lab_bits()=='1011'
  w.lab_remember.set_active(False)
  assert w.desktop_prefs.load()['lab06_selection'] is None
- assert not w.lab_reminder.get_visible()
+ assert w.lab_reminder.get_visible()
  assert w.lab_bits()=='1011'
- w.lab_info.update(engine='original')
+ w.lab_switches[1].set_active(True)
+ # Changing guest state, losing a probe, and waiting for preflight must not
+ # reset this session's selection or start the service.
+ with patch.object(w.desktop_prefs,'save') as save,patch.object(w,'task') as run:
+  for engine,guest,problem in (('1111','ready',''),('1111','off',''),('unknown','unknown',''),
+                               ('off','off','busy'),('original','off',''),('off','off','')):
+   w.lab_info.update(engine=engine,guest=guest,problem=problem)
+   w.paint_lab()
+   assert w.lab_bits()=='1111' and w.lab_draft=='1111'
+   assert all(sw.get_sensitive()==(engine=='off' and not problem) for sw in switches)
+   assert not w.lab_remember.get_active()
+  save.assert_not_called()
+  run.assert_not_called()
+ assert w.lab_go.get_sensitive() and w.lab_reminder.get_visible()
+ # Remember the confirmed running Lab06 combination even after startup.
+ w.lab_info.update(engine='1111',guest='ready')
  w.paint_lab()
- assert not any(sw.get_sensitive() for sw in switches)
- w.lab_info.update(engine='off')
+ assert w.lab_remember.get_sensitive()
+ with patch.object(w,'task') as run:
+  w.lab_remember.set_active(True)
+  assert w.desktop_prefs.load()['lab06_selection']=='1111'
+  with patch.object(w,'report') as warn,patch.object(w.desktop_prefs,'save',side_effect=RuntimeError('test')) as save:
+   w.lab_remember.set_active(False)
+   warn.assert_called_once()
+   save.assert_called_once()
+   assert w.lab_remember.get_active() and w.lab_draft=='1111'
+  run.assert_not_called()
+ w.lab_info.update(engine='off',guest='off')
  w.paint_lab()
- assert w.lab_bits()=='0000' and not w.lab_go.get_sensitive()
+ assert w.lab_bits()=='1111' and w.lab_remember.get_active()
+ w.lab_remember.set_active(False)
+ assert w.lab_draft=='1111' and w.desktop_prefs.load()['lab06_selection'] is None
  w.lab_info.update(engine='unknown',problem='/home/private/example')
  w.paint_lab()
  with patch.object(w,'get_clipboard') as clip:

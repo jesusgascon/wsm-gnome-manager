@@ -187,6 +187,7 @@ class Window(Adw.ApplicationWindow):
         self.gpu_warning = label(tr('No cierres el escritorio GPU con la X. Puede cortar la alimentación de la máquina. Apaga desde macOS o el gestor.'), 'warning')
         self.gpu_warning.set_visible(False)
         launch_section.append(self.gpu_warning)
+        self.mode_buttons['start'][0].set_tooltip_text(self.fullscreen_hint())
         self.quick_buttons = {}
         self.quick = box(space=8)
         home.append(self.quick)
@@ -509,6 +510,9 @@ class Window(Adw.ApplicationWindow):
         self.lab_summary.set_visible(False)
         home.insert_child_after(self.lab_summary,head)
         self.lab_saved=self.desktop_settings.get('lab06_selection')
+        # None means no choice yet. An explicitly empty selection ('0000') counts.
+        self.lab_draft=self.lab_saved
+        self.lab_observed_engine='unknown'
         self.lab_reminder=box(False, 8)
         self.lab_reminder_text=label('')
         self.lab_reminder_text.set_hexpand(True)
@@ -546,9 +550,7 @@ class Window(Adw.ApplicationWindow):
             sw.update_property([Gtk.AccessibleProperty.DESCRIPTION],[sub])
             self.lab_switches.append(sw)
         self.lab_remember=Gtk.Switch(valign=Gtk.Align.CENTER)
-        remember_help=tr('Preselecciona los ajustes en este equipo. Pulsa Activar correcciones en cada sesión para usarlos.')
-        row(group(page,''),tr('Recordar las correcciones seleccionadas'),remember_help,self.lab_remember)
-        self.lab_remember.update_property([Gtk.AccessibleProperty.DESCRIPTION],[remember_help])
+        self.lab_remember_row=row(group(page,''),tr('Recordar las correcciones seleccionadas'),'',self.lab_remember)
         self.lab_next=label('', 'heading')
         page.append(self.lab_next)
         self.lab_go=button(tr('Consultando…'),self.lab_click,'suggested-action')
@@ -640,33 +642,61 @@ class Window(Adw.ApplicationWindow):
         return ''.join(str(int(sw.get_active())) for sw in self.lab_switches)
 
     def paint_lab_summary(self,engine):
+        self.lab_observed_engine=engine or 'unknown'
+        # Opening the manager while Lab06 is running can seed an empty draft.
+        # Never replace the user's choices or promote an older build's flags.
+        if self.lab_draft is None and engine in lab.MODES:
+            self.lab_draft=engine
         active=engine in lab.ENGINES
         self.lab_summary.set_label(tr('Motor experimental activo')+' · '+lab.describe(engine) if active else '')
         self.lab_summary.set_visible(active)
-        pending=self.lab_saved in lab.MODES and not active
+        pending=self.lab_draft in lab.MODES and not active
         self.lab_reminder.set_visible(pending)
         if pending:
-            hint=tr('Selección guardada. Comprueba el motor antes de arrancar.')
-            if engine in ('off','original') and self.lab_saved[3]=='1':
-                hint=tr('Correcciones guardadas sin activar. El motor original puede sustituir el fondo.')
-            self.lab_reminder_text.set_label(hint+'\n'+lab.describe(self.lab_saved))
+            if self.lab_saved is None:
+                hint=tr('Selección temporal. Comprueba el motor antes de arrancar.')
+            else:
+                hint=tr('Selección guardada. Comprueba el motor antes de arrancar.')
+            if engine in ('off','original') and self.lab_draft[3]=='1':
+                hint=tr('Correcciones sin activar. El motor original puede sustituir el fondo.')
+            self.lab_reminder_text.set_label(hint+'\n'+lab.describe(self.lab_draft))
 
     def lab_changed(self,widget,*_):
         if self.lab_syncing:
             return
-        # Service probes and read-only legacy indicators never update preferences.
-        remember=self.lab_remember.get_active()
-        selection=self.lab_bits() if remember else None
-        forgetting=widget is self.lab_remember and not remember
-        if selection!=self.lab_saved and (self.lab_editing or forgetting):
+        if widget is self.lab_remember:
+            remember=widget.get_active()
+            if remember==(self.lab_saved is not None):
+                return  # A delayed notification after restoring a failed save.
+            engine=(self.lab_info or {}).get('engine')
+            if not remember:
+                selection=None
+            elif self.lab_editing:
+                selection=self.lab_bits()
+            elif engine in lab.MODES and engine==self.lab_observed_engine:
+                selection=engine
+            else:
+                self.paint_lab()
+                return
+        elif self.lab_editing:
+            selection=self.lab_bits()
+            if self.lab_saved is None:
+                self.lab_draft=selection
+                self.paint_lab()
+                return
+        else:
+            return
+        if selection!=self.lab_saved:
             try:
                 self.desktop_settings=self.desktop_prefs.save(
                     dict(lab06_selection=selection),expected=dict(lab06_selection=self.lab_saved))
                 self.lab_saved=selection
             except (OSError,ValueError,RuntimeError) as exc:
                 self.lab_saved=self.desktop_prefs.load().get('lab06_selection')
-                self.lab_editing=False
                 self.report('Error',exc)
+            # Turning off persistence keeps the draft until the manager closes.
+            if self.lab_saved is not None:
+                self.lab_draft=self.lab_saved
         self.paint_lab()
 
     def paint_lab(self):
@@ -694,20 +724,26 @@ class Window(Adw.ApplicationWindow):
         else:
             detail=tr('Consulta los detalles antes de activar.')
         self.lab_details.set_subtitle(detail)
-        # Restore a saved selection only on entry into the editable state.
-        # Keep unsaved choices during periodic probes of that same state.
         can_select=lab.next_action(info,'0000')=='choose'
-        flags=lab.flags(engine)
-        if can_select:
-            flags=self.lab_bits() if self.lab_editing else (self.lab_saved or '')
+        # Status widgets are a view, never the source of the next selection.
+        flags=lab.flags(engine) if active else (self.lab_draft or '')
         self.lab_choices.set_title(tr('Correcciones activas') if active else tr('Correcciones para la próxima sesión'))
+        if self.lab_saved is not None:
+            saved=lab.describe(self.lab_saved) if self.lab_saved in lab.MODES else tr('Ninguna corrección')
+            help_text=tr('Selección guardada para la próxima vez. La activación es manual.')+'\n'+saved
+        elif engine in lab.MODES:
+            help_text=tr('Activa esta opción para recordar las correcciones que usa Lab06 ahora.')
+        else:
+            help_text=tr('La selección se mantiene mientras el gestor siga abierto. Activa esta opción para conservarla al volver a abrirlo.')
+        self.lab_remember_row.set_subtitle(GLib.markup_escape_text(help_text))
+        self.lab_remember.update_property([Gtk.AccessibleProperty.DESCRIPTION],[help_text])
         self.lab_syncing=True
         try:
             for index,sw in enumerate(self.lab_switches):
                 sw.set_active(index<len(flags) and flags[index]=='1')
                 sw.set_sensitive(can_select)
             self.lab_remember.set_active(self.lab_saved is not None)
-            self.lab_remember.set_sensitive(can_select or self.lab_saved is not None)
+            self.lab_remember.set_sensitive(can_select or engine in lab.MODES or self.lab_saved is not None)
             self.lab_editing=can_select
         finally:
             self.lab_syncing=False
@@ -876,6 +912,10 @@ class Window(Adw.ApplicationWindow):
                  tr('4. Para volver, guarda la resolución anterior y repite el apagado completo. Si ya usabas 1080p, omite el cambio. Esta guía no modifica ajustes.')]
         self.report(tr('Ventanas negras, en blanco o recortadas'), '\n\n'.join(steps))
 
+    @staticmethod
+    def fullscreen_hint():
+        return tr('Para volver a GNOME sin apagar macOS, pulsa Ctrl + Alt + G, suelta las teclas y usa Alt + Tab. La ventana seguirá abierta.')
+
     def keyboard_help(self):
         heading=tr('Teclado y atajos')
         win=Adw.Window(transient_for=self,modal=True,title=heading,**self.dialog_size(680,550))
@@ -898,6 +938,8 @@ class Window(Adw.ApplicationWindow):
         g=group(body,tr('Recuperar el teclado'))
         row(g,'Super + Esc',tr('Restaurar los atajos de GNOME.'))
         row(g,'Ctrl + Alt + G',tr('Liberar o recuperar el teclado en el escritorio de WSM para Linux.'))
+        row(g,'Alt + Tab',self.fullscreen_hint())
+        row(g,tr('Volver a una ventana'),tr('Con el teclado liberado, prueba el atajo de GNOME para cambiar el modo a pantalla completa. Si no está asignado, puedes configurarlo en Teclado → Atajos → Ventanas. Depende de la versión de Reims y de GNOME.'))
         row(g,'Super (⌘)',tr('Tecla Comando en el escritorio completo de macOS; en modo apps se usa Ctrl.'))
         g=group(body,tr('Seguridad'))
         row(g,tr('Permiso por aplicación'),tr('Si Reims-vGPU aparece en Ajustes de Ubuntu → Aplicaciones, revisa allí el permiso. El gestor no lo concede automáticamente.'))
@@ -2565,6 +2607,13 @@ class Window(Adw.ApplicationWindow):
         choice.set_valign(Gtk.Align.CENTER)
         choice.set_selected(modes.index(self.last_mode))
         row(g,tr('Arrancar después del apagado'),'',choice)
+        hint=label(self.fullscreen_hint())
+        hint.set_visible(choice.get_selected()==1)
+        choice.connect('notify::selected',lambda selector,*_:hint.set_visible(selector.get_selected()==1))
+        content.append(hint)
+        observed=self.lab_observed_engine
+        if observed in lab.ENGINES:
+            content.append(label(tr('Motor experimental activo')+' · '+lab.describe(observed)))
         buttons = box(False,8)
         buttons.set_halign(Gtk.Align.END)
         self.dialog_actions(outer, buttons)
@@ -2572,6 +2621,9 @@ class Window(Adw.ApplicationWindow):
         def execute():
             mode = modes[choice.get_selected()]
             win.destroy()
+            if observed!=self.lab_observed_engine and (observed in lab.ENGINES or self.lab_observed_engine in lab.ENGINES):
+                self.toast(tr('No se pudo confirmar el mismo motor y sus correcciones. Comprueba Resumen y Experimentales antes de repetir la operación.'))
+                return
             self.restart_in_mode(mode)
         buttons.append(button(tr('Reiniciar'),execute,'suggested-action'))
         win.present()
@@ -2586,14 +2638,30 @@ class Window(Adw.ApplicationWindow):
                 control.remove_css_class('suggested-action')
                 control.set_label(title)
 
+    def inactive_fixes_warning(self):
+        if self.lab_draft in lab.MODES and self.lab_observed_engine not in lab.ENGINES:
+            return tr('Hay correcciones seleccionadas sin activar o sin confirmar. Si continúas, WSM puede usar el motor original y cambiar el fondo. Para comprobarlas, cancela y abre Experimentales.')
+        return ''
+
     def restart_in_mode(self, mode):
+        if self.busy or self.rev_auto_busy or self.update_restart_required or self.launches:
+            self.toast(tr('Espera a que termine la operación antes de continuar.'))
+            return
+        warning=self.inactive_fixes_warning()
+        if warning:
+            self.confirm(tr('¿Reiniciar sin confirmar las correcciones?'), warning, lambda:self.run_restart(mode))
+            return
+        self.run_restart(mode)
+
+    def run_restart(self, mode):
         if self.busy or self.rev_auto_busy or self.update_restart_required or self.launches:
             self.toast(tr('Espera a que termine la operación antes de continuar.'))
             return
         self.rev_wait_off = False
         self.rev_next_auto = time.monotonic() + 30
+        check_engine=lab.boot_guard(m,self.lab_observed_engine)
         def launch():
-            return m.restart_vm(mode, self.reverse.disconnect)
+            return m.restart_vm(mode, self.reverse.disconnect, check_engine=check_engine)
         def done(out, err):
             self.rev_next_auto = time.monotonic() + 30
             if not err:
@@ -2604,7 +2672,8 @@ class Window(Adw.ApplicationWindow):
         self.task(tr('Reiniciando macOS'),launch,finish=done,monitor=True)
 
     def action(self, k):
-
+        starting = k in ('window', 'start', 'apps')
+        check_engine=lab.boot_guard(m,self.lab_observed_engine) if starting else None
         def execute():
             if k in self.mode_buttons and self.launches:
                 return self.toast(tr('Espera a que terminen las aperturas de aplicaciones.'))
@@ -2617,17 +2686,16 @@ class Window(Adw.ApplicationWindow):
                 self.rev_wait_off = k == 'stop'
                 self.rev_next_auto = time.monotonic() + 30
 
-            starting = k in ('window', 'start', 'apps')
-
             def launch(progress=None):
                 if starting:
                     progress(tr('Comprobando los requisitos de arranque…'))
                     with m.boot_lock() as locks:
                         m.check_launch()
+                        check_engine()
                         progress(tr('Preparando la desconexión de las carpetas de macOS…'))
                         self.reverse.disconnect()
                         progress(tr('Esperando a WSM. El servicio puede tardar en responder. No repitas el arranque.'))
-                        return m.boot_command(k, locks)
+                        return m.boot_command(k, locks, check_engine=check_engine)
                 if k == 'stop':
                     self.reverse.disconnect()
                     m.run(m.binario, 'stop', '--service', timeout=300)
@@ -2644,8 +2712,13 @@ class Window(Adw.ApplicationWindow):
                 self.result(title, out, err)
             title = {'stop': tr('Apagando macOS y WSM'), 'window': tr('Abriendo macOS'), 'start': tr('Abriendo macOS a pantalla completa'), 'apps': tr('Activando modo apps'), 'ui': tr('Abriendo biblioteca')}[k]
             self.task(title, launch, finish=done, tracked=starting, monitor=starting)
+        warnings=[]
         if k != 'ui' and ((m.vm / 'qemu.pid').exists() or self.restart_button.get_sensitive()):
-            self.confirm(tr('¿Continuar?'), tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque. Se desconectarán los archivos de macOS gestionados por esta aplicación.'), execute)
+            warnings.append(tr('Guarda el trabajo abierto. La acción puede apagar o reiniciar macOS. El cambio entre ventana y pantalla completa puede requerir otro arranque. Se desconectarán los archivos de macOS gestionados por esta aplicación.'))
+        if starting and (warning:=self.inactive_fixes_warning()):
+            warnings.append(warning)
+        if warnings:
+            self.confirm(tr('¿Continuar?'), '\n\n'.join(warnings), execute)
         else:
             execute()
 
@@ -3723,6 +3796,8 @@ class Window(Adw.ApplicationWindow):
                 self.poll()
                 return
             self.gpu_warning.set_visible(not err and data[7])
+            if not err and data[7]:
+                self.gpu_warning.set_label(tr('No cierres el escritorio GPU con la X. Puede cortar la alimentación de la máquina. Apaga desde macOS o el gestor.')+'\n'+self.fullscreen_hint())
             self.stop_button.set_sensitive(True if err else data[6])
             self.stop_button.set_tooltip_text(None if err or data[6] else tr('Servicio sin conexión'))
             self.mark_mode(None if err else data[5])

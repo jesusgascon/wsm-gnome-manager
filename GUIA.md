@@ -6,26 +6,32 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.17, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.18, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
+## 2.9.18 · Mantener la selección de Lab06
+
+Si ya preparaste Lab06 en la 2.9.17, puedes reutilizarlo sin recompilar. Al detener el servicio, **Experimentales** conserva tu selección mientras el gestor siga abierto. Para recuperarla al abrirlo de nuevo con el mismo perfil de WSM, activa **Recordar las correcciones seleccionadas**. Puedes hacerlo incluso con Lab06 en marcha. Esta preferencia no inicia el servicio ni macOS.
+
+Al arrancar o reiniciar desde **Resumen**, el gestor comprueba la combinación experimental activa. Si avisa de que las correcciones están pendientes, cancela y revisa **Experimentales** antes de continuar. Si se detuvo el servicio, pulsa **Activar correcciones** y espera la confirmación. Para [volver a GNOME desde pantalla completa](#ayuda-teclado-y-acerca-de), libera el teclado con **Ctrl+Alt+G** y pulsa **Alt+Tab**.
+
 ## 2.9.17 · Conservar el fondo de macOS
 
-Con el cuarto interruptor de **Experimentales**, macOS gestiona su propio fondo. Mientras esté activo, el observador de Lab06 deja de sustituir la imagen en los tres modos. Si WSM ya sustituyó tu imagen, tendrás que volver a elegirla una vez activa la corrección.
+Con la cuarta opción activa, el observador de Lab06 deja de sustituir el fondo en ventana, pantalla completa y modo apps. macOS gestiona la imagen. Si ya se había perdido, tendrás que volver a elegirla.
 
 1. Guarda el trabajo, desconecta `~/Mac` y apaga macOS desde **Resumen**. Evita la X del escritorio GPU. Si sigue activo un motor experimental, pulsa **Desactivar y volver al original**. Espera a **Servicio detenido**.
-2. Revisa los [requisitos](#requisitos-del-motor-experimental). En **Experimentales**, pulsa **Preparar motor** una vez para Lab06 aunque ya tengas Lab05. Se conservan las compilaciones anteriores.
-3. Selecciona **Conservar el fondo de macOS**. Para probarlo junto con la geometría y el foco de Finder, activa **1, 3 y 4** y deja **2** desactivado. Si quieres que los interruptores aparezcan preseleccionados la próxima vez en este perfil de WSM, marca **Recordar las correcciones seleccionadas**. El gestor seguirá pidiendo confirmación antes de activarlas.
+2. Revisa los [requisitos](#requisitos-del-motor-experimental). En **Experimentales**, pulsa **Preparar motor** solo si aún no tienes Lab06. Se conservan las compilaciones anteriores.
+3. Selecciona **Conservar el fondo de macOS**. Para repetir la prueba con las cuatro correcciones (`1111`), marca también las tres primeras. Para comparar sin repintado RFB (`1011`), desactiva solo la segunda en otra sesión.
 4. Pulsa **Activar correcciones** y confirma. Tras la verificación de la copia, comprueba que Lab06 está activo con la opción de fondo. En **Resumen**, arranca **En ventana** o **Pantalla completa**. Dentro de macOS, abre **Ajustes del Sistema → Fondo de pantalla** y elige una imagen estática local.
 
-**Apagar** puede detener también el servicio. Si se ha detenido, vuelve a activar las correcciones antes de arrancar macOS. El recordatorio de **Resumen** indica que hay una selección guardada pendiente de activar. El motor original puede volver a sustituir tu fondo. Consulta la [prueba de ida y vuelta](docs/VALIDATION.md#lab06) para comprobar si se conserva.
+**Apagar** puede detener también el servicio. Comprueba en **Resumen** que Lab06 y Fondo están activos antes del siguiente arranque. El motor original puede volver a sustituir la imagen. Consulta la [prueba de ida y vuelta](docs/VALIDATION.md#lab06) para comprobar si se conserva.
 
 ## 2.9.16 · Resolución de arranque
 
 En **Configuración → Resolución de arranque**, los tamaños se ordenan por ancho y después por alto. Junto a las dimensiones verás nombres como Full HD, QHD y 4K UHD. El gestor conserva los tamaños propios de tu instalación y muestra sus dimensiones si no conoce el nombre. Abrir la lista no cambia la resolución. Para aplicar otra, guarda y apaga macOS antes de volver a arrancarlo.
 
-Para cambiar el tamaño de la interfaz con macOS en marcha, abre **Ajustes del Sistema → Pantallas** dentro de macOS. Una opción como 3360 × 1890 puede aparecer ahí aunque WSM arranque a 3840 × 2160.
+La resolución guardada en WSM es el tamaño inicial. [Reims adapta los modos disponibles](https://github.com/steelbrain/reims-vgpu/blob/6f5b0c81a8ef8debab47c51e31020919720f5bc6/crates/reims-vgpu/src/graphics.rs#L11-L23) a los píxeles de la ventana. Al pasar a pantalla completa pueden cambiar. Compara **Ajustes del Sistema → Pantallas** dentro de macOS antes y después. Por ejemplo, macOS puede mostrar 3360 × 1890 aunque WSM arranque a 3840 × 2160.
 
 ## 2.9.15 · Cambiar de resolución en modo apps
 
@@ -60,7 +66,7 @@ La coincidencia de los números es una pista. Solo la prueba manual confirma que
 
 ## Requisitos del motor experimental
 
-El gestor conserva el motor original. Las cuatro correcciones empiezan desactivadas. Con la cuarta apagada, WSM puede volver a sustituir tu fondo. En casa, el cambio de resolución funcionó con Lab05 y las opciones primera y tercera activadas. Falta probar la primera por separado.
+El gestor conserva el motor original. En un perfil nuevo sin servicio activo, las cuatro correcciones empiezan desactivadas. Con la cuarta apagada, WSM puede volver a sustituir tu fondo. En casa, el cambio de resolución funcionó con Lab05 y las opciones primera y tercera activadas. Falta probar la primera por separado.
 
 Desactiva el arranque automático y evita otros clientes. **Preparar motor** descarga y verifica WSM f809034 y compila wsmd en una carpeta privada. Requiere el repositorio local en esa revisión, CMake 3.25+, Ninja, Git, curl, g++, pkg-config y las dependencias de desarrollo del port. No instala dependencias. Cerrar el gestor no detiene el servicio. Si no se confirma el cierre, evita repetir el arranque y revisa el diagnóstico.
 
@@ -165,9 +171,11 @@ En Resumen, **Reiniciar…** permite elegir el siguiente arranque: ventana, pant
 
 En **Ayuda** puedes consultar la guía local, los permisos de archivos compartidos, el asistente, el diagnóstico, el historial y los enlaces a GitHub. **Acerca de** muestra la versión instalada, la licencia MIT y los créditos. El lector integrado muestra texto local sin ejecutar HTML ni abrir enlaces automáticamente. Funciona con macOS apagado.
 
-En **Ayuda → Teclado y atajos** se explica el aviso «Permitir inhibir los atajos» de Reims-vGPU en GNOME/Wayland. Permite si quieres enviar a macOS los atajos reservados del escritorio mientras su ventana tenga el foco. **Super+Esc** restaura los atajos de GNOME. El [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port#everyday-use) documenta **Ctrl+Alt+G** para liberar o recuperar el teclado; Super equivale a Comando en escritorio completo y Ctrl en modo apps. Si Reims-vGPU aparece en Ajustes de Ubuntu → Aplicaciones, revisa el permiso por aplicación. El gestor no lo modifica. GNOME puede repetir la pregunta si no identifica el lanzador de la ventana.
+**Volver a GNOME sin apagar macOS.** Con el escritorio GPU enfocado, pulsa **Ctrl+Alt+G**, suelta las teclas y pulsa **Alt+Tab**. Si GNOME sigue sin responder, pulsa **Super+Esc** para restaurar sus atajos y repite **Alt+Tab**. El [atajo de WSM Linux](https://github.com/kekurttel/WSM/blob/f809034e9d3e8ba63b997b84457502886d0101b6/docs/LINUX.md#L25) libera el teclado y mantiene abierta la pantalla completa. Evita la X del escritorio GPU, que puede cortar la alimentación de la máquina.
 
-**Importante:** el puerto Linux advierte de que cerrar la ventana del escritorio GPU puede cortar la alimentación de macOS. Usa Apagar en el gestor o el menú de Apple.
+**Pasar a ventana sin reiniciar** está pendiente de prueba con Reims. En GNOME, abre **Ajustes → Teclado → Ver y personalizar atajos → Ventanas**. Busca [Cambiar el modo a pantalla completa](https://github.com/GNOME/mutter/blob/main/data/50-mutter-windows.xml#L10) y asigna un atajo libre si aparece desactivado. Pruébalo con Reims enfocado después de liberar el teclado. Si no funciona, guarda tu trabajo y usa **Resumen → Reiniciar… → En ventana**. Este último paso sí reinicia macOS.
+
+**Ayuda → Teclado y atajos** explica el permiso de GNOME/Wayland para enviar a macOS los atajos del escritorio. Super equivale a Comando en el escritorio completo y Ctrl en modo apps. Puedes revisar el permiso en **Ajustes → Aplicaciones** si aparece Reims-vGPU. El gestor no lo modifica. GNOME puede volver a preguntar si no identifica el lanzador.
 
 ## Archivos compartidos en ambas direcciones
 

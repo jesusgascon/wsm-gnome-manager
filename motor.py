@@ -699,16 +699,16 @@ def change_usb(device):
         raise RuntimeError(tr('WSM no pudo cambiar la conexión USB.'))
 
 
-def restart_vm(mode, disconnect):
+def restart_vm(mode, disconnect, *, check_engine=no_progress):
     """Use WSM's normal guest shutdown, retaining the daemon for the selected boot."""
     if mode not in ('window', 'start', 'apps'):
         raise ValueError(tr('Modo de arranque desconocido.'))
     check()
     with boot_lock() as locks:
-        return _restart_vm(mode, disconnect, locks)
+        return _restart_vm(mode, disconnect, locks, check_engine)
 
 
-def _restart_vm(mode, disconnect, locks):
+def _restart_vm(mode, disconnect, locks, check_engine=no_progress):
     pidfile = vm/'qemu.pid'
     status = api('vm/status')
     pid = status.get('pid') if valid_reply(status) else None
@@ -720,12 +720,14 @@ def _restart_vm(mode, disconnect, locks):
     if pid != active_pid():
         raise RuntimeError(tr('No se pudo confirmar la identidad de la máquina en marcha.'))
     check_startup(memory=False)
+    check_engine()
     disconnect()
     check()
     current = api('vm/status')
     if (not valid_reply(current) or type(current.get('pid')) is not int
             or current['pid'] != pid or active_pid() != pid):
         raise RuntimeError(tr('El estado de macOS ha cambiado. Vuelve a intentarlo.'))
+    check_engine()
     run(binario, 'stop', timeout=650)
     # The CLI can exit without a running service. Require positive evidence that
     # the original guest has stopped; an unavailable API is not proof.
@@ -745,7 +747,7 @@ def _restart_vm(mode, disconnect, locks):
         time.sleep(0.5)
     check()
     check_startup()
-    return boot_command(mode, locks, previous=pid)
+    return boot_command(mode, locks, previous=pid, check_engine=check_engine)
 
 
 @contextlib.contextmanager
@@ -777,11 +779,13 @@ def run_boot(script, mode, locks, timeout=600):
         raise RuntimeError(tr('WSM no completó la orden. Consulta Resumen y el diagnóstico antes de reintentar.'))
 
 
-def boot_command(mode, locks, previous=None):
+def boot_command(mode, locks, previous=None, *, check_engine=no_progress):
     """Called under boot_lock. Never retry a command with an ambiguous outcome."""
     check_pending_restore()
     try:
+        check_engine()
         run_boot(root/'scripts/mac.sh', mode, locks)
+        check_engine()
         final = api('vm/status')
         pid = active_pid()
         phase = guest_phase(final, pid) if valid_reply(final) else ''
@@ -796,6 +800,7 @@ def boot_command(mode, locks, previous=None):
             raise RuntimeError(tr('Sesión sin confirmar. Consulta Resumen antes de volver a arrancar.'))
         if mode == 'apps' and (optional_status('stream/status').get('watching') is not True or active_pid() != pid):
             raise RuntimeError(tr('Sesión sin confirmar. Consulta Resumen antes de volver a arrancar.'))
+        check_engine()
     except (sp.TimeoutExpired, OSError) as exc:
         raise RuntimeError(tr('Arranque sin confirmar. Consulta Resumen antes de volver a intentarlo.')) from exc
     if mode == 'apps':

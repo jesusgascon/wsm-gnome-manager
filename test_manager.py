@@ -1021,6 +1021,7 @@ class RestartVM(unittest.TestCase):
 
     def scenario(self, mode='window', fault=None):
         from unittest.mock import Mock
+        import experimentales as lab
         vm = self.root/'vm'
         vm.mkdir(exist_ok=True)
         pidfile = vm/'qemu.pid'
@@ -1029,7 +1030,18 @@ class RestartVM(unittest.TestCase):
         pidfile.write_text('123')
         (vm/'vm.toml').write_text('graphics="vmware-svga"\nmemory_mib = 1\n')
         order = []
+        def engine(manager):
+            if fault == 'lab_before_stop' and 'unmount' in order:
+                return 'original'
+            if fault == 'lab_after_stop' and 'stop' in order:
+                return 'off'
+            if fault == 'lab_after_boot' and 'boot' in order:
+                return '1011'
+            return '1111'
+        check_engine = lab.boot_guard(self.m, '1111')
         def api(path, **kw):
+            if path == 'health':
+                return dict(service='wsmd',status='ok')
             if path == 'stream/status':
                 return {'watching': fault != 'disconnected'}
             if path == 'settings/desktop-mode':
@@ -1067,14 +1079,22 @@ class RestartVM(unittest.TestCase):
                 raise RuntimeError('busy')
         disconnect = Mock(side_effect=unmount)
         # The PID file is real. Simulate only /proc/<pid>/exe matching the expected QEMU.
-        with patch.object(Path, 'samefile', return_value=True), \
+        with patch.object(Path, 'samefile', return_value=True), patch.object(lab,'active_engine',side_effect=engine), \
                 patch.object(self.m,'check'), patch.object(self.m,'root',self.root), patch.object(self.m,'vm',vm), patch.object(self.m,'binario',self.root/'wsm'), patch.object(self.m,'api',side_effect=api), patch.object(self.m,'run',side_effect=command), patch.object(self.m,'run_boot',side_effect=lambda script,mode,locks: command(script,mode)), patch.object(self.m.time,'monotonic',side_effect=[0,31]):
             if fault:
                 with self.assertRaises((RuntimeError,OSError)):
-                    self.m.restart_vm(mode,disconnect)
+                    self.m.restart_vm(mode,disconnect,check_engine=check_engine)
             else:
-                self.m.restart_vm(mode,disconnect)
+                self.m.restart_vm(mode,disconnect,check_engine=check_engine)
         return order
+
+    def test_restart_rejects_lost_or_changed_engine_without_retry(self):
+        for mode in ('window','start','apps'):
+            for fault,order in [('lab_before_stop',['unmount']), ('lab_after_stop',['unmount','stop']),
+                                ('lab_after_boot',['unmount','stop','boot'])]:
+                with self.subTest(mode=mode,fault=fault):
+                    (self.root/'runtime/config/gpu-desktop-window').unlink(missing_ok=True)
+                    self.assertEqual(self.scenario(mode,fault),order)
 
     def test_restart_each_mode(self):
         for mode in ('window','start','apps'):
