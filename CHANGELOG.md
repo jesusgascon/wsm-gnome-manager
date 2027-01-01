@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9.12 · Guided window tests
+
+Open **Experiments** and review the current engine and requirements. Follow the suggested step. A prepared engine is reused. Try **Black or cropped windows** first for geometry, then **Image does not refresh** for RFB. Switches apply to the next service session.
+
 ## 2.9.11 · Experiments
 
 Both switches default to off. Dynamic geometry queries macOS screen dimensions again. RFB repaint requests a full frame after a resize. Both need physical testing. The original engine stays in place.

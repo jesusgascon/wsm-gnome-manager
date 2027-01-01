@@ -6,9 +6,17 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.11, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.12, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
+
+## 2.9.12 · Pruebas guiadas de ventanas
+
+En **Experimentales**, consulta el motor activo y despliega los requisitos. Sigue el paso indicado. Si el motor ya está preparado, no se recompila. Selecciona primero **Ventanas negras o recortadas** para probar la geometría. **Imagen que no se actualiza** prueba el repintado RFB. Los interruptores solo seleccionan la próxima sesión.
+
+Tras activar el servicio, abre **Resumen → Modo apps** y comprueba el indicador. Prueba Finder con la misma resolución y abre **Comprobar ventanas**. Puedes registrar el último resultado por combinación en este equipo. El resumen para copiar excluye rutas y datos del invitado. Si el estado no está confirmado, no repitas el arranque.
+
+Para volver, desconecta los montajes y apaga desde Resumen. Si sigue activo el servicio experimental con macOS apagado, pulsa **Desactivar y volver al original**. Con el servicio detenido puedes enviar la compilación local a la papelera. No hace falta retirarla entre pruebas.
 
 ## 2.9.11 · Experimentales
 

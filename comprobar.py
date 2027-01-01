@@ -926,6 +926,38 @@ panel=w.stack.get_child_by_name(tr("Experimentales"))
 assert panel is not None
 switches=[v for v in descendants(panel) if isinstance(v,Gtk.Switch)]
 assert len(switches)==2 and not any(v.get_active() for v in switches)
+assert not any(sw.get_sensitive() and sw.get_active() for sw in switches)
+assert not w.lab_choices.get_visible()
+w.lab_info=dict(engine='off',guest='off',compatible=True,built=False,backup=None,problem='')
+w.paint_lab()
+assert w.lab_go.get_label()==tr('Preparar motor') and not w.lab_back.get_visible()
+w.lab_info.update(built=True,backup=False)
+w.paint_lab()
+assert w.lab_go.get_label()==tr('Ir a Copias')
+w.lab_info.update(backup=True)
+w.paint_lab()
+assert w.lab_choices.get_visible() and not w.lab_go.get_sensitive()
+w.lab_switches[0].set_active(True)
+assert w.lab_go.get_sensitive() and w.lab_bits()=='10'
+with patch.object(w,'confirm') as ask,patch.object(w,'task') as run:
+ w.lab_click()
+ ask.assert_called_once()
+ run.assert_not_called()
+w.lab_info.update(engine='01')
+w.paint_lab()
+assert w.lab_summary.get_visible() and 'RFB' in w.lab_summary.get_text()
+assert w.lab_back.get_visible() and not w.lab_choices.get_visible()
+w.lab_info.update(guest='ready')
+w.paint_lab()
+assert w.lab_go.get_label()==tr('Comprobar ventanas') and not w.lab_back.get_visible()
+w.lab_info.update(engine='unknown',problem='/home/private/example')
+w.paint_lab()
+with patch.object(w,'get_clipboard') as clip:
+ w.copy_lab()
+ assert 'private' not in clip.return_value.set.call_args.args[0]
+w.lab_switches[0].set_active(False)
+w.lab_info=None
+w.paint_lab()
 if w.stack.get_pages().get_n_items()!=7:raise RuntimeError('No se pudieron crear las siete páginas')
 for i in range(7):w.stack.set_visible_child(w.stack.get_pages().get_item(i).get_child())
 w.result("Configuración","Ajustes guardados",None)

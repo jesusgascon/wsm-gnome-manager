@@ -2,6 +2,10 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.12 · Pruebas guiadas de ventanas
+
+En **Experimentales**, consulta el motor activo y despliega los requisitos. Sigue el paso indicado. Si el motor ya está preparado, no se recompila. Selecciona primero **Ventanas negras o recortadas** para probar la geometría. **Imagen que no se actualiza** prueba el repintado RFB. Los interruptores solo seleccionan la próxima sesión.
+
 ## 2.9.11 · Experimentales
 
 El gestor conserva el motor original. Los dos interruptores empiezan desactivados. La geometría dinámica vuelve a consultar las dimensiones de macOS. El repintado RFB pide una imagen completa al cambiar el tamaño. Falta validar ambos en equipos reales.

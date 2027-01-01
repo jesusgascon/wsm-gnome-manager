@@ -31,6 +31,17 @@ def listeners():
     return result
 
 def owner(pid):
+    # /proc/net/tcp can change during enumeration. Retry only the read,
+    # never the launch or a signal. Each pass must establish ownership.
+    for attempt in range(3):
+        if attempt:
+            time.sleep(.04)
+        if owns_listener(pid):
+            return True
+    return False
+
+
+def owns_listener(pid):
     ports=listeners()
     if len(ports)!=1 or ports[0][0]!='0100007F':
         return False
@@ -44,10 +55,11 @@ def owner(pid):
 
 def verify_binary():
     require(BIN.exists(), 'Prepara el motor primero.')
+    require(BIN.resolve()==BIN and os.access(BIN,os.X_OK), 'Motor sin verificar.')
     for path in (BIN.parent,BIN,BIN.parent/'SHA256SUMS'):
         st=path.lstat()
         require(st.st_uid==os.getuid() and not path.is_symlink() and not st.st_mode & 0o022, 'Motor sin verificar.')
-    require(BIN.is_file() and (BIN.parent/'SHA256SUMS').read_text()==sha(BIN)+'  wsmd\n', 'La huella de wsmd ha cambiado.')
+    require(BIN.is_file() and (BIN.parent/'SHA256SUMS').is_file() and (BIN.parent/'SHA256SUMS').stat().st_size==71 and (BIN.parent/'SHA256SUMS').read_text()==sha(BIN)+'  wsmd\n', 'La huella de wsmd ha cambiado.')
 
 def identify(m,pid):
     proc=P(f'/proc/{pid}')
@@ -87,7 +99,7 @@ def compatible(m):
     require(m.run('git','-C',m.root,'rev-parse','--verify','HEAD').strip()==REV, 'Se requiere WSM f809034.')
     require(m.sha(m.root/'src/wsm-runtime/src/window_streamer.cpp')==
             '20019ceb90be328278ec3f15592bc538780d9abc432eaa5be8652c86148729a2', 'Fuentes locales diferentes.')
-    require(not os.path.lexists(m.root/'runtime/config/auto-start'), 'Arranque automático activado.')
+    require(not os.path.lexists(m.root/'runtime/config/auto-start'), 'Arranque automático activado. Desactívalo en WSM.')
     m.check_launch()
 
 def preflight(m):
@@ -100,14 +112,16 @@ def stopped(m):
             type(data.get('pid')) is int and data['pid']==0 and not m.running().get('running',True)
             and not os.path.lexists(m.vm/'qemu.pid'))
 
-def start(m,bits):
+def start(m,bits,progress=lambda *_:None):
     require(bits in ('10','01','11'), 'Selecciona un parche.')
     with m.boot_lock():
         require(hasattr(os,'pidfd_open') and hasattr(signal,'pidfd_send_signal'), 'No hay cierre seguro disponible.')
         preflight(m)
         copies,_=m.list_backups()
         require(copies, 'Falta una copia completa.')
-        m.verify(copies[0])
+        progress(tr('Verificando la copia más reciente…'))
+        m.verify(copies[0],progress)
+        progress(tr('Iniciando el motor experimental…'))
         preflight(m)
         env=dict(os.environ,WSM_ROOT=str(m.root),WSM_PORT=str(PORT),**dict(zip(KEYS,bits)))
         proc=subprocess.Popen([str(BIN)],cwd=m.root,env=env,start_new_session=True,
@@ -160,7 +174,7 @@ def unpack(archive, directory):
     daemon.write_text(''.join(lines))
     return source
 
-def prepare(m):
+def prepare(m,progress=lambda *_:None):
     with m.boot_lock():
         compatible(m)
         require(os.getuid()!=0, 'Ejecuta sin sudo.')
@@ -173,16 +187,20 @@ def prepare(m):
             with tempfile.TemporaryDirectory(dir=HERE) as tmp:
                 folder=P(tmp)
                 archive=folder/'src.zip'
+                progress(tr('Descargando las fuentes de WSM…'))
                 subprocess.run(['curl','-q','--proto','=https','--fail','--silent','--max-time','300',
                                 'https://codeload.github.com/kekurttel/WSM/zip/'+REV,'-o',archive],check=True)
+                progress(tr("Verificando y aplicando parches…"))
                 source=unpack(archive,folder)
                 build=folder/'build'
                 for command in (['cmake','-S',source,'-B',build,'-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DWSM_BUILD_MANAGER=OFF'],
                                 ['cmake','--build',build,'--target','wsmd','-j2']):
+                    progress(tr('Compilando el motor…') if '--build' in command else tr('Comprobando dependencias…'))
                     result=subprocess.run(command,cwd=source,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                           text=True,errors='replace',timeout=1800)
                     if result.returncode:
                         raise RuntimeError(tr('Error de compilación.')+'\n'+result.stdout[-850:])
+                progress(tr("Guardando el motor…"))
                 ready=folder/'ready'
                 ready.mkdir(mode=0o700)
                 exe=ready/'wsmd'
@@ -193,3 +211,108 @@ def prepare(m):
                 ready.rename(BIN.parent)
         verify_binary()
         return tr('Motor preparado e inactivo. Selecciona un parche.')
+
+
+def active_engine(m):
+    """Only call the local API after matching the listening process."""
+    raw=m.run('pgrep','-u',str(os.getuid()),'-x','wsmd',ok=(0,1),timeout=3).strip()
+    if not raw and not listeners():
+        return 'off'
+    if raw.isdecimal() and owner(int(raw)):
+        proc=P('/proc')/raw
+        if BIN.is_file() and (proc/'exe').samefile(BIN):
+            return identify(m,int(raw))
+        if (m.binario and (proc/'exe').samefile(m.binario.with_name('wsmd'))
+                and b'WSM_ROOT='+os.fsencode(m.root) in (proc/'environ').read_bytes().split(b'\0')):
+            return 'original'
+    return 'unknown'
+
+
+MODES=('10','01','11')
+
+def inspect_session(m):
+    engine=active_engine(m)
+    result=dict(history=history(),engine=engine,guest='unknown',built=None,backup=None,problem='',compatible=None)
+    if engine=='unknown':
+        return result
+    m.check()
+    if engine=='off':
+        m.offline()
+        result['guest']='off'
+    elif stopped(m):
+        result['guest']='off'
+    else:
+        data=m.api('vm/status')
+        if (m.valid_reply(data) and data.get('state')=='ready' and type(data.get('pid')) is int
+                and data['pid']>0 and data['pid']==m.active_pid()):
+            result['guest']='ready'
+    result['compatible']=m.source_revision(m.root)==REV[:12]
+    if engine!='off':
+        if engine in MODES:
+            result['built']=True
+        return result
+    try:
+        if os.path.lexists(BIN.parent):
+            verify_binary()
+            result['built']=True
+        else:
+            result['built']=False
+        compatible(m)
+        result['compatible']=True
+        if result['built']:
+            result['backup']=bool(m.list_backups()[0])
+    except (OSError,ValueError,RuntimeError) as exc:
+        result['problem']=str(exc)
+    return result
+
+
+def next_action(info,bits):
+    if not info or info['engine']=='unknown':
+        return 'refresh'
+    if info['engine'] in MODES:
+        return {'off':'apps','ready':'test'}.get(info['guest'],'overview')
+    if info['engine']=='original':
+        return 'overview'
+    if info['problem'] or info['guest']!='off' or info['compatible'] is not True:
+        return 'refresh'
+    if info['built'] is False:
+        return 'prepare'
+    if not info['backup']:
+        return 'copies'
+    return 'start' if bits in MODES else 'choose'
+
+
+def trash_engine(m):
+    from gi.repository import Gio
+    with m.boot_lock():
+        m.offline()
+        require(active_engine(m)=='off', 'Puerto ocupado.')
+        verify_binary()
+        require(set(p.name for p in BIN.parent.iterdir())=={'wsmd','SHA256SUMS'}
+                and not os.path.ismount(BIN.parent), 'Motor sin verificar.')
+        require(Gio.File.new_for_path(str(BIN.parent)).trash(None), 'No se pudo mover el motor a la papelera.')
+        return tr('Motor experimental enviado a la papelera.')
+
+
+def record(m,bits,ok):
+    require(bits in MODES and active_engine(m)==bits, 'No se confirma el servicio experimental.')
+    # Separate private records. Never retain profile, path, screenshot or API output.
+    require(HERE.resolve()==HERE and HERE.stat().st_uid==os.getuid() and not HERE.stat().st_mode & 0o077, 'La carpeta experimental debe ser privada.')
+    with tempfile.NamedTemporaryFile(dir=HERE,delete=False) as f:
+        f.write((bits+('+' if ok else '-')).encode())
+    os.replace(f.name,HERE/('result-'+bits))
+
+
+def history():
+    values=[]
+    for bits in MODES:
+        try:
+            path=HERE/('result-'+bits)
+            if path.is_symlink() or not path.is_file() or path.stat().st_size!=3:
+                continue
+            data=path.read_bytes()
+            if data in ((bits+'+').encode(),(bits+'-').encode()):
+                values.append(describe(bits)+' · '+(tr('Funciona') if data.endswith(b'+') else tr('Con fallos')))
+        except OSError:
+            continue
+    return '\n'.join(values) or tr('Sin pruebas registradas')

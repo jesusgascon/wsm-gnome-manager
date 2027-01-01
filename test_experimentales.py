@@ -101,3 +101,58 @@ class Test(unittest.TestCase):
         self.m.run.return_value='other'
         with self.assertRaises(RuntimeError):lab.start(self.m,'11')
         self.assertIsNone(self.child)
+
+class GuidedSteps(unittest.TestCase):
+    def setUp(self):
+        self.info=dict(engine='off',guest='off',compatible=True,built=True,problem='',backup=True)
+
+    def test_prepare_once(self):
+        self.info['built']=False
+        self.assertEqual(lab.next_action(self.info,'10'),'prepare')
+        self.info['built']=True
+        self.assertEqual(lab.next_action(self.info,'00'),'choose')
+        for bits in lab.MODES:
+            self.assertEqual(lab.next_action(self.info,bits),'start')
+
+    def test_missing_backup(self):
+        self.info['backup']=False
+        self.assertEqual(lab.next_action(self.info,'10'),'copies')
+
+    def test_blockers(self):
+        for change in (dict(engine='unknown'),dict(guest='unknown'),dict(compatible=False),dict(problem='busy')):
+            self.assertEqual(lab.next_action({**self.info,**change},'11'),'refresh')
+
+    def test_live_session(self):
+        for mode in lab.MODES:
+            self.info.update(engine=mode,guest='off')
+            self.assertEqual(lab.next_action(self.info,'00'),'apps')
+            self.info.update(guest='ready')
+            self.assertEqual(lab.next_action(self.info,'00'),'test')
+        self.info['engine']='original'
+        self.assertEqual(lab.next_action(self.info,'10'),'overview')
+
+    def test_unknown_service_no_requests(self):
+        m=Mock()
+        with patch.object(lab,'active_engine',return_value='unknown'),patch.object(lab,'history',return_value=''):
+            self.assertEqual(lab.inspect_session(m)['engine'],'unknown')
+        self.assertFalse(m.mock_calls)
+
+    def test_results_local_only(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(lab,'HERE',Path(d)),patch.object(lab,'active_engine',return_value='01'):
+            with self.assertRaises(RuntimeError):lab.record(None,'11',True)
+            lab.record(None,'01',False)
+            lab.record(None,'01',True)
+            self.assertEqual([p.read_bytes() for p in Path(d).iterdir()],[b'01+'])
+            self.assertIn('RFB',lab.history())
+
+    def test_incomplete_preflight(self):
+        with patch.object(lab,'active_engine',return_value='off'),patch.object(lab,'history',return_value=''),patch.object(lab,'compatible',side_effect=RuntimeError('blocked')),patch.object(lab.os.path,'lexists',return_value=False):
+            info=lab.inspect_session(Mock())
+            self.assertEqual(lab.next_action(info,'10'),'refresh')
+
+    def test_listener_confirmation(self):
+        with patch.object(lab,'owns_listener',side_effect=[False,True]):
+            self.assertTrue(lab.owner(123))
+        with patch.object(lab,'owns_listener',return_value=False) as read:
+            self.assertFalse(lab.owner(123))
+            self.assertEqual(read.call_count,3)
