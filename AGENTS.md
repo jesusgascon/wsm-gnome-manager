@@ -13,16 +13,25 @@ Gestor independiente para una instalación existente de WSM Linux-port y la VM w
 - El macOS real y su instalación no forman parte del repo. Respetar licencias de upstream y de Apple y trabajar con instalaciones autorizadas; no redistribuir sistemas operativos ni activos ajenos.
 
 ## Verificaciones antes de entregar
+Desde la raíz del código fuente, en un entorno de prueba sin privilegios, ejecuta la misma matriz que la [CI](.github/workflows/checks.yml). Fuera de GitHub Actions, `WSM_LAB_TESTS=1` habilita las pruebas de procesos locales con `cc` y puertos temporales de bucle local.
+
 ```bash
-bash -n instalar.sh
-python3 -m compileall -q .
-for mask in 0000 0002 0022 0077; do
-    (umask "$mask"; python3 -B -m unittest -v) || exit 1
-done
-xvfb-run -a dbus-run-session -- bash check-gtk.sh
-git diff --check
+(
+    set -e
+    bash -n instalar.sh
+    python3 -m compileall -q .
+    for mask in 0000 0002 0022 0077; do
+        (umask "$mask"; WSM_LAB_TESTS=1 python3 -B -m unittest -v)
+    done
+    env -u LANGUAGE xvfb-run -a dbus-run-session -- bash check-gtk.sh
+    git diff --check
+    git diff --cached --check
+)
 ```
-Si no hay qemu-utils/psmisc o GTK/Xvfb/DBus, explica exactamente qué se omite y por qué. La CI tiene dependencias de laboratorio. Comprueba que test_real_qcow2 se ejecuta y pasa cuando el cambio afecte al disco; un test omitido no acredita la función. Tests locales no equivalen a validación con macOS real.
+
+Comprueba ambos idiomas en GTK y el resultado de `test_real_qcow2`, `test_real_restore_qcow2` y `test_real_open_files` en cada serie. Si faltan dependencias o hay omisiones, identifica qué quedó pendiente y por qué. Consulta el [entorno de validación](docs/continuidad/VALIDACION-Y-RELEASE.md).
+
+Si cambia el parche experimental, ejecuta además `bash tests/check-finder.sh /ruta/WSM-f809034.zip` con el ZIP original de la revisión fijada. Esta prueba C++ está fuera de la CI habitual. Comprueba si se ejecutó también el observador JavaScript con Node.js. Separa los resultados de laboratorio de las pruebas con macOS real.
 
 ## Contrato de publicación
 El canal update.json apunta a un commit de código exacto, con SHA-256 por archivo. No publicar una versión anticipadamente. Versionar actualizaciones, instalador y documentación de forma coherente; usa make_channel.py únicamente sobre el checkout aprobado. Primero CI y revisión; después un commit separado para update.json, previa autorización. Verifica desde GitHub que el manifiesto apunta al SHA aprobado y el actualizador anterior puede preparar el paquete. Conserva reversión. No reescribir historial ni realizar force push. No confundas las releases/tags de GitHub con el canal estable del gestor.

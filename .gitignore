@@ -22,3 +22,11 @@ vm.toml
 *.hosts
 preferences.json
 mount.json
+escritorio-*.json
+runtime-ready.json
+qemu.pid
+qemu.pid.stale-*
+wsm-experiments/
+*.ppk
+*.p12
+*.pfx

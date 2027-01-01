@@ -1,5 +1,26 @@
 # Estado y hoja de ruta
-Corte: 2026-12-31. Revisar update.json y git log antes de utilizar este documento como estado vigente.
+
+## Referencia del 1 de enero de 2027 · 2.9.18
+
+El [manifiesto publicado](https://github.com/jesusgascon/wsm-gnome-manager/blob/d82d06fe31e63f84cb2fb974011ccaace835d154/update.json) identifica el [código 44cc708](https://github.com/jesusgascon/wsm-gnome-manager/commit/44cc708c4883881185245180a39f5b7c47958322), con 39 archivos verificados y 27 instalables. Pasaron la [CI del código](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/53172492167) y la [del manifiesto](https://github.com/jesusgascon/wsm-gnome-manager/actions/runs/53172763363). Para identificar la versión ofrecida en otro momento, consultar [update.json](../../update.json). Una revisión posterior de la documentación en `main` no modifica el paquete aprobado.
+
+Se reutiliza Lab06 de 2.9.17. Queda por [comprobar en 2.9.18](../VALIDATION.md#2918--lab06) la selección tras detener el servicio y el primer reinicio a pantalla completa. Comparar motor activo, fondo y resolución en cada equipo. Guardar la selección solo preselecciona los interruptores.
+
+## Incidencias comunicadas a WSM Linux
+
+El mantenedor realizó las pruebas físicas con compilaciones experimentales en un equipo Ubuntu GNOME Wayland. No hubo una comparación controlada con WSM sin modificar.
+
+| Informe | Observación en el equipo | Propuesta independiente |
+|---|---|---|
+| [#2 · Duplicación y foco de Finder](https://github.com/kekurttel/WSM/issues/2) | Lab03 ocultó la copia. Con Lab04 se pudieron usar tres ventanas por separado. | [Finder y foco](https://github.com/jesusgascon/wsm-gnome-manager/blob/9c79e49a3893cfb186e4e14344c359f0f8c43318/docs/evidence/finder-linux/standalone/README.md) |
+| [#3 · Recorte al cambiar a 4K](https://github.com/kekurttel/WSM/issues/3) | Al pasar de 3360 × 1890 a 3840 × 2160, Lab04 recortó la imagen. Se vio completa con Lab05, geometría y Finder activos, sin RFB. | [Geometría](https://github.com/jesusgascon/wsm-gnome-manager/blob/828471999fc0dcb11b1129af1848c1139f726d2f/docs/evidence/linux-display/standalone/README.md) |
+| [#4 · Sustitución del fondo](https://github.com/kekurttel/WSM/issues/4) | Con Lab06 y las cuatro opciones el fondo seguía visible a los 21 minutos. En una transición anterior cambiaron fondo y resolución sin poder confirmar el motor activo. | [Fondo](https://github.com/jesusgascon/wsm-gnome-manager/blob/99f0aa9951d780a6784ecf978096548697bf382b/docs/evidence/linux-wallpaper/README.md) |
+
+Cada propuesta se prueba por separado sobre [WSM Linux f809034](https://github.com/kekurttel/WSM/tree/f809034e9d3e8ba63b997b84457502886d0101b6), sin el gestor ni los otros parches. Esas variantes solo se han probado en laboratorio con componentes simulados. Las ramas `evidence/*` conservan código, instrucciones y resultados enlazados desde las incidencias. No forman parte del canal estable.
+
+## Historial de decisiones y pruebas
+
+Las entradas siguientes reflejan cada revisión en su fecha, incluidas las tareas entonces pendientes y las bases de desarrollo de cada candidata. Para conocer el comportamiento actual, consultar la [arquitectura](ARQUITECTURA-Y-DECISIONES.md) y los [cambios por versión](../cambios-es.md).
 
 ## 2.9.9 · interfaz adaptable y compatibilidad
 
@@ -53,6 +74,9 @@ Movimiento con renameat2 sin reemplazo, bloqueo y preferencia por perfil (copias
 - Capturas de documentación: históricas (mayoritariamente 2.5.1; no presentarlas como 2.9.0).
 
 ## Estado funcional por área
+
+Situación de partida en 2.9.0.
+
 | Área | Estado | Pendiente |
 |---|---|---|
 | Detección WSM y perfiles por volumen | Implementado; detección de disco externo e instalación en dos Ubuntu confirmadas anteriormente | Repetir 2.9.0 en ambos equipos |
@@ -71,6 +95,9 @@ Movimiento con renameat2 sin reemplazo, bloqueo y preferencia por perfil (copias
 | Capacidad virtual | No implementado | Ampliación segura, luego estudiar reducción |
 
 ## Prioridades propuestas (no compromisos de versión)
+
+Lista histórica de 2.9.0. Consultar el historial posterior antes de retomar una tarea.
+
 P0 — estabilizar 2.9.0 (antes de añadir operaciones de disco): resolver fallos reales de actualización, perfiles y montaje; capturar evidencia de pruebas; verificar que la compactación real no altera capacidad o datos. Prohibido probar con única copia de seguridad.
 
 P1 — deuda técnica y seguridad: revisar estados de servicio/VM, recuperación de .compactando-* y apagados interrumpidos, bloqueo de operaciones simultáneas, comportamiento de update/rollback, concurrencia externa y compatibilidad de rutas. Crear incidencias concretas para resultados reproducibles, no reescribir todo el gestor. Actualizar capturas recortadas y redactadas, ayuda y README de cada versión.

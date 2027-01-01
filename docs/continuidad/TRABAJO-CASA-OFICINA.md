@@ -18,14 +18,15 @@ Una sola fuente de verdad para código/documentación: GitHub. Separar el proyec
 - En Codex CLI abrir el directorio Git. El AGENTS.md del repo contiene instrucciones duraderas; reiniciar sesión al cambiarlo. Permisos mínimos, sin acceso root. El Project de ChatGPT no sustituye al checkout Git; mantener fuentes de contexto pequeñas.
 
 ## Límites de sincronización
-No sincronizar por Git, nube de código o carpetas compartidas: runtime/, backups/, *.qcow2, *.img, firmware/estado mutable, vm.toml, WSM_ROOT, equipo.json, known_hosts, claves privadas, tokens, logs personales, preferencias, catálogos privados o montajes. No copiar una VM en ejecución entre equipos. Si se quiere transportar una VM, tratarlo como tarea separada: apagado completo, copia verificada, autorización/licencias, seguridad, espacio y restauración en destino compatible. Mantener las dos instalaciones independientes, validar UUID/rutas localmente. Las claves SSH por equipo y huellas nunca deben copiarse a repositorio.
+Dejar fuera de Git y de carpetas sincronizadas `runtime/`, `backups/`, `*.qcow2`, `*.img`, firmware y estado mutable, `vm.toml`, el valor de `WSM_ROOT`, `equipo.json`, `known_hosts`, claves privadas, tokens, logs personales, preferencias, catálogos privados o montajes. No copiar una VM en ejecución entre equipos. Si se quiere transportar una VM, tratarlo como tarea separada: apagado completo, copia verificada, autorización/licencias, seguridad, espacio y restauración en destino compatible. Mantener las dos instalaciones independientes, validar UUID/rutas localmente. Las claves SSH por equipo y huellas nunca deben copiarse a repositorio.
 
 ## Qué hacer si se pierde el chat o un ordenador
-Clonar el repo en equipo nuevo, seleccionar rama, leer AGENTS.md y docs/continuidad. Comprobar update.json, changelog y CI; restaurar solo datos locales de su propia copia independiente y verificar el equipo antes de usar VM. Iniciar nueva conversación del Proyecto o Codex con PROMPT-CODEX.md, no depender de memoria implícita.
+Clonar el repo en equipo nuevo, seleccionar rama, leer AGENTS.md y docs/continuidad. Comprobar update.json, changelog y CI; restaurar solo datos locales de su propia copia independiente y verificar el equipo antes de usar VM. Para reanudar el trabajo, indicar el repositorio, la rama, el commit y la tarea. Usar [AGENTS.md](../../AGENTS.md) y el [estado del proyecto](ESTADO-Y-HOJA-DE-RUTA.md) como referencia. Comprobar en cada equipo qué motor está activo y qué opciones se recuerdan para su perfil.
 
 ## Referencias oficiales de Codex y ChatGPT
 - https://developers.openai.com/codex/guides/agents-md
 - https://developers.openai.com/codex/cli
 - https://developers.openai.com/codex/cloud
 - https://help.openai.com/en/articles/10169521-projects-in-chatgpt
-Disponibilidad de opciones depende de cuenta/entorno; no asumir que instalar CLI habilita Cloud o conectores.
+
+Las opciones disponibles dependen de la cuenta y del entorno. Instalar la CLI no garantiza el acceso a Cloud ni a los conectores.
