@@ -497,6 +497,22 @@ def finder_overlap(windows):
     return str(len(overlapping))
 
 
+def finder_focus_summary(windows, numbered):
+    """Compare Lab04's last host selection with the front guest window, not key delivery."""
+    unknown = tr('Sin confirmar')
+    host = guest = unknown
+    if numbered:
+        flags = [w.get('finder_focus') for w in windows]
+        if all(type(f) is int and 0 <= f <= 3 for f in flags):
+            selected = [f'#{i}' for i, f in enumerate(flags, 1) if f & 1]
+            front = [f'#{i}' for i, f in enumerate(flags, 1) if f & 2]
+            if len(selected) <= 1 and len(front) <= 1:
+                host = selected[0] if selected else unknown
+                guest = front[0] if front else unknown
+    return (tr('Última selección de Finder en GNOME') + ' · ' + host + ' / ' +
+            tr('Ventana al frente en macOS') + ' · ' + guest)
+
+
 def finder_summary(windows):
     unknown = tr('Geometría de Finder sin confirmar')
     if not isinstance(windows, list):
@@ -521,11 +537,21 @@ def finder_summary(windows):
     if not main:
         return tr('WSM no indica ventanas principales de Finder en esta muestra.')
     lines = [tr('Finder en puntos de macOS') + f" ({len(main)})"]
-    for item in main[:6]:
+    # Number by stable guest IDs within a sample, never by the changing z order.
+    numbered = False
+    if 1 < len(main) <= 64:
+        ids = [w.get('wid') for w in main]
+        if all(type(i) is int and 0 < i < 2**32 for i in ids) and len(set(ids)) == len(ids):
+            main.sort(key=lambda w: w['wid'])
+            numbered = True
+    for i, item in enumerate(main[:6], 1):
+        prefix = f'#{i} · ' if numbered else ''
         count = item['covered']
-        lines.append(f"{item['w']}×{item['h']} · " + tr('Regiones tapadas') + f" {count if count >= 0 else '?'}")
+        lines.append(prefix + f"{item['w']}×{item['h']} · " + tr('Regiones tapadas') + f" {count if count >= 0 else '?'}")
     if len(main) > 6:
         lines.append('…')
+    if len(main) > 1 and any('finder_focus' in w for w in main):
+        lines.append(finder_focus_summary(main, numbered))
     if all(type(item.get('x')) is int and abs(item['x']) < 100000 for item in main):
         left = sum(item['x'] < 0 for item in main)
         if left:

@@ -69,3 +69,13 @@ Canal fijo https://raw.githubusercontent.com/jesusgascon/wsm-gnome-manager/main/
 
 ## Upstream: fondo de escritorio
 Hallazgo de análisis: https://github.com/kekurttel/WSM/blob/linux-port/src/wsm-runtime/src/window_streamer.cpp crea y aplica ~/Library/Application Support/WSM/backdrop.png por NSWorkspace para facilitar el recorte de ventanas. El reporter puede reaplicarlo aun en escritorio. La estrategia duradera necesita aplicar solo en modo apps, conservar/restaurar fondo y respetar varios espacios/pantallas. No está corregido en 2.9.0.
+
+## Lab04 · Foco de Finder en modo apps
+
+El gestor prepara WSM `f809034` en `~/.local/share/wsm-experiments/f809034-lab04`. Mantiene los tres interruptores desactivados de inicio. El tercero (`WSM_LAB_OVERLAP`) conserva la máscara de Lab03 y añade la recuperación de foco. Los binarios y resultados de Lab02 y Lab03 se conservan aparte. El servicio comparte el perfil y la máquina real con WSM.
+
+El orden de apilamiento del invitado puede diferir del de GNOME. Si otra ventana principal de Finder del mismo proceso cubre el punto pulsado en macOS, el transmisor retiene el clic. No lo reenvía después. Un punto expuesto puede recibir el clic habitual. Pasar el puntero o dar foco en GNOME por sí solo no solicita un cambio de ventana en macOS.
+
+Con dos a ocho ventanas principales, la recuperación requiere que el observador detecte Finder al frente y que la ventana solicitada siga seleccionada en el anfitrión. Usa la cola QMP existente para enviar Comando + acento grave. Solo permite otro envío tras observar una ventana al frente aún no visitada durante el intento. El plazo es de 1,6 segundos. Un cambio de selección o de conjunto de ventanas, un menú detectado o la pérdida de Finder como aplicación al frente interrumpen la recuperación. Los eventos son asíncronos. Una distribución de teclado distinta o un atajo modificado pueden producir otro resultado.
+
+El campo opcional `finder_focus` suma 1 por la última selección local y 2 por la ventana al frente detectada en macOS. El valor 3 indica que ambas coinciden. El gestor compara números de ventana asignados en una misma muestra y evita publicar identificadores del proceso o de las ventanas. La coincidencia no confirma la entrega de los eventos. Se exige un clic nuevo de prueba en una carpeta sin datos sensibles.

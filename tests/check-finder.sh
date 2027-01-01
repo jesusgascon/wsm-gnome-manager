@@ -26,6 +26,18 @@ if data.count(needle) != 1:
 test.write_text(data.replace(needle, '''auto px = screen_.copy();
                 for (size_t t = 0; t < px.size(); t += 4)
                     if (px[t] == 254) { px[t] = 84; px[t+1] = 81; px[t+2] = 240; }'''))
+# Keep the real streamer, input queue, cadence and QMP JSON. Route commands to
+# the fixture's recorder in memory, even on runners without Unix socket binds.
+test = src / 'tests/wsm_linux_streamer_tests.cpp'
+data = test.read_text()
+a = data.index('    explicit FakeQmp(')
+b = data.index('    // The input events', a)
+data = data[:a] + '    explicit FakeQmp(const fs::path& = {}) {}\n    void record(const std::string& cmd) { answer(-1, cmd); }\n' + data[b:]
+test.write_text(data.replace('        send(s, "{\\"return\\": {}}\\r\\n");', '        (void)s;'))
+client = src / 'src/wsm-core/src/qmp_unix.cpp'
+data = client.read_text()
+client.write_text(data[:data.index('bool QmpSession::execute(')] +
+                  data[data.index('bool QmpSession::capture_screendump_ppm('):])
 src.rename(src.parent / 'source')
 PY
 cd "$tmp/source"
@@ -35,7 +47,7 @@ g++ -std=c++20 -O1 -ffunction-sections -fdata-sections -pthread -I. \
     src/wsm-core/src/{event_log,qmp_unix}.cpp src/wsm-platform/linux/{system,dirs,process}.cpp \
     "$suite/finder_overlap.cpp" -Wl,--gc-sections -o "$tmp/lab"
 
-for flags in 000 001 110 111; do
+for flags in 000 001 010 011 100 101 110 111; do
     echo "Geometry / RFB / overlap: $flags"
     env -i HOME="$tmp" TMPDIR="$tmp" PATH=/usr/bin:/bin \
         WSM_LAB_GEOMETRY="${flags:0:1}" WSM_LAB_RFB="${flags:1:1}" WSM_LAB_OVERLAP="${flags:2:1}" \

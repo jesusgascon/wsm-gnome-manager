@@ -2,6 +2,12 @@
 
 Resumen por versión. En GitHub puedes consultar el historial técnico completo en inglés.
 
+## 2.9.14 · Foco de Finder en modo apps
+
+Lab04 amplía la opción **Ventanas duplicadas de Finder**. Al pulsar una zona tapada puede intentar cambiar de ventana en macOS con Comando + acento grave. El motor descarta el clic interceptado. El resultado depende de la distribución del teclado y de los atajos personalizados. Usa carpetas vacías para probarlo.
+
+**Comprobar ventanas** compara la última selección de Finder en GNOME con la ventana de Finder al frente en macOS, mediante números de esa muestra. El gestor puede identificar y detener Lab02 y Lab03. Sus resultados se conservan por separado. Queda pendiente la validación física de Lab04.
+
 ## 2.9.13 · Ventanas duplicadas de Finder
 
 El tercer interruptor de **Experimentales** intenta que la segunda ventana de Finder deje de verse también dentro de la primera. Solo actúa en ventanas principales de Finder. Puede quedar una zona con la última imagen disponible o con un fondo uniforme mientras macOS la mantiene tapada. La salida de pantalla completa se investiga por separado.

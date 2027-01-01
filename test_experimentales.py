@@ -73,6 +73,37 @@ class Test(unittest.TestCase):
             lab.stop(self.m)
             self.assertIsNone(lab.find(self.m))
 
+    def test_lab03_service_does_not_count_as_lab04(self):
+        # A previous build can still be active when the manager is upgraded.
+        old=lab.BIN.with_name('lab03')
+        os.link(lab.BIN,old)
+        env=dict(os.environ,WSM_ROOT=str(self.m.root),WSM_PORT=str(lab.PORT),
+                 WSM_LAB_GEOMETRY='1',WSM_LAB_RFB='0',WSM_LAB_OVERLAP='1')
+        with patch.object(lab,'LAB03',old),patch.object(lab,'HERE',self.m.root):
+            p=subprocess.Popen([old],env=env)
+            for _ in range(50):
+                if lab.owner(p.pid):
+                    break
+                lab.time.sleep(.02)
+            self.assertEqual(lab.active_engine(self.m),'Lab03:101')
+            self.assertIn('Lab03',lab.status(self.m))
+            self.assertEqual(lab.flags('Lab03:101'),'101')
+            with self.assertRaises(RuntimeError):lab.record(self.m,'101',True)
+            self.assertFalse((self.m.root/'result-101').exists())
+            self.m.api.return_value=dict(state='ready',pid=7)
+            with self.assertRaises(RuntimeError):lab.stop(self.m)
+            self.assertIsNone(self.child.poll())
+            self.m.api.return_value=dict(state='stopped',pid=0)
+            lab.stop(self.m)
+            self.assertIsNone(lab.find(self.m))
+
+    def test_ambiguous_profile_cannot_stop_service(self):
+        lab.start(self.m,'101')
+        env=(Path(f'/proc/{self.child.pid}')/'environ').read_bytes()
+        with patch.object(lab.P,'read_bytes',return_value=env+b'WSM_ROOT=/different\0'):
+            with self.assertRaises(RuntimeError):lab.stop(self.m)
+        self.assertIsNone(self.child.poll())
+
     def test_incomplete_flags(self):
         lab.start(self.m,'001')
         with patch.object(lab.P,'read_bytes',return_value=b'WSM_ROOT='+os.fsencode(self.m.root)+b'\0WSM_LAB_OVERLAP=1\0'):
@@ -156,6 +187,18 @@ class GuidedSteps(unittest.TestCase):
             self.assertEqual(lab.next_action(self.info,'000'),'test')
         self.info['engine']='original'
         self.assertEqual(lab.next_action(self.info,'100'),'overview')
+
+    def test_legacy_modes_are_read_only(self):
+        self.assertEqual(len(lab.LEGACY),10)
+        self.assertTrue(set(lab.MODES).isdisjoint(lab.LEGACY))
+        for mode,build in lab.LEGACY.items():
+            self.assertIn(build,lab.describe(mode))
+            self.info.update(engine=mode,guest='ready')
+            self.assertEqual(lab.next_action(self.info,'101'),'overview')
+            self.info.update(guest='off')
+            self.assertEqual(lab.next_action(self.info,'101'),'legacy')
+            with self.assertRaises(RuntimeError):lab.start(None,mode)
+            with self.assertRaises(RuntimeError):lab.record(None,mode,True)
 
     def test_unknown_service_no_requests(self):
         m=Mock()

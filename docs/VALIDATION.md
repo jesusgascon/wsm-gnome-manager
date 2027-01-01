@@ -121,3 +121,21 @@ Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` from the source checko
 En el equipo de prueba, mantén la resolución y la escala. Compara geometría sola y geometría con **Ventanas duplicadas de Finder** sin RFB. Entre sesiones, guarda el trabajo, desconecta ~/Mac, apaga macOS y detén el servicio. En cada sesión abre dos ventanas con Ctrl+N, sepáralas con Super y arrastre y navega en la segunda. Comprueba ventanas grandes y pequeñas, desplegables, clics, cambio de foco, fondo y cierre. Anota por separado la cantidad comunicada por WSM y las imágenes visibles. Detén la prueba si los clics llegan a otra ventana. No compartas rutas ni capturas privadas.
 
 Test leaving full screen separately with a single window. Wait for the image to settle before toggling back. Compare the left edge, title-bar buttons and the diagnostic before and after. A negative x position is only a clue. Record unconfirmed results as such.
+
+## Lab04 · Finder focus / Foco de Finder
+
+**Offline.** Run `bash tests/check-finder.sh /path/to/WSM-f809034.zip` with the original archive. The test builds the patched streamer and checks all eight combinations of the three switches. It controls guest stacking and inspects a simulated QMP trace. Check the return to a covered window, a third window, focus changes, stale replies and a different frontmost process. This cannot validate the macOS shortcut or real Wayland input.
+
+**Physical test pending.** Follow the [setup and rollback steps](../README.md#2914--restoring-finder-window-focus). Keep the same resolution and scale. Start with geometry and the third switch on, RFB off. Record the guest keyboard layout, especially Spanish, and any custom window shortcut. Close menus and dialogs. Open a second Finder window with Ctrl+N, separate the windows in GNOME and release Super.
+
+1. Switch **2 → 1 → 2**. Click once on blank space each time and wait up to two seconds. Lab04 can use that click to request activation and never replays it.
+2. In **Experiments → Check windows**, compare the last GNOME selection with the front window in macOS within the same sample. Numbers can change when windows open or close. Only if both numbers match, use a fresh click to select a test folder and check which window responds.
+3. If successful, repeat with three windows. Check the image for duplicates separately. Stop if the shortcut triggers a different action, either number is missing or different, or another window responds. Record the issue without sharing paths, titles or raw logs.
+
+**Sin conexión.** El guion anterior compila el transmisor con el parche y prueba las ocho combinaciones. Simula el orden de las ventanas y observa los eventos de entrada QMP. Comprueba el regreso a una ventana tapada, una tercera ventana, el cambio de foco, las respuestas tardías y otra aplicación en primer plano. La respuesta al atajo en macOS y la interacción con Wayland requieren una prueba física.
+
+**Prueba física pendiente.** Sigue la [preparación y reversión](../GUIA.md#2914--recuperar-el-foco-de-finder). Mantén resolución y escala. Empieza con geometría y el tercer interruptor activos, sin RFB. Anota la distribución del teclado del invitado, en especial la española, y si hay un atajo personalizado. Cierra menús y diálogos. Abre otra ventana de Finder con Ctrl+N, sepáralas en GNOME y suelta Super.
+
+1. Alterna **2 → 1 → 2**. Haz un solo clic en un hueco de cada ventana y espera hasta dos segundos. Lab04 puede usarlo solo para intentar activarla. Ese clic se descarta y no se repite.
+2. En **Experimentales → Comprobar ventanas**, compara la última selección de GNOME con la ventana al frente de macOS en la misma muestra. Los números pueden cambiar al abrir o cerrar ventanas. Solo si coinciden, selecciona una carpeta de prueba con un clic nuevo y comprueba qué ventana responde.
+3. Si funciona, repite con tres ventanas. Anota por separado si la imagen se duplica. Detente si el atajo ejecuta otra acción, los números faltan o difieren, o responde otra ventana. Registra el fallo sin compartir rutas, títulos ni registros completos.

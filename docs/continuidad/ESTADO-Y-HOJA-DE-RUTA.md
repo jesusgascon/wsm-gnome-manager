@@ -150,3 +150,13 @@ En casa con la 2.9.12, Wayland, geometría activa, 1080p guardado y escala WSM d
 Lab03 conserva el código de geometría y RFB y añade WSM_LAB_OVERLAP como tercer bit. Se prepara aparte en ~/.local/share/wsm-experiments/f809034-lab03. El gestor puede identificar y detener Lab02 con macOS apagado, pero solo inicia Lab03. Para comparar Lab02, detener Lab03 y volver al gestor 2.9.12. Historial separado por compilación. No se modifican la instalación original de WSM ni Reims.
 
 En el laboratorio el transmisor C++ de f809034 mostró la segunda ventana también en el recorte de la primera. La máscara opcional evitó la duplicación en la muestra sintética. Se mantienen los menús y emergentes reconocidos. Si faltan píxeles limpios se usa un fondo aproximado. Pendientes las pruebas con macOS físico, ventanas pequeñas, sombras, menús, foco y clics, y el análisis de la restauración de tamaño tras pantalla completa. El parche no modifica la gestión del ratón ni la restauración de geometría.
+
+## 2.9.14 · Recuperación del foco de Finder
+
+En casa, con Lab03, el mantenedor pudo separar dos y tres ventanas de Finder sin verlas duplicadas. Al volver de la segunda a la primera y después a la segunda, esta última se podía mover pero dejaba de responder a clics hasta cerrar la primera. Una causa posible es que el orden de las ventanas siga siendo distinto en GNOME y en macOS.
+
+Lab04 conserva la máscara de Lab03. El tercer interruptor añade un intento de activar la ventana tapada en el invitado y un diagnóstico de la última selección de GNOME y la ventana al frente en macOS. El gestor puede detener Lab02 y Lab03 identificados con macOS apagado. El historial de cada compilación queda separado. Para recuperar Lab03, desconectar los montajes, apagar macOS, desactivar Lab04 y volver al gestor 2.9.13 si está disponible.
+
+En el laboratorio, dos ventanas del mismo proceso se solaparon por completo sobre la segunda. Al volver a ella con Lab03, el transmisor descartó el clic, pero envió la tecla de prueba mientras la primera seguía delante. Con Lab04, el transmisor retuvo la tecla y solo admitió una pulsación nueva tras el cambio de orden simulado. La prueba incluye un envío QMP demorado y un cambio de selección antes de que termine. El observador, las respuestas de macOS y el receptor QMP se simularon. La prueba no acredita que el atajo cambie de ventana en el invitado real.
+
+Pendiente en casa y oficina la [prueba de foco](../VALIDATION.md#lab04--finder-focus--foco-de-finder) con dos y tres ventanas, incluida la distribución española. Mantener la resolución y la escala de referencia. Registrar por separado la imagen, el foco comunicado y el destino efectivo de los clics. El recorte tras volver de pantalla completa sigue en estudio.

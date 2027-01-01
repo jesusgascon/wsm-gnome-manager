@@ -818,6 +818,48 @@ class Graphics(unittest.TestCase):
             self.assertNotIn('PRIVATE', text)
         self.assertEqual(self.m.finder_overlap([dict(w, wid=i+1) for i in range(65)]), '?')
 
+    def test_finder_focus_compares_stable_numbers_without_ids(self):
+        a = dict(self.info['stream/windows'][0], wid=1234567, pid=45678, y=0, finder_focus=2)
+        b = dict(a, wid=1234568, w=810, finder_focus=1)
+        c = dict(a, wid=1234569, w=770, finder_focus=0)
+        self.info['stream/windows'] = [c, a, b, dict(a, menu=1), dict(a, missing=1),
+                                       dict(a, layer=8), dict(a, bundle='PRIVATE')]
+        text = self.m.graphics_report()
+        host = idioma.tr('Última selección de Finder en GNOME')
+        front = idioma.tr('Ventana al frente en macOS')
+        self.assertIn(host + ' · #2 / ' + front + ' · #1', text)
+        self.assertIn('#1 · 902×501', text)
+        self.assertIn('#2 · 810×501', text)
+        self.assertIn('#3 · 770×501', text)
+        self.assertEqual(self.m.finder_summary([c, a, b]), self.m.finder_summary([b, c, a]))
+        for value in ('PRIVATE', '12345', '45678'):
+            self.assertNotIn(value, text)
+        self.assertEqual([x.args[0] for x in self.api.call_args_list], list(self.info))
+        aligned = self.m.finder_summary([dict(b, finder_focus=3), c, dict(a, finder_focus=0)])
+        self.assertIn(host + ' · #2 / ' + front + ' · #2', aligned)
+
+    def test_finder_focus_optional_and_unconfirmed(self):
+        a = dict(self.info['stream/windows'][0], wid=10, y=0)
+        b = dict(a, wid=11)
+        host = idioma.tr('Última selección de Finder en GNOME')
+        front = idioma.tr('Ventana al frente en macOS')
+        unknown = idioma.tr('Sin confirmar')
+        self.assertNotIn(host, self.m.finder_summary([a,b]))
+        self.assertNotIn(host, self.m.finder_summary([dict(a, finder_focus=3)]))
+        text = self.m.finder_summary([dict(a, finder_focus=0), dict(b, finder_focus=2)])
+        self.assertIn(host + ' · ' + unknown + ' / ' + front + ' · #2', text)
+        unconfirmed = host + ' · ' + unknown + ' / ' + front + ' · ' + unknown
+        for change in ({}, dict(wid=10, finder_focus=0), dict(wid=[], finder_focus=0),
+                       *(dict(finder_focus=f) for f in (True, 'PRIVATE', None, -1, 4, 1, 2, 3))):
+            with self.subTest(change=change):
+                text = self.m.finder_summary([dict(a, finder_focus=3), b | change])
+                self.assertIn(unconfirmed, text)
+                self.assertIn('902×501', text)
+                self.assertNotIn('PRIVATE', text)
+        large = self.m.finder_summary([dict(a, wid=i+1, finder_focus=3 if not i else 0) for i in range(65)])
+        self.assertIn(unconfirmed, large)
+        self.assertEqual(large.count('×'), 6)
+
     def test_possible_left_crop_without_coordinates(self):
         w = dict(self.info['stream/windows'][0], x=-12345)
         label = idioma.tr('Posible recorte izquierdo · Ventanas de Finder con posición horizontal negativa')

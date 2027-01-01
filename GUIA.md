@@ -6,20 +6,25 @@
 
 Gestiona tu máquina virtual de macOS desde GNOME. Puedes abrir aplicaciones de Mac en ventanas independientes, organizar sus lanzadores y crear copias de seguridad. La interfaz está disponible en español e inglés.
 
-**Versión 2.9.13, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
+**Versión 2.9.14, proyecto experimental.** Durante el arranque puedes consultar el estado de WSM. Si una ventana aparece negra o recortada, abre **Ayuda → Comprobar ventanas**.
 
 **Requisitos.** Necesitas [WSM para Linux](https://github.com/kekurttel/WSM/tree/linux-port) y una máquina virtual llamada `wsm-default`. El gestor se desarrolló con WSM 0.2.9 en Ubuntu con GNOME. Otras revisiones pueden cambiar las rutas y la API.
 
-## 2.9.13 · Ventanas duplicadas de Finder
+## 2.9.14 · Recuperar el foco de Finder
 
-El tercer interruptor de **Experimentales** intenta que la segunda ventana de Finder deje de verse también dentro de la primera. Solo actúa en ventanas principales de Finder. Puede quedar una zona con la última imagen disponible o con un fondo uniforme mientras macOS la mantiene tapada. La salida de pantalla completa se investiga por separado.
+Si puedes mover una ventana en GNOME pero Finder deja de responder al volver a ella, prueba **Experimentales → Ventanas duplicadas de Finder**. Este tercer interruptor conserva la corrección de imagen de Lab03. Lab04 añade un intento de activar la ventana que has pulsado cuando otra de Finder tapa ese punto en macOS.
 
-Los tres interruptores están siempre visibles. Durante la sesión muestran qué correcciones están activas. **Comprobar ventanas** cuenta las ventanas que se solapan en macOS y avisa si alguna empieza a la izquierda de la pantalla. Son pistas para el diagnóstico.
+El motor puede enviar **Comando + acento grave** a macOS para cambiar de ventana. Con una distribución española o un atajo personalizado, esa combinación podría no funcionar o ejecutar otra acción. Prueba con carpetas vacías y cierra antes los menús y diálogos. No hace falta pulsar el atajo tú mismo.
 
-1. Guarda el trabajo, desconecta ~/Mac y apaga macOS desde Resumen. Si el servicio experimental sigue activo, pulsa **Desactivar y volver al original**. Espera a que indique **Servicio detenido**. Evita la X del escritorio GPU y otros lanzadores.
-2. Pulsa **Preparar motor** una vez para Lab03. Se conserva Lab02 para volver a usarlo con el gestor anterior. Hace falta una copia completa para seleccionar las correcciones. **Activar correcciones** verifica la copia más reciente e inicia el servicio con tu perfil real. Espera la confirmación.
-3. Para comparar con una prueba de geometría, deja activada **Ventanas negras o recortadas** y añade **Ventanas duplicadas de Finder**. Deja apagada **Imagen que no se actualiza**. Abre **Resumen → Modo apps** y comprueba el indicador.
-4. Abre Finder, pulsa Ctrl+N y separa las ventanas con Super y arrastre. Navega entre carpetas de prueba. Comprueba los menús y los clics en ambas, cierra la segunda y revisa el fondo de la primera. Registra el resultado en **Experimentales**. Mantén la resolución y la escala. Para volver al original, repite el paso 1.
+1. Guarda el trabajo, desconecta `~/Mac` y apaga macOS desde **Resumen**. Si sigue activo el motor experimental, pulsa **Desactivar y volver al original**. Espera a **Servicio detenido**. Evita la X del escritorio GPU.
+2. En **Experimentales**, pulsa **Preparar motor** una vez para Lab04. Se conservan Lab02 y Lab03. Hace falta una copia completa para elegir las correcciones.
+3. Para repetir la prueba de Lab03, activa **Ventanas negras o recortadas** y **Ventanas duplicadas de Finder**. Deja **Imagen que no se actualiza** apagada. Mantén la resolución y la escala. Pulsa **Activar correcciones**. El gestor verifica la copia más reciente e inicia el servicio con tu perfil real. Espera la confirmación, abre **Resumen → Modo apps** y comprueba el indicador del motor.
+4. Abre Finder, pulsa Ctrl+N, separa las ventanas con Super y arrastre y suelta Super. Alterna en el orden **2 → 1 → 2**. En cada cambio haz un solo clic en un hueco de la ventana y espera hasta dos segundos. El primer clic puede servir solo para activarla.
+5. Con ambas ventanas abiertas, pulsa **Experimentales → Comprobar ventanas**. Compara los números de **Última selección de Finder en GNOME** y **Ventana al frente en macOS** en esa misma muestra. Si coinciden, vuelve a Finder y selecciona una carpeta con un clic nuevo. Comprueba qué ventana responde. Si todo va bien, repite con una tercera ventana.
+
+Si los números difieren, aparece **Sin confirmar** o responde otra ventana, detén la prueba. Registra **Con fallos** en **Último resultado por combinación** y anota qué ocurrió. Para volver al motor original, repite el paso 1. Para usar de nuevo Lab03, revierte después el gestor a 2.9.13 si está disponible.
+
+La coincidencia de los números es una pista. Solo la prueba manual confirma que el clic llega a su destino. Una zona tapada puede conservar la imagen anterior o un fondo uniforme. El diagnóstico también indica cuántas ventanas se solapan y advierte si alguna tiene posición horizontal negativa. El recorte al salir de pantalla completa se investiga por separado.
 
 ## Requisitos del motor experimental
 

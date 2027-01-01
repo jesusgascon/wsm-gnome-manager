@@ -13,13 +13,36 @@ std::shared_ptr<const Shares> current(const std::vector<std::filesystem::path>&)
 std::string guest_path(const std::filesystem::path&, const Shares&) { return {}; }
 }
 
+#include "wsm/qmp_unix.hpp"
+static FakeQmp in;
+static std::atomic<bool> stall{false}, blocked{false};
+bool wsm::core::QmpSession::execute(const std::string& cmd, std::string& response, uint32_t) {
+    if (cmd.find("input-send-event") == std::string::npos) return false;
+    if (stall.load()) {
+        blocked = true;
+        until([]{ return !stall.load(); },1500);
+        blocked = false;
+    }
+    in.record(cmd);
+    response = R"({"return":{}})";
+    return true;
+}
+
 int main() {
     auto dir = (fs::temp_directory_path() / "wsm-overlap-XXXXXX").string();
     if (!::mkdtemp(dir.data())) return 2;
     g_dir = dir;
     auto root = g_dir / "root", vm = root / "runtime/reims-ctl/vms/wsm-default", cfg = root / "runtime/config";
     for (auto d : {g_dir/"bin", g_dir/"run", g_dir/"home", vm, cfg/"guest"}) fs::create_directories(d);
-    script(g_dir/"bin/ssh", kSsh);
+    std::string fake(kSsh);
+    auto pos = fake.find("echo \"W ");
+    if (pos == std::string::npos) return 2;
+    fake.replace(pos, fake.find('\n', pos)-pos, R"SH(echo "F $(cat "$d/front")"
+      current=$(cat "$d/list")
+      if [[ "$current" == "$previous" ]]; then echo K; else echo "W $current"; fi
+      previous=$current)SH");
+    write_file(g_dir/"front", "100");
+    script(g_dir/"bin/ssh", fake.c_str());
     script(g_dir/"bin/scp", kScp);
     platform::set_env("PATH", (g_dir/"bin").string()+":/usr/bin");
     platform::set_env("WSM_FAKE_DIR", g_dir.string());
@@ -101,6 +124,112 @@ int main() {
     list(base+";11|100|0|180|200|170|148|Finder|com.apple.finder");
     platform::sleep_ms(550);
     sample("promoted",mask ? 155 : 148,148,155);
+    // The host windows are separate. B is entirely behind A on the guest.
+    // The mock reporter controls the stack independently of the QMP trace.
+    const std::string other = "11|100|0|130|110|430|310|Finder|com.apple.finder";
+    const std::string third = "12|100|0|115|120|420|308|Finder|com.apple.finder";
+    const std::string cycle = "meta_l+ grave_accent+ grave_accent- meta_l-";
+    auto click = [&](uint64_t id, int x, int y) {
+        CHECK(button(s,id,x,y,true));
+        CHECK(button(s,id,x,y,false));
+    };
+    reset();
+    list(base+";"+other);
+    settle(in);
+    focus(s,B);
+    click(B,150,150);
+    CHECK(expect(in,at(280,260)+" left+ "+at(280,260)+" left-"));
+    focus(s,A);
+    click(A,20,100);
+    CHECK(expect(in,at(60,142)+" left+ "+at(60,142)+" left-"));
+    list(other+";"+base);
+    settle(in);
+    focus(s,B);
+    CHECK(quiet(in,140));  // Focusing alone must not trigger the shortcut.
+    click(B,150,150);
+    if (!mask) {
+        CHECK(quiet(in));
+        CHECK(s.debug_json().find("finder_focus") == std::string::npos);
+    } else {
+        CHECK(expect(in,cycle));
+        CHECK(quiet(in,225));  // Same front WID, no blind retries.
+        CHECK(s.debug_json().find("\"finder_focus\":1") != std::string::npos);
+        CHECK(s.debug_json().find("\"finder_focus\":2") != std::string::npos);
+        key(s,'Z',true,0,B);
+        key(s,'Z',false,0,B);
+        CHECK(quiet(in,120));
+        list(base+";"+other);
+        settle(in);
+        CHECK(s.debug_json().find("\"finder_focus\":3") != std::string::npos);
+        click(B,150,150);
+        CHECK(expect(in,at(280,260)+" left+ "+at(280,260)+" left-"));
+        key(s,'Z',true,0,B);
+        key(s,'Z',false,0,B);
+        CHECK(expect(in,"z+ z-"));
+
+        list(other+";"+third+";"+base);
+        settle(in);
+        focus(s,B);
+        click(B,150,150);
+        CHECK(expect(in,cycle));
+        CHECK(quiet(in,200));
+        list(other+";"+base+";"+third);
+        CHECK(expect(in,cycle));
+        list(base+";"+third+";"+other);
+        CHECK(quiet(in,400));
+        click(B,150,150);
+        CHECK(expect(in,at(280,260)+" left+ "+at(280,260)+" left-"));
+
+        // A different foreground process, a sheet or a change of host
+        // selection cancels recovery. A delayed response cannot replay a click.
+        list(other+";"+third+";"+base);
+        write_file(g_dir/"front","0");
+        settle(in);
+        focus(s,B);
+        click(B,150,150);
+        CHECK(quiet(in));
+        focus(s,A);
+        key(s,'Z',true,0,A);
+        key(s,'Z',false,0,A);
+        proto::WindowActionEvent close{};
+        close.window_id = A;
+        close.action = static_cast<uint32_t>(proto::WindowActionKind::Close);
+        CHECK(s.on_window_action(close));
+        CHECK(quiet(in));
+        write_file(g_dir/"front","100");
+        list(other+";"+third+";"+base+";13|100|8|180|135|166|80|Finder|com.apple.finder");
+        settle(in);
+        focus(s,B);
+        click(B,150,150);
+        CHECK(quiet(in));
+        list(other+";"+third+";"+base);
+        settle(in);
+        // Hold the sender inside an older QMP call. A click followed by
+        // a different host selection must not leave a queued shortcut.
+        stall = true;
+        CHECK(move(s,A,40,120));
+        CHECK(until([]{return blocked.load();},800));
+        click(B,150,150);
+        platform::sleep_ms(230);
+        focus(s,A);
+        stall = false;
+        CHECK(expect(in,at(80,162)));
+        CHECK(quiet(in,250));
+        focus(s,B);
+        click(B,150,150);
+        CHECK(expect(in,cycle));
+        focus(s,A);
+        CHECK(quiet(in,190));
+        list(other+";"+base+";"+third);
+        CHECK(quiet(in,350));
+        focus(s,B);
+        click(B,150,150);
+        CHECK(expect(in,cycle));
+        CHECK(quiet(in,1700));
+        list(other+";"+third+";"+base);
+        CHECK(quiet(in,350));
+    }
+    std::printf("Finder focus and QMP trace: mask=%d failures=%d\n", int(mask), int(g_failed));
     s.stop();
     fs::remove_all(g_dir);
     return g_failed ? 1 : 0;

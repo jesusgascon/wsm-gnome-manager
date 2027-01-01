@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.9.14 · Finder focus in app mode
+
+Lab04 extends the optional **Duplicate Finder windows** switch. Clicking a covered point can trigger a window switch in macOS using Command + grave accent. The engine discards the intercepted click. A custom shortcut or a different keyboard layout may change the result. Test with empty folders.
+
+**Check windows** compares the last Finder selection in GNOME with the front Finder window reported by macOS, using numbers local to the sample. Lab02 and Lab03 can be identified and stopped. Their results stay separate. Physical validation of Lab04 is pending.
+
 ## 2.9.13 · Duplicate Finder windows
 
 The third switch in **Experiments** tries to hide a second copy of a Finder window inside another. It targets main Finder windows only. An area hidden in macOS may temporarily show the last available image or a flat background. Clipping after leaving full screen is still under investigation.

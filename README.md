@@ -6,20 +6,25 @@
 
 Manage your macOS virtual machine from GNOME. Open Mac apps in separate windows, organize their launchers and back up your VM. The interface is available in English and Spanish.
 
-**Version 2.9.13 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
+**Version 2.9.14 (experimental project).** Check WSM status during startup. For blank or cropped windows, open the graphics diagnostic in Help.
 
 **Requirements.** Requires [WSM for Linux](https://github.com/kekurttel/WSM/tree/linux-port) and an existing VM named `wsm-default`. The manager was developed against WSM 0.2.9 on Ubuntu with GNOME. Other revisions may use different paths or APIs.
 
-## 2.9.13 · Duplicate Finder windows
+## 2.9.14 · Restoring Finder window focus
 
-The third switch in **Experiments** tries to hide a second copy of a Finder window inside another. It targets main Finder windows only. An area hidden in macOS may temporarily show the last available image or a flat background. Clipping after leaving full screen is still under investigation.
+If you can move a window in GNOME but Finder stops responding when you return to it, try **Experiments → Duplicate Finder windows**. This third switch keeps the Lab03 image fix. Lab04 also tries to activate the window you clicked when another Finder window covers that point in macOS.
 
-All three switches remain visible. During a session they show which fixes are active. **Check windows** counts overlapping Finder windows in macOS and flags negative horizontal positions. These are diagnostic clues.
+The engine may send **Command + grave accent** to macOS to switch windows. With a Spanish keyboard layout or a custom shortcut, this combination may do nothing or trigger another action. Use empty test folders and close menus and dialogs first. You do not need to press the shortcut yourself.
 
-1. Save work, disconnect ~/Mac and shut down macOS from Overview. If the experimental service is still active, disable it and wait for the service to stop. Avoid the GPU desktop close button and other launchers.
-2. Select **Prepare engine** once for Lab03. The previous manager can still use Lab02. A complete backup is required before selecting fixes. **Enable fixes** verifies the latest backup and starts the service with your real profile. Wait for confirmation.
-3. To compare against a geometry test, keep **Black or cropped windows** enabled and add **Duplicate Finder windows**. Leave **Image does not refresh** off. Open **Overview → App mode** and check the indicator.
-4. Open Finder, press Ctrl+N and hold Super while dragging the windows apart. Navigate between test folders. Check the menus and clicks in each window, close the second and check the first window again. Record the result in **Experiments**. Keep the resolution and scale unchanged. Repeat step 1 to restore the original engine.
+1. Save your work, disconnect `~/Mac` and shut down macOS from **Overview**. If the experimental engine is still running, select **Disable and return to original**. Wait for **Service stopped**. Avoid the GPU desktop close button.
+2. In **Experiments**, select **Prepare engine** once for Lab04. Lab02 and Lab03 are kept. You need a complete backup before selecting fixes.
+3. To repeat the Lab03 test, enable **Black or cropped windows** and **Duplicate Finder windows**. Leave **Image does not refresh** off. Keep the resolution and scale unchanged. Select **Enable fixes**. The manager verifies the latest backup and starts the service with your real profile. Wait for confirmation, open **Overview → App mode** and check the engine indicator.
+4. Open Finder, press Ctrl+N, hold Super while dragging the windows apart and release Super. Switch in the order **2 → 1 → 2**. Each time, click a blank area in the window once and wait up to two seconds. The first click may only activate the window.
+5. With both windows open, select **Experiments → Check windows**. Compare the numbers for **Last Finder selection in GNOME** and **Front window in macOS** in the same sample. If they match, return to Finder and select a folder with a fresh click. Check which window responds. If this works, repeat with a third window.
+
+Stop if the numbers differ, a value is **Unconfirmed** or another window responds. Record **Issues** under **Last result per combination** and note what happened. To restore the original engine, repeat step 1. To use Lab03 again, then roll back the manager to 2.9.13 if available.
+
+Matching numbers are a clue. Only the manual test can confirm that the click reached its target. A covered area may retain older pixels or a flat background. The diagnostic also counts overlapping windows and flags negative horizontal positions. Clipping after leaving full screen is still under investigation.
 
 ## Experimental engine requirements
 

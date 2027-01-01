@@ -2,6 +2,8 @@
 
 ## English
 
+Lab04's optional **Duplicate Finder windows** fix can send Command + grave accent to the real guest through QMP. A different keyboard layout, a remapped shortcut or a change of focus can trigger another action. Close menus, dialogs and sensitive documents. Test with empty folders and stop if an unexpected window responds. Matching window numbers cannot guarantee input delivery.
+
 Use a trusted WSM checkout and a single local user session. The manager runs the checkout’s scripts and binaries as your user. It assumes the loopback service on port 17421 belongs to that instance. Do not expose it or run competing instances. The SSH inventory trusts the first local host key per installation and rejects changes. Verify unexpected changes independently.
 
 Reverse file sharing (2.4.0) requires loopback-only SSH and an existing trusted host pin. Additional public host keys are obtained over strictly verified SSH, never by accepting a new host key on a failed connection. The optional automatic connection uses read-only mode. Writable mounts require confirmation. Folder filters and mount permissions are local controls, not server-side confinement; authorized SSH users retain their guest permissions. Full Disk Access for remote login is a broad permission and is never enabled by this manager. Close files before unmounting. Only manager-owned mounts are disconnected automatically, and no unrelated mounts or rclone processes are stopped. Keep local state, host keys and logs private.
@@ -19,6 +21,8 @@ For security reports use GitHub's private vulnerability reporting if available. 
 Desktop preferences store favorites, notification and update-check settings, the resource profile and the last user-confirmed display size per WSM installation. The assistant does not accept replacement SSH keys, grant permissions or remove competing mounts. Native notifications carry only generic operation status.
 
 ## Español
+
+Con **Ventanas duplicadas de Finder** activado, Lab04 puede enviar Comando + acento grave a la máquina real mediante QMP. Otra distribución del teclado, un atajo personalizado o un cambio de foco pueden provocar una acción distinta. Cierra menús, diálogos y documentos sensibles. Prueba con carpetas vacías y detente si responde otra ventana. Que coincidan los números del diagnóstico no garantiza que el clic llegue a su destino.
 
 El gestor ejecuta los scripts y binarios de WSM con tu cuenta de usuario. Usa una instalación de confianza y una única sesión local. Mantén el servicio del puerto `17421` limitado al equipo y evita ejecutar varias instancias. La primera conexión SSH guarda la clave del servidor. Si cambia, verifica la identidad de la máquina antes de continuar.
 
